@@ -8,7 +8,12 @@ export default defineConfig({
   reporter: 'list',
   timeout: 10_000,
   expect: { timeout: 3_000 },
-  use: { baseURL: `http://127.0.0.1:${port}`, ...devices['Pixel 7'] },
+  use: {
+    baseURL: `http://127.0.0.1:${port}`,
+    ...devices['Pixel 7'],
+    // The Household takes its zone from the phone that sets it up, so every test uses the same one.
+    timezoneId: 'Australia/Sydney',
+  },
   // Setup works once per server, so it runs first and the other tests start signed in.
   projects: [
     { name: 'setup', testMatch: 'setup.ts' },

@@ -1,9 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { ApiError, Item } from '../../shared/src/api.ts';
+import type { ApiError, Household, Item, Person } from '../../shared/src/api.ts';
 import { todayIn } from '../../shared/src/dates.ts';
+import { cleanName, sameName } from '../../shared/src/names.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { acting, body, text } from './auth.ts';
-import type { Db } from './db.ts';
+import { type Db, transaction } from './db.ts';
 
 export function itemsOf(db: Db, householdId: string): Item[] {
   return db
@@ -41,8 +42,7 @@ const days = (minimum: number) => ({ type: 'integer', minimum, maximum: 365 });
 
 // Every statement below names the Household, so an id from someone else's never matches.
 const OWN_ITEM = 'id = ? AND household_id = ? AND removed_at IS NULL';
-const OWN_LOW =
-  'id = ? AND item_id IN (SELECT id FROM item WHERE household_id = ? AND removed_at IS NULL)';
+const OWN_LOW = 'id = ? AND item_id IN (SELECT id FROM item WHERE household_id = ?)';
 
 /** Items, and reporting them Running low. Every change answers with the Household's current Items. */
 export function registerItems(
@@ -59,35 +59,58 @@ export function registerItems(
 
   app.get(`${base}/items`, async (request) => itemsOf(db, acting(request).household.id));
 
-  app.post<{ Body: { id: string; name: string } }>(
+  /** Reports an Item Running low, unless it already is or this report has been seen before. */
+  function report(
+    who: { person: Person; household: Household },
+    lowId: string,
+    itemId: string,
+    addedItem: boolean,
+  ): boolean {
+    const item = itemsOf(db, who.household.id).find((i) => i.id === itemId);
+    if (!item) return false;
+    const at = now();
+    db.prepare(
+      `INSERT INTO running_low (id, item_id, noticed_on, lasts_days, lasts_set_by,
+         reported_at, reported_by, added_item)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+    ).run(
+      lowId,
+      item.id,
+      todayIn(who.household.timeZone, at),
+      item.usualDays,
+      who.person.id,
+      at.toISOString(),
+      who.person.id,
+      addedItem ? 1 : 0,
+    );
+    return true;
+  }
+
+  /** Adds an Item and reports it Running low together. A name already in use means that Item. */
+  app.post<{ Body: { id: string; name: string; lowId: string } }>(
     `${base}/items`,
-    { schema: body({ id, name: text(60) }) },
+    { schema: body({ id, name: text(60), lowId: id }) },
     (request, reply) => {
-      const { person, household } = acting(request);
-      db.prepare(
-        `INSERT INTO item (id, household_id, name, created_at, created_by) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (id) DO NOTHING`,
-      ).run(
-        request.body.id,
-        household.id,
-        request.body.name.trim(),
-        now().toISOString(),
-        person.id,
-      );
-      const own = db
-        .prepare(`SELECT 1 FROM item WHERE ${OWN_ITEM}`)
-        .get(request.body.id, household.id);
-      return answer(request, reply, own !== undefined);
+      const who = acting(request);
+      const name = cleanName(request.body.name);
+      if (!name) return reply.code(400).send({ error: 'no_name' } satisfies ApiError);
+      const found = transaction(db, () => {
+        // A repeat of an earlier request, perhaps after it was undone, must not add it again.
+        const seen = db.prepare(`SELECT 1 FROM running_low WHERE ${OWN_LOW}`);
+        if (seen.get(request.body.lowId, who.household.id)) return true;
+        const known = itemsOf(db, who.household.id).find((item) => sameName(item.name, name));
+        if (known) return report(who, request.body.lowId, known.id, false);
+        const added = db
+          .prepare(
+            `INSERT INTO item (id, household_id, name, created_at, created_by)
+             VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+          )
+          .run(request.body.id, who.household.id, name, now().toISOString(), who.person.id);
+        return added.changes > 0 && report(who, request.body.lowId, request.body.id, true);
+      });
+      return answer(request, reply, found);
     },
   );
-
-  app.delete<{ Params: { itemId: string } }>(`${base}/items/:itemId`, (request, reply) => {
-    const { person, household } = acting(request);
-    const done = db
-      .prepare(`UPDATE item SET removed_at = ?, removed_by = ? WHERE ${OWN_ITEM}`)
-      .run(now().toISOString(), person.id, request.params.itemId, household.id);
-    return answer(request, reply, done.changes > 0);
-  });
 
   app.put<{ Params: { itemId: string }; Body: { days: number } }>(
     `${base}/items/:itemId/lead-time`,
@@ -104,26 +127,12 @@ export function registerItems(
   app.post<{ Params: { itemId: string }; Body: { id: string } }>(
     `${base}/items/:itemId/running-low`,
     { schema: body({ id }) },
-    (request, reply) => {
-      const { person, household } = acting(request);
-      const item = itemsOf(db, household.id).find((i) => i.id === request.params.itemId);
-      if (!item) return answer(request, reply, false);
-      const at = now();
-      db.prepare(
-        `INSERT INTO running_low
-           (id, item_id, noticed_on, lasts_days, lasts_set_by, reported_at, reported_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-      ).run(
-        request.body.id,
-        item.id,
-        todayIn(household.timeZone, at),
-        item.usualDays,
-        person.id,
-        at.toISOString(),
-        person.id,
-      );
-      return answer(request, reply, true);
-    },
+    (request, reply) =>
+      answer(
+        request,
+        reply,
+        report(acting(request), request.body.id, request.params.itemId, false),
+      ),
   );
 
   app.put<{ Params: { lowId: string }; Body: { days: number } }>(
@@ -134,7 +143,7 @@ export function registerItems(
       const done = db
         .prepare(
           `UPDATE running_low SET lasts_days = ?, lasts_set_by = ?
-           WHERE ${OWN_LOW} AND undone_at IS NULL`,
+           WHERE ${OWN_LOW} AND undone_at IS NULL AND got_at IS NULL`,
         )
         .run(request.body.days, person.id, request.params.lowId, household.id);
       return answer(request, reply, done.changes > 0);
@@ -156,26 +165,38 @@ export function registerItems(
   app.delete<{ Params: { lowId: string } }>(
     `${base}/running-low/:lowId/got-it`,
     (request, reply) => {
-      const { household } = acting(request);
-      const done = db
-        .prepare(
-          `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL
-           WHERE ${OWN_LOW} AND undone_at IS NULL`,
-        )
-        .run(request.params.lowId, household.id);
-      return answer(request, reply, done.changes > 0);
+      const own = [request.params.lowId, acting(request).household.id];
+      db.prepare(
+        `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL
+         WHERE ${OWN_LOW} AND undone_at IS NULL`,
+      ).run(...own);
+      const found = db.prepare(`SELECT 1 FROM running_low WHERE ${OWN_LOW}`).get(...own);
+      return answer(request, reply, found !== undefined);
     },
   );
 
+  /** Undoes a report. If it also added the Item, and nobody has reported it since, that goes too. */
   app.delete<{ Params: { lowId: string } }>(`${base}/running-low/:lowId`, (request, reply) => {
     const { person, household } = acting(request);
-    const done = db
-      .prepare(
-        `UPDATE running_low
-         SET undone_at = coalesce(undone_at, ?), undone_by = coalesce(undone_by, ?)
-         WHERE ${OWN_LOW}`,
-      )
-      .run(now().toISOString(), person.id, request.params.lowId, household.id);
-    return answer(request, reply, done.changes > 0);
+    const at = now().toISOString();
+    const own = [request.params.lowId, household.id];
+    const found = transaction(db, () => {
+      const row = db
+        .prepare(
+          `UPDATE running_low
+           SET undone_at = coalesce(undone_at, ?), undone_by = coalesce(undone_by, ?)
+           WHERE ${OWN_LOW} RETURNING item_id, added_item`,
+        )
+        .get(at, person.id, ...own);
+      if (row?.added_item) {
+        db.prepare(
+          `UPDATE item SET removed_at = ?, removed_by = ?
+           WHERE id = ? AND removed_at IS NULL AND NOT EXISTS
+             (SELECT 1 FROM running_low WHERE item_id = item.id AND undone_at IS NULL)`,
+        ).run(at, person.id, String(row.item_id));
+      }
+      return row !== undefined;
+    });
+    return answer(request, reply, found);
   });
 }

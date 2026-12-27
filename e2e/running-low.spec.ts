@@ -2,7 +2,6 @@ import { expect, type Page, test } from '@playwright/test';
 
 // These share one Household on one server, so they run in order.
 test.describe.configure({ mode: 'serial' });
-test.use({ timezoneId: 'Australia/Sydney' });
 
 const card = (page: Page, name: string) => page.getByRole('region', { name });
 const today = (page: Page, plus: number) =>
@@ -117,4 +116,56 @@ test('a long name at large text does not scroll sideways', async ({ page }) => {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBe(0);
+});
+
+test('a lost connection can be tried again, and never records twice', async ({ page }) => {
+  await page.goto('/');
+  // The server gets it, but the phone never hears back.
+  await page.route('**/items', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  const sheet = await openSheet(page);
+  await sheet.getByLabel(/What is it|Something else/).fill('Tea');
+  await sheet.getByRole('button', { name: 'Add' }).click();
+  await expect(page.getByRole('status')).toContainText("Can't reach Orbit");
+  await page.unroute('**/items');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(card(page, 'Tea')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(card(page, 'Tea')).toBeHidden();
+});
+
+test('opening with no connection offers to try again', async ({ page }) => {
+  await page.route('**/items', (route) => route.abort());
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText("Can't reach Orbit");
+  await page.unroute('**/items');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(card(page, 'Cat litter')).toBeVisible();
+});
+
+test('advice changes at midnight while the app is open', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/');
+  await expect(card(page, 'Cat litter')).toContainText('too late');
+  await page.clock.fastForward(5 * 24 * 60 * 60 * 1000);
+  await expect(card(page, 'Cat litter')).toContainText('probably run out');
+});
+
+test('at large text, the end of the page is never covered, and focus is kept', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/');
+  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+  const sheet = await openSheet(page);
+  await sheet.getByLabel(/What is it|Something else/).fill('Monthly cat treatment tablets');
+  await sheet.getByRole('button', { name: 'Add' }).click();
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Running low', exact: true })).toBeFocused();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const last = page.getByRole('region').last().getByRole('button').last();
+  await last.click({ trial: true, timeout: 2000 });
+  await card(page, 'Monthly cat').getByRole('button', { name: 'Got it' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
 });

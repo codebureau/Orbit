@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { Item } from '../../shared/src/api.ts';
 import { buildApp } from '../src/app.ts';
 import { type Db, openDb } from '../src/db.ts';
-import { setUp } from '../src/people.ts';
+import { createDeviceCode, setUp, useDeviceCode } from '../src/people.ts';
 
 let db: Db;
 let app: FastifyInstance;
@@ -36,7 +36,9 @@ const send = (method: Method, path: string, payload?: object, household = home) 
 
 async function add(name: string): Promise<string> {
   const id = randomUUID();
-  expect((await send('POST', '/items', { id, name })).statusCode).toBe(200);
+  const lowId = randomUUID();
+  expect((await send('POST', '/items', { id, name, lowId })).statusCode).toBe(200);
+  await send('PUT', `/running-low/${lowId}/got-it`);
   return id;
 }
 const report = (item: string, id = randomUUID()) =>
@@ -56,7 +58,10 @@ test('an Item needs only a name', async () => {
     usualDays: 7,
     low: null,
   });
-  expect((await send('POST', '/items', { id: randomUUID(), name: ' ' })).statusCode).toBe(400);
+  for (const name of [' ', '\u200b', 'x'.repeat(61)]) {
+    const reply = await send('POST', '/items', { id: randomUUID(), name, lowId: randomUUID() });
+    expect(reply.statusCode).toBe(400);
+  }
 });
 
 test('one tap reports it, dated in the Household’s time zone, with the usual timing', async () => {
@@ -87,7 +92,7 @@ test('reporting twice, or by two people, is one report', async () => {
   await report(item, id);
   expect((await report(item, id)).statusCode).toBe(200);
   expect(only(await report(item)).low?.id).toBe(id);
-  expect(db.prepare('SELECT count(*) n FROM running_low').get()?.n).toBe(1);
+  expect(db.prepare('SELECT count(*) n FROM running_low WHERE got_at IS NULL').get()?.n).toBe(1);
   // A late repeat of an old request does not bring it back.
   await send('PUT', `/running-low/${id}/got-it`);
   expect(only(await report(item, id)).low).toBeNull();
@@ -106,14 +111,13 @@ test('Got it can be undone, unless it has been reported again', async () => {
   expect(only(await send('GET', '/items')).low?.id).toBe(second);
 });
 
-test('Lead time is kept once given, and removing an Item hides it', async () => {
+test('Lead time is kept once given', async () => {
   const item = await add('Cat litter');
   expect(only(await send('PUT', `/items/${item}/lead-time`, { days: 0 })).leadDays).toBe(0);
-  for (const days of [-1, 366, 1.5]) {
+  for (const days of [-1, 366, 1.5, null, true, '3']) {
     const reply = await send('PUT', `/items/${item}/lead-time`, { days });
     expect(reply.statusCode).toBe(400);
   }
-  expect((await send('DELETE', `/items/${item}`)).json()).toEqual([]);
 });
 
 test('every action names the Person', async () => {
@@ -126,11 +130,92 @@ test('every action names the Person', async () => {
     created_by: alex,
     lead_set_by: alex,
   });
-  expect(db.prepare('SELECT reported_by, lasts_set_by, got_by FROM running_low').get()).toEqual({
+  expect(
+    db
+      .prepare('SELECT reported_by, lasts_set_by, got_by FROM running_low WHERE id = ?')
+      .get(low ?? ''),
+  ).toEqual({
     reported_by: alex,
     lasts_set_by: alex,
     got_by: alex,
   });
+});
+
+test('adding reports it too, and a repeat or a known name adds nothing', async () => {
+  const request = { id: randomUUID(), name: 'Café beans', lowId: randomUUID() };
+  const added = only(await send('POST', '/items', request));
+  expect(added.low?.id).toBe(request.lowId);
+  expect(only(await send('POST', '/items', request))).toEqual(added);
+  const typedAgain = { id: randomUUID(), name: 'CAFE\u0301  beans', lowId: randomUUID() };
+  expect(only(await send('POST', '/items', typedAgain))).toEqual(added);
+});
+
+test('undoing something new removes it, and a late repeat does not bring it back', async () => {
+  const request = { id: randomUUID(), name: 'Tee', lowId: randomUUID() };
+  await send('POST', '/items', request);
+  const undo = () => send('DELETE', `/running-low/${request.lowId}`);
+  expect((await undo()).json()).toEqual([]);
+  expect((await undo()).statusCode).toBe(200);
+  expect((await send('POST', '/items', request)).json()).toEqual([]);
+  expect((await report(request.id)).statusCode).toBe(404);
+  expect((await send('PUT', `/items/${request.id}/lead-time`, { days: 3 })).statusCode).toBe(404);
+  expect(db.prepare('SELECT removed_by = created_by AS named FROM item').get()?.named).toBe(1);
+});
+
+test('undoing something new leaves it if it has been reported again', async () => {
+  const request = { id: randomUUID(), name: 'Tea', lowId: randomUUID() };
+  await send('POST', '/items', request);
+  await send('PUT', `/running-low/${request.lowId}/got-it`);
+  const newer = randomUUID();
+  await report(request.id, newer);
+  expect(only(await send('DELETE', `/running-low/${request.lowId}`)).low?.id).toBe(newer);
+  // Only the report that added it can take it away again.
+  expect(only(await send('DELETE', `/running-low/${newer}`)).low).toBeNull();
+});
+
+test('the first person to act is the one remembered, and closed reports stay as they were', async () => {
+  const item = await add('Tea');
+  const low = randomUUID();
+  await report(item, low);
+  const row = () => db.prepare('SELECT * FROM running_low WHERE id = ?').get(low);
+  const lasts = (days: number) => send('PUT', `/running-low/${low}/lasts`, { days });
+  expect((await lasts(0)).statusCode).toBe(400);
+
+  db.exec("INSERT INTO person VALUES ('sam', 'Sam', '2026-03-02')");
+  db.prepare("INSERT INTO household_person VALUES (?, 'sam')").run(home);
+  const alex = cookie;
+  const { code } = createDeviceCode(db, 'sam', clock);
+  const sam = `orbit_device=${useDeviceCode(db, code, clock)}`;
+
+  cookie = sam;
+  await lasts(14);
+  expect(row()?.lasts_set_by).toBe('sam');
+  await send('PUT', `/running-low/${low}/got-it`);
+  cookie = alex;
+  const got = row();
+  clock = new Date('2026-03-05T00:00:00Z');
+  await send('PUT', `/running-low/${low}/got-it`);
+  expect((await lasts(3)).statusCode).toBe(404);
+  expect(row()).toEqual(got);
+  expect(got?.got_by).toBe('sam');
+
+  await send('DELETE', `/running-low/${low}`);
+  const undone = row();
+  cookie = sam;
+  await send('DELETE', `/running-low/${low}`);
+  expect((await send('PUT', `/running-low/${low}/got-it`)).statusCode).toBe(404);
+  expect(row()).toEqual(undone);
+});
+
+test('usual timing is the latest answer, not the first', async () => {
+  const item = await add('Tea');
+  for (const days of [3, 14]) {
+    clock = new Date(clock.getTime() + 86_400_000);
+    const low = only(await report(item)).low?.id;
+    await send('PUT', `/running-low/${low}/lasts`, { days });
+    await send('PUT', `/running-low/${low}/got-it`);
+  }
+  expect(only(await send('GET', '/items')).usualDays).toBe(14);
 });
 
 test('nothing in another Household can be seen or changed', async () => {
@@ -142,8 +227,8 @@ test('nothing in another Household can be seen or changed', async () => {
     INSERT INTO item (id, household_id, name, created_at, created_by)
       VALUES ('${theirItem}', 'other', 'Tea', '2026-03-02', 'sam');
     INSERT INTO running_low
-      (id, item_id, noticed_on, lasts_days, lasts_set_by, reported_at, reported_by)
-      VALUES ('${theirLow}', '${theirItem}', '2026-03-02', 7, 'sam', '2026-03-02', 'sam');
+      (id, item_id, noticed_on, lasts_days, lasts_set_by, reported_at, reported_by, added_item)
+      VALUES ('${theirLow}', '${theirItem}', '2026-03-02', 7, 'sam', '2026-03-02', 'sam', 1);
   `);
   const everything = () => [
     db.prepare('SELECT * FROM item').all(),
@@ -152,8 +237,7 @@ test('nothing in another Household can be seen or changed', async () => {
   const before = everything();
   expect((await send('GET', '/items')).json()).toEqual([]);
   const tries: [Method, string, object?][] = [
-    ['POST', '/items', { id: theirItem, name: 'Mine now' }],
-    ['DELETE', `/items/${theirItem}`],
+    ['POST', '/items', { id: theirItem, name: 'Mine now', lowId: randomUUID() }],
     ['PUT', `/items/${theirItem}/lead-time`, { days: 1 }],
     ['POST', `/items/${theirItem}/running-low`, { id: randomUUID() }],
     ['PUT', `/running-low/${theirLow}/lasts`, { days: 1 }],

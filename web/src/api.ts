@@ -37,8 +37,7 @@ export function itemsApi(householdId: string) {
     call<Item[]>(at(path), method, body);
   return {
     list: () => call<Item[]>(at('/items')),
-    add: (id: string, name: string) => change('POST', '/items', { id, name }),
-    remove: (id: string) => change('DELETE', `/items/${id}`),
+    add: (id: string, name: string, lowId: string) => change('POST', '/items', { id, name, lowId }),
     setLead: (id: string, days: number) => change('PUT', `/items/${id}/lead-time`, { days }),
     report: (id: string, lowId: string) =>
       change('POST', `/items/${id}/running-low`, { id: lowId }),
@@ -57,6 +56,7 @@ export function explain(error: unknown): string {
   if (reason === 'slow_down') return `Too many tries. Wait ${waitSeconds} seconds, then try again.`;
   if (reason === 'already_set_up') return 'Orbit is already set up. Reload to sign in.';
   if (reason === 'signed_out') return 'This device is signed out. Reload to sign in.';
-  if (reason === 'not_found') return 'That has changed on another device. Reload to see it.';
+  if (reason === 'not_found') return 'That changed on another device. This is the latest.';
+  if (reason === 'no_name') return 'That needs a name.';
   return 'Something went wrong. Try again.';
 }

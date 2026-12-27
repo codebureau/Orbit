@@ -24,7 +24,7 @@ export function advise(low: RunningLow, leadDays: number | null, today: DateOnly
   const neededBy = addDays(low.noticedOn, low.lastsDays);
   const actBy = leadDays === null ? undefined : addDays(neededBy, -leadDays);
   const soon = daysFrom(today, actBy ?? neededBy) < 7;
-  const runsOut = `Runs out about ${dayName(neededBy, today)}.`;
+  const runsOut = `${sentence(willRunOut(neededBy, today))}.`;
   const say = (headline: string, detail: string): Advice => ({
     neededBy,
     actBy,
@@ -39,14 +39,27 @@ export function advise(low: RunningLow, leadDays: number | null, today: DateOnly
     return say('probably run out', `${expected} Buy it locally, or order today.`);
   }
   if (leadDays === null || actBy === undefined) {
-    return say(`runs out about ${dayName(neededBy, today)}`, '');
+    return say(willRunOut(neededBy, today), '');
   }
   if (leadDays === 0) return say(`buy ${by(actBy, today)}`, runsOut);
   if (daysFrom(today, actBy) < 0) {
     return say('too late to arrive in time', `${runsOut} Buy it locally, or order today.`);
   }
-  const takes = `Usually takes about ${leadDays} ${leadDays === 1 ? 'day' : 'days'} to arrive.`;
+  const takes = `Usually takes about ${duration(leadDays)} to arrive.`;
   return say(`order ${by(actBy, today)}`, `${runsOut} ${takes}`);
+}
+
+const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+
+function willRunOut(date: DateOnly, today: DateOnly): string {
+  const near = daysFrom(today, date) < 2;
+  return `${near ? 'probably runs out' : 'runs out about'} ${dayName(date, today)}`;
+}
+
+function duration(days: number): string {
+  if (days === 1) return 'a day';
+  if (days === 7) return 'a week';
+  return days === 14 ? 'two weeks' : `${days} days`;
 }
 
 function by(date: DateOnly, today: DateOnly): string {

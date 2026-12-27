@@ -56,6 +56,8 @@ export const migrations: readonly string[] = [
     lasts_set_by TEXT NOT NULL REFERENCES person (id),
     reported_at TEXT NOT NULL,
     reported_by TEXT NOT NULL REFERENCES person (id),
+    -- 1 if this report also added the Item, so undoing it can remove it again.
+    added_item INTEGER NOT NULL,
     got_at TEXT,
     got_by TEXT REFERENCES person (id),
     undone_at TEXT,

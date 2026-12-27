@@ -26,7 +26,11 @@ const CSP = [
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const { db } = options;
-  const app = Fastify({ logger: options.logger ?? false });
+  const app = Fastify({
+    logger: options.logger ?? false,
+    // Refuse a wrong type rather than turning, say, null into 0.
+    ajv: { customOptions: { coerceTypes: false } },
+  });
 
   app.addHook('onSend', async (request, reply) => {
     reply.header('Content-Security-Policy', CSP);

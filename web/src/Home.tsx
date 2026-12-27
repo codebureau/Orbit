@@ -2,8 +2,9 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import { flushSync } from 'react-dom';
 import type { Household, Item } from '../../shared/src/api.ts';
 import { todayIn } from '../../shared/src/dates.ts';
+import { sameName } from '../../shared/src/names.ts';
 import { type Advice, advise } from '../../shared/src/runningLow.ts';
-import { explain, itemsApi } from './api.ts';
+import { explain, itemsApi, Refused } from './api.ts';
 import { Choices } from './Choices.tsx';
 import { Orbit } from './Orbit.tsx';
 import { Sheet } from './Sheet.tsx';
@@ -20,11 +21,14 @@ const LEAD = [
   { value: 14, label: 'Two weeks' },
 ];
 const NOTICE_MS = 8000;
+const MINUTE_MS = 60_000;
 
 type LowItem = Item & { low: NonNullable<Item['low']>; advice: Advice };
 interface Notice {
   text: string;
-  undo?: () => Promise<Item[]>;
+  action?: { label: string; run: () => void };
+  /** Stays until acted on or replaced, because something still needs doing. */
+  stays?: boolean;
 }
 
 /** Lets a card be seen moving to its new place, where the browser can and the person hasn't opted out. */
@@ -42,69 +46,110 @@ export function Home({ household }: { household: Household }) {
   const [notice, setNotice] = useState<Notice>();
   const [today, setToday] = useState(() => todayIn(household.timeZone, new Date()));
 
+  const [unreachable, setUnreachable] = useState('');
+  const heading = useRef<HTMLHeadingElement>(null);
+  const acted = useRef(false);
+
+  // One request at a time, so a slow answer can never replace a newer one.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const inOrder = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
+    const result = queue.current.then(work);
+    queue.current = result.catch(() => undefined);
+    return result;
+  }, []);
+
   const refresh = useCallback(async () => {
     setToday(todayIn(household.timeZone, new Date()));
     try {
-      setItems(await api.list());
+      const latest = await inOrder(api.list);
+      setItems(latest);
+      setUnreachable('');
     } catch (error) {
-      setNotice({ text: explain(error) });
+      setUnreachable(explain(error));
     }
-  }, [api, household.timeZone]);
+  }, [api, household.timeZone, inOrder]);
 
   // The app can stay open for days, so catch up whenever it is looked at again.
   useEffect(() => {
     refresh();
     const seen = () => document.visibilityState === 'visible' && refresh();
     document.addEventListener('visibilitychange', seen);
-    return () => document.removeEventListener('visibilitychange', seen);
-  }, [refresh]);
+    // Midnight can pass while someone is looking.
+    const clock = setInterval(() => setToday(todayIn(household.timeZone, new Date())), MINUTE_MS);
+    return () => {
+      document.removeEventListener('visibilitychange', seen);
+      clearInterval(clock);
+    };
+  }, [refresh, household.timeZone]);
+
+  // When the button just used has gone, carry on from the top instead of losing the reader's place.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only after the Items have changed
+  useEffect(() => {
+    if (acted.current && document.activeElement === document.body) heading.current?.focus();
+    acted.current = false;
+  }, [items]);
 
   useEffect(() => {
-    if (!notice) return;
+    if (!notice || notice.stays) return;
     const timer = setTimeout(() => setNotice(undefined), NOTICE_MS);
     return () => clearTimeout(timer);
   }, [notice]);
 
-  async function change(work: () => Promise<Item[]>, next?: Notice, opened?: string) {
+  /** `next` says what happened, given the Items as they now are. */
+  async function change(
+    work: () => Promise<Item[]>,
+    next?: (latest: Item[]) => Notice,
+    opened?: string,
+  ) {
     try {
-      const now = await work();
+      const latest = await inOrder(work);
       moving(() => {
-        setItems(now);
-        setNotice(next);
+        acted.current = true;
+        setItems(latest);
+        setNotice(next?.(latest));
         if (opened) setOpen(opened);
       });
     } catch (error) {
-      setNotice({ text: explain(error) });
+      if (error instanceof Refused) {
+        setNotice({ text: explain(error) });
+        refresh();
+        return;
+      }
+      // It may or may not have arrived. Every change is safe to send twice.
+      const again = { label: 'Try again', run: () => change(work, next, opened) };
+      setNotice({ text: explain(error), action: again, stays: true });
     }
   }
 
-  function report(item: Pick<Item, 'id' | 'name'>, isNew = false) {
+  const undo = (work: () => Promise<Item[]>) => ({ label: 'Undo', run: () => change(work) });
+
+  function report(name: string, send: (lowId: string) => Promise<Item[]>, itemId: string) {
     const lowId = crypto.randomUUID();
     setReporting(false);
     return change(
-      async () => {
-        if (isNew) await api.add(item.id, item.name);
-        return api.report(item.id, lowId);
-      },
-      {
-        text: `${item.name} is running low`,
-        undo: async () => {
-          const now = await api.undoReport(lowId);
-          return isNew ? api.remove(item.id) : now;
-        },
-      },
-      item.id,
+      () => send(lowId),
+      (latest) =>
+        latest.some((item) => item.low?.id === lowId)
+          ? { text: `${name} is running low`, action: undo(() => api.undoReport(lowId)) }
+          : { text: `${name} was already running low` },
+      itemId,
     );
   }
 
+  const reportItem = (item: Item) =>
+    report(item.name, (lowId) => api.report(item.id, lowId), item.id);
+
   /** Someone typing the name of an Item they already have means that Item. */
   function reportNamed(name: string) {
-    const known = items?.find((item) => item.name.toLowerCase() === name.toLowerCase());
+    const known = items?.find((item) => sameName(item.name, name));
     if (known?.low) {
       setReporting(false);
       setOpen(known.id);
-    } else if (known) report(known);
-    else report({ id: crypto.randomUUID(), name }, true);
+    } else if (known) reportItem(known);
+    else {
+      const id = crypto.randomUUID();
+      report(name, (lowId) => api.add(id, name, lowId), id);
+    }
   }
 
   const low = (items ?? [])
@@ -124,26 +169,38 @@ export function Home({ household }: { household: Household }) {
       onLasts={(days) => change(() => api.setLasts(item.low.id, days))}
       onLead={(days) => change(() => api.setLead(item.id, days))}
       onGotIt={() =>
-        change(() => api.gotIt(item.low.id), {
-          text: `Got ${item.name}`,
-          undo: () => api.undoGotIt(item.low.id),
-        })
+        change(
+          () => api.gotIt(item.low.id),
+          () => ({ text: `Got ${item.name}`, action: undo(() => api.undoGotIt(item.low.id)) }),
+        )
       }
     />
   );
 
   return (
     <>
+      {!items && unreachable && (
+        <div className="calm">
+          <p role="alert">{unreachable}</p>
+          <button className="primary" type="button" onClick={refresh}>
+            Try again
+          </button>
+        </div>
+      )}
       {items && low.length === 0 && (
         <div className="calm">
           <Orbit />
-          <h1>All quiet</h1>
+          <h1 ref={heading} tabIndex={-1}>
+            All quiet
+          </h1>
           <p>Nothing needs you right now.</p>
         </div>
       )}
       {low.length > 0 && (
         <div className="cards">
-          <h1>{heading(soon.length)}</h1>
+          <h1 ref={heading} tabIndex={-1}>
+            {needsYou(soon.length)}
+          </h1>
           {soon.map(card)}
           {later.length > 0 && <h2>Coming up</h2>}
           {later.map(card)}
@@ -154,9 +211,9 @@ export function Home({ household }: { household: Household }) {
           {notice && (
             <div className="notice">
               <p>{notice.text}</p>
-              {notice.undo && (
-                <button type="button" onClick={() => notice.undo && change(notice.undo)}>
-                  Undo
+              {notice.action && (
+                <button type="button" onClick={notice.action.run}>
+                  {notice.action.label}
                 </button>
               )}
             </div>
@@ -171,7 +228,7 @@ export function Home({ household }: { household: Household }) {
       {reporting && (
         <ReportSheet
           items={(items ?? []).filter((item) => !item.low)}
-          onPick={(item) => report(item)}
+          onPick={reportItem}
           onName={reportNamed}
           onClose={() => setReporting(false)}
         />
@@ -182,7 +239,7 @@ export function Home({ household }: { household: Household }) {
 
 const urgency = (advice: Advice) => advice.actBy ?? advice.neededBy;
 
-function heading(count: number): string {
+function needsYou(count: number): string {
   if (count === 0) return 'Nothing needs you yet';
   if (count === 1) return 'One thing needs you';
   const words = ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
@@ -234,10 +291,21 @@ function Card({ item, open, onToggle, onLasts, onLead, onGotIt }: CardProps) {
         />
       )}
       <div className="row">
-        <button className="primary" type="button" onClick={onGotIt}>
+        <button
+          className="primary"
+          type="button"
+          aria-label={`Got it: ${item.name}`}
+          onClick={onGotIt}
+        >
           Got it
         </button>
-        <button className="quiet" type="button" aria-expanded={open} onClick={onToggle}>
+        <button
+          className="quiet"
+          type="button"
+          aria-expanded={open}
+          aria-label={`${open ? 'Close' : 'Change'}: ${item.name}`}
+          onClick={onToggle}
+        >
           {open ? 'Close' : 'Change'}
         </button>
       </div>

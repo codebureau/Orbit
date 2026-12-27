@@ -58,6 +58,7 @@ test('says when to order and when it runs out', () => {
 test('says plainly when an order can no longer arrive in time', () => {
   const late = advise(low, 3, '2026-03-06');
   expect(late.headline).toBe('too late to arrive in time');
+  expect(advise(low, 7, '2026-03-07').detail).toMatch(/^Probably runs out tomorrow\./);
   expect(late.detail).toBe('Runs out about Sunday. Buy it locally, or order today.');
   // Too late from the moment it was noticed.
   expect(advise({ ...low, lastsDays: 3 }, 7, '2026-03-02').headline).toBe(late.headline);
@@ -86,5 +87,6 @@ test('something bought locally is bought by the day it runs out', () => {
 test('it needs attention within a week of the day to act', () => {
   const slow = { noticedOn: '2026-03-02', lastsDays: 14 };
   expect(advise(slow, 7, '2026-03-02').soon).toBe(false);
+  expect(advise(slow, 7, '2026-03-02').detail).toContain('takes about a week to arrive');
   expect(advise(slow, 7, '2026-03-03').soon).toBe(true);
 });
