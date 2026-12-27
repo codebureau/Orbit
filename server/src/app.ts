@@ -4,6 +4,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerAuth } from './auth.ts';
 import type { Db } from './db.ts';
+import { registerItems } from './items.ts';
 
 export interface AppOptions {
   db: Db;
@@ -39,7 +40,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     return { status: 'ok' };
   });
 
-  registerAuth(app, { db, now: options.now ?? (() => new Date()), setupCode: options.setupCode });
+  const now = options.now ?? (() => new Date());
+  registerAuth(app, { db, now, setupCode: options.setupCode });
+  registerItems(app, { db, now });
 
   const root = options.staticDir ? resolve(options.staticDir) : undefined;
   if (root && existsSync(root)) {

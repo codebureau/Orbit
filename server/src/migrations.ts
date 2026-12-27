@@ -34,4 +34,36 @@ export const migrations: readonly string[] = [
     expires_at TEXT NOT NULL
   ) STRICT;
   `,
+  // 2: Items, and each time one was reported Running low
+  `
+  CREATE TABLE item (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL REFERENCES household (id),
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    created_by TEXT NOT NULL REFERENCES person (id),
+    lead_days INTEGER,
+    lead_set_by TEXT REFERENCES person (id),
+    removed_at TEXT,
+    removed_by TEXT REFERENCES person (id)
+  ) STRICT;
+  CREATE INDEX item_household ON item (household_id);
+  CREATE TABLE running_low (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL REFERENCES item (id),
+    noticed_on TEXT NOT NULL,
+    lasts_days INTEGER NOT NULL,
+    lasts_set_by TEXT NOT NULL REFERENCES person (id),
+    reported_at TEXT NOT NULL,
+    reported_by TEXT NOT NULL REFERENCES person (id),
+    got_at TEXT,
+    got_by TEXT REFERENCES person (id),
+    undone_at TEXT,
+    undone_by TEXT REFERENCES person (id)
+  ) STRICT;
+  CREATE INDEX running_low_item ON running_low (item_id);
+  -- An Item is Running low once at a time, however many people report it.
+  CREATE UNIQUE INDEX running_low_current ON running_low (item_id)
+    WHERE got_at IS NULL AND undone_at IS NULL;
+  `,
 ];

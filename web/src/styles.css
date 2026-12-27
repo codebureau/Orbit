@@ -4,7 +4,9 @@
   --ink: light-dark(#27304f, #f0ebe2);
   --ink-soft: light-dark(#5b6382, #a9b0cb);
   --ring: light-dark(#a9b6e6, #5b6da8);
-  --warm: light-dark(#c8682a, #f2a65a);
+  --warm: light-dark(#b95a1e, #f2a65a);
+  --chip: light-dark(#dfe4f7, #323d66);
+  --on-warm: light-dark(#fff, #2a1608);
   --card: light-dark(#fffdf9, #222943);
   --alert: light-dark(#a3341f, #ffab94);
   font-family: system-ui, sans-serif;
@@ -24,7 +26,7 @@ body {
   min-height: 100dvh;
   max-width: 34rem;
   margin: 0 auto;
-  padding: max(1.5rem, env(safe-area-inset-top)) 1.25rem max(1.5rem, env(safe-area-inset-bottom));
+  padding: max(1.5rem, env(safe-area-inset-top)) 1.25rem max(10rem, env(safe-area-inset-bottom));
   display: grid;
   grid-template-rows: auto 1fr;
 }
@@ -195,6 +197,134 @@ button {
   display: block;
   margin: 0.5rem 0;
   font-size: 2rem;
+}
+
+.cards {
+  grid-row: 2;
+}
+
+.cards > h1 {
+  margin: 0.5rem 0 1.125rem;
+  font-size: 2rem;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.cards > h2 {
+  margin: 1.75rem 0 0.625rem;
+  font-size: 1rem;
+  color: var(--ink-soft);
+}
+
+.card {
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+  padding: 1.125rem;
+  border-radius: 1.5rem;
+  background: var(--card);
+}
+
+.card h3 {
+  margin: 0;
+  font-size: 1.3125rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.card p {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.card > .row {
+  margin-top: 0.75rem;
+}
+
+.chip {
+  max-width: 100%;
+  background: var(--chip);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.quiet {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.choices {
+  min-width: 0;
+  margin: 0.875rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.choices legend {
+  margin-bottom: 0.5rem;
+  padding: 0;
+  color: var(--ink-soft);
+}
+
+.at-hand {
+  position: fixed;
+  z-index: 1;
+  inset: auto 0 max(1rem, env(safe-area-inset-bottom));
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: 0 1rem;
+  pointer-events: none;
+}
+
+.at-hand > * {
+  pointer-events: auto;
+}
+
+.report {
+  min-height: 3.5rem;
+  padding-inline: 1.75rem;
+  background: var(--warm);
+  color: var(--on-warm);
+  font-weight: 650;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  padding-left: 1.25rem;
+  border-radius: 1.75rem;
+  background: var(--ink);
+  color: var(--paper);
+  overflow-wrap: anywhere;
+}
+
+.notice p {
+  margin: 0.75rem 1rem 0.75rem 0;
+}
+
+.notice button {
+  text-decoration: underline;
+  font-weight: 600;
+}
+
+.add {
+  display: grid;
+  gap: 0.75rem;
 }
 
 @keyframes rise {

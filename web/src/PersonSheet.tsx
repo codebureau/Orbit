@@ -1,20 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { DeviceCode, Household, Person } from '../../shared/src/api.ts';
 import { explain, newDeviceCode } from './api.ts';
+import { Choices } from './Choices.tsx';
+import { Sheet } from './Sheet.tsx';
 
 interface Props {
   person: Person;
   households: Household[];
+  current?: Household;
+  onChoose: (householdId: string) => void;
   onClose: () => void;
 }
 
 /** Slides up from the bottom: who is signed in here, and how to add another device. */
-export function PersonSheet({ person, households, onClose }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
+export function PersonSheet({ person, households, current, onChoose, onClose }: Props) {
   const [added, setAdded] = useState<DeviceCode>();
   const [problem, setProblem] = useState('');
-
-  useEffect(() => dialog.current?.showModal(), []);
 
   async function addDevice() {
     setProblem('');
@@ -30,9 +31,17 @@ export function PersonSheet({ person, households, onClose }: Props) {
     new Date(added.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
   return (
-    <dialog ref={dialog} className="sheet" aria-labelledby="sheet-title" onClose={onClose}>
-      <h2 id="sheet-title">{person.name}</h2>
-      <p>{households.map((household) => household.name).join(', ')}</p>
+    <Sheet title={person.name} onClose={onClose}>
+      {households.length > 1 ? (
+        <Choices
+          label="Showing"
+          options={households.map((h) => ({ value: h.id, label: h.name }))}
+          chosen={current?.id}
+          onChoose={onChoose}
+        />
+      ) : (
+        <p>{current?.name}</p>
+      )}
       {added && (
         <div className="new-code" role="status">
           <p>Open Orbit on the other device and type this code.</p>
@@ -46,9 +55,6 @@ export function PersonSheet({ person, households, onClose }: Props) {
       <button className="primary" type="button" onClick={addDevice}>
         {added ? 'Get a new code' : 'Add a device'}
       </button>
-      <button className="quiet" type="button" onClick={() => dialog.current?.close()}>
-        Close
-      </button>
-    </dialog>
+    </Sheet>
   );
 }

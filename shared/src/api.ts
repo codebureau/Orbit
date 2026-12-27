@@ -26,3 +26,13 @@ export interface ApiError {
   /** With "slow_down": seconds before another code can be tried. */
   waitSeconds?: number;
 }
+
+export interface Item {
+  id: string;
+  name: string;
+  /** Days from acting to having it. 0 is bought locally; null means nobody has said yet. */
+  leadDays: number | null;
+  /** What one tap on Running low assumes. */
+  usualDays: number;
+  low: { id: string; noticedOn: string; lastsDays: number } | null;
+}

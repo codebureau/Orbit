@@ -1,0 +1,120 @@
+import { expect, type Page, test } from '@playwright/test';
+
+// These share one Household on one server, so they run in order.
+test.describe.configure({ mode: 'serial' });
+test.use({ timezoneId: 'Australia/Sydney' });
+
+const card = (page: Page, name: string) => page.getByRole('region', { name });
+const today = (page: Page, plus: number) =>
+  page.evaluate(
+    (days) =>
+      new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-AU', { weekday: 'long' }),
+    plus,
+  );
+
+/** Cards slide to their new place, which would blur a screenshot. */
+const settled = (page: Page) => page.waitForFunction(() => document.getAnimations().length === 0);
+
+async function openSheet(page: Page) {
+  await page.getByRole('button', { name: 'Running low' }).click();
+  return page.getByRole('dialog');
+}
+
+test('something new needs only a name, then one answer to say when to order', async ({
+  page,
+}, info) => {
+  await page.goto('/');
+  const sheet = await openSheet(page);
+  await sheet.getByLabel('What is it?').fill('Cat litter');
+  await sheet.getByRole('button', { name: 'Add' }).click();
+  const litter = card(page, 'Cat litter');
+  await expect(litter).toContainText('runs out about');
+
+  await litter
+    .getByRole('group', { name: /take to arrive/ })
+    .getByRole('button', { name: 'A few days' })
+    .click();
+  await expect(litter).toContainText(`order by ${await today(page, 4)}`);
+  await expect(page.getByRole('heading', { name: 'One thing needs you' })).toBeVisible();
+  await settled(page);
+  await page.screenshot({ path: info.outputPath('card.png') });
+
+  await litter
+    .getByRole('group', { name: /will it last/ })
+    .getByRole('button', { name: 'Two weeks' })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Coming up' })).toBeVisible();
+});
+
+test('it says plainly when it is too late to arrive in time', async ({ page }, info) => {
+  await page.goto('/');
+  const litter = card(page, 'Cat litter');
+  await litter.getByRole('button', { name: 'Change' }).click();
+  await litter
+    .getByRole('group', { name: /take to arrive/ })
+    .getByRole('button', { name: 'A week' })
+    .click();
+  await litter
+    .getByRole('group', { name: /will it last/ })
+    .getByRole('button', { name: 'A few days' })
+    .click();
+  await expect(litter).toContainText('too late to arrive in time');
+  await expect(litter).toContainText('Buy it locally, or order today.');
+  await settled(page);
+  await page.screenshot({ path: info.outputPath('too-late.png') });
+});
+
+test('Got it and Undo, and a known Item takes one tap with its usual timing', async ({ page }) => {
+  await page.goto('/');
+  await card(page, 'Cat litter').getByRole('button', { name: 'Got it' }).click();
+  await expect(page.getByRole('heading', { name: 'All quiet' })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(card(page, 'Cat litter')).toBeVisible();
+  await card(page, 'Cat litter').getByRole('button', { name: 'Got it' }).click();
+  await expect(card(page, 'Cat litter')).toBeHidden();
+
+  await (await openSheet(page)).getByRole('button', { name: 'Cat litter' }).click();
+  await expect(
+    card(page, 'Cat litter')
+      .getByRole('group', { name: /will it last/ })
+      .getByRole('button', { name: 'A few days' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(card(page, 'Cat litter')).toContainText('too late');
+});
+
+test('undoing something new removes it, and a known name is not added twice', async ({
+  page,
+}, info) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  let sheet = await openSheet(page);
+  await sheet.getByLabel(/What is it|Something else/).fill('Tee');
+  await sheet.getByRole('button', { name: 'Add' }).click();
+  await expect(card(page, 'Tee')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(card(page, 'Tee')).toBeHidden();
+
+  sheet = await openSheet(page);
+  await expect(sheet.getByRole('button', { name: 'Tee' })).toBeHidden();
+  await sheet.getByLabel(/What is it|Something else/).fill('cat LITTER');
+  await sheet.getByRole('button', { name: 'Add' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole('region')).toHaveCount(1);
+  await settled(page);
+  await page.screenshot({ path: info.outputPath('dark.png') });
+});
+
+test('a long name at large text does not scroll sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/');
+  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+  const sheet = await openSheet(page);
+  await sheet.getByLabel(/What is it|Something else/).fill('W'.repeat(60));
+  await sheet.getByRole('button', { name: 'Add' }).click();
+  await expect(page.getByRole('region')).toHaveCount(2);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+});

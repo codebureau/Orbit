@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Session } from '../../shared/src/api.ts';
 import { explain, getSession } from './api.ts';
-import { Orbit } from './Orbit.tsx';
+import { Home } from './Home.tsx';
 import { PersonSheet } from './PersonSheet.tsx';
 import { Welcome } from './Welcome.tsx';
 
 export function App() {
   const [session, setSession] = useState<Session>();
   const [problem, setProblem] = useState('');
+  const [chosen, setChosen] = useState<string>();
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const refresh = useCallback(async () => setSession(await getSession()), []);
@@ -44,20 +45,20 @@ export function App() {
     return <Welcome isNew={session.state === 'new'} onDone={refresh} />;
   }
 
+  const household = session.households.find((h) => h.id === chosen) ?? session.households[0];
+
   return (
     <main className="home">
       <button className="who" type="button" onClick={() => setSheetOpen(true)}>
         {session.person.name}
       </button>
-      <div className="calm">
-        <Orbit />
-        <h1>All quiet</h1>
-        <p>Nothing needs you right now.</p>
-      </div>
+      {household && <Home key={household.id} household={household} />}
       {sheetOpen && (
         <PersonSheet
           person={session.person}
           households={session.households}
+          current={household}
+          onChoose={(id) => setChosen(id)}
           onClose={() => setSheetOpen(false)}
         />
       )}
