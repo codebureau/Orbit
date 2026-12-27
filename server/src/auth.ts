@@ -15,6 +15,7 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** The signed-in Person. Always present on an API route that isn't marked public. */
     person: Person | null;
+    deviceToken: string;
     /** The Household in the address, already checked to be one of the Person's. */
     household: Household | null;
   }
@@ -32,12 +33,22 @@ export interface AuthOptions {
 const COOKIE = 'orbit_device';
 const COOKIE_SECONDS = 400 * 24 * 60 * 60; // The longest browsers allow; renewed whenever Orbit opens.
 
-function readToken(request: FastifyRequest): string | undefined {
+/** Every device cookie sent: another app on the same host can add one with the same name. */
+function readTokens(request: FastifyRequest): string[] {
+  const tokens: string[] = [];
   for (const part of request.headers.cookie?.split(';') ?? []) {
     const [name, value] = part.trim().split('=');
-    if (name === COOKIE) return value;
+    if (name === COOKIE && value) tokens.push(value);
   }
-  return undefined;
+  return tokens;
+}
+
+/** Whether Orbit's own page sent this. Older or plain-HTTP browsers only say where they came from. */
+function fromOwnPage({ headers }: FastifyRequest): boolean {
+  const site = headers['sec-fetch-site'];
+  if (site !== undefined) return site === 'same-origin';
+  if (headers.origin === undefined) return true; // Not a browser.
+  return URL.parse(headers.origin)?.host === headers.host;
 }
 
 function saveToken(request: FastifyRequest, reply: FastifyReply, token: string): void {
@@ -71,19 +82,23 @@ export function registerAuth(app: FastifyInstance, { db, now, setupCode }: AuthO
   const guesses = new GuessLimit();
 
   app.decorateRequest('person', null);
+  app.decorateRequest('deviceToken', '');
   app.decorateRequest('household', null);
 
   app.addHook('onRequest', async (request, reply) => {
     if (request.is404 || !request.routeOptions.url?.startsWith('/api/')) return;
 
     // Another site, or another app on the same server, must not be able to act as this device.
-    const from = request.headers['sec-fetch-site'];
-    if (request.method !== 'GET' && from !== undefined && from !== 'same-origin') {
+    if (request.method !== 'GET' && !fromOwnPage(request)) {
       return reply.code(403).send({ error: 'wrong_site' } satisfies ApiError);
     }
 
-    const token = readToken(request);
-    request.person = (token && personForToken(db, token)) || null;
+    for (const token of readTokens(request)) {
+      request.person = personForToken(db, token) ?? null;
+      if (!request.person) continue;
+      request.deviceToken = token;
+      break;
+    }
     if (request.routeOptions.config.public) return;
     const { person } = request;
     if (!person) return reply.code(401).send({ error: 'signed_out' } satisfies ApiError);
@@ -116,7 +131,7 @@ export function registerAuth(app: FastifyInstance, { db, now, setupCode }: AuthO
   app.get('/api/session', { config: { public: true } }, async (request, reply) => {
     const { person } = request;
     if (person) {
-      saveToken(request, reply, readToken(request) ?? '');
+      saveToken(request, reply, request.deviceToken);
       const households = householdsOf(db, person.id);
       return { state: 'signed_in', person, households } satisfies Session;
     }

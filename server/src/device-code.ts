@@ -16,6 +16,7 @@ if (person && matches.length === 1) {
   );
 } else if (people.length === 0) {
   console.log('Orbit has not been set up yet. Use the setup code in the server log.');
+  process.exitCode = 1;
 } else {
   console.log(`Say who it is for: ${people.map((p) => p.name).join(', ')}`);
   process.exitCode = 1;

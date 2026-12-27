@@ -104,14 +104,25 @@ test('repeated wrong codes are slowed down, and even the right one has to wait',
   const blocked = await post('/api/setup', setup);
   expect(blocked.statusCode).toBe(429);
   expect(blocked.json()).toEqual({ error: 'slow_down', waitSeconds: 1 });
+  expect(blocked.headers['retry-after']).toBe('1');
   expect((await post('/api/devices', { code: 'WXYZ-2345' })).statusCode).toBe(429);
 
   for (let i = 0; i < 10; i += 1) {
-    later(60);
+    later(10);
     expect((await post('/api/devices', { code: 'WXYZ-2345' })).statusCode).toBe(403);
   }
-  expect((await post('/api/setup', setup)).json().waitSeconds).toBe(60);
-  later(60);
+  expect((await post('/api/setup', setup)).json().waitSeconds).toBe(10);
+  later(10);
+  await signedIn();
+  // The right code clears the count.
+  for (let i = 0; i < 4; i += 1) await post('/api/devices', { code: 'WXYZ-2345' });
+  expect((await post('/api/devices', { code: 'WXYZ-2345' })).statusCode).toBe(403);
+});
+
+test('old mistakes are forgotten, so typos do not add up', async () => {
+  for (let i = 0; i < 4; i += 1) await post('/api/devices', { code: 'WXYZ-2345' });
+  later(10 * 60);
+  await post('/api/devices', { code: 'WXYZ-2345' });
   await signedIn();
 });
 
@@ -146,6 +157,32 @@ test('another site or another app on the server cannot act as this device', asyn
   }
   const own = { 'sec-fetch-site': 'same-origin' };
   expect((await post('/api/device-codes', undefined, cookie, own)).statusCode).toBe(200);
+});
+
+test('without that header, the page address must match', async () => {
+  const cookie = await signedIn();
+  const from = (origin: string) =>
+    post('/api/device-codes', undefined, cookie, { host: 'orbit.test:8460', origin });
+  expect((await from('http://orbit.test:8460')).statusCode).toBe(200);
+  for (const origin of ['http://orbit.test:9000', 'http://evil.test', 'null']) {
+    expect((await from(origin)).statusCode).toBe(403);
+  }
+});
+
+test('a stray cookie of the same name does not sign the device out', async () => {
+  const cookie = await signedIn();
+  const reply = await get('/api/session', `orbit_device=stray; ${cookie}`);
+  expect(reply.json().state).toBe('signed_in');
+  expect(cookieOf(reply)).toBe(cookie);
+});
+
+test('a device stays signed in for as long as browsers allow, renewed each time Orbit opens', async () => {
+  const setupReply = await post('/api/setup', setup);
+  const opened = await get('/api/session', cookieOf(setupReply));
+  for (const reply of [setupReply, opened]) {
+    expect(reply.headers['set-cookie']).toContain(`Max-Age=${400 * 24 * 60 * 60}`);
+  }
+  expect(cookieOf(opened)).toBe(cookieOf(setupReply));
 });
 
 test('the device cookie is hidden from scripts, and HTTPS-only behind the front end', async () => {

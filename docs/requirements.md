@@ -67,11 +67,17 @@ a task.
 - **Fluid, not tabular.** No tables, grids of fields or admin-style lists. Things are cards that say
   what's happening in a plain sentence: "Cat litter: order by Wednesday".
 - **What needs attention comes first.** The home screen is not a menu, and a calm screen is a good one.
+- **Two ways to see home.** Cards are the everyday view: what needs you, what's on its way, what's
+  coming up. Orbit shows everything circling home, closer as it becomes urgent. Both offer the same
+  actions.
 - **One thumb, one tap.** The likely next action is on the card. Detail opens in place or slides up
   from the bottom, rather than going to another page.
 - **Choices before typing.** Offer "a few days, a week, two weeks" before a date picker.
-- **Setup grows with use.** Adding an Item needs only a name. Pack sizes, Lead time and the rest are
-  asked for when they become useful, never as one long form.
+- **Simple in front, thorough behind.** Adding an Item needs only a name, and Orbit asks for more when
+  it becomes useful. Everything that can vary (pack sizes, Portions, Lead time, Rotations, Cut-offs)
+  can also be set up fully at any time, through guided steps that ask one thing at a time in plain
+  words, show what the answers will mean ("you'll be told to order about 3 March"), and can be left
+  half-finished. Never one long form.
 - **Movement explains.** A card visibly moves to On its way when ordered. Respect reduced-motion
   settings, and offer undo rather than "are you sure?".
 - Phone first, light and dark, readable at large text sizes.
