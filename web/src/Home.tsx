@@ -1,13 +1,14 @@
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import type { Household, Item } from '../../shared/src/api.ts';
+import type { Household, Item, Person } from '../../shared/src/api.ts';
 import { todayIn } from '../../shared/src/dates.ts';
-import { sameName } from '../../shared/src/names.ts';
+import { cleanName, sameName } from '../../shared/src/names.ts';
 import { type Advice, advise } from '../../shared/src/runningLow.ts';
-import { explain, itemsApi, Refused } from './api.ts';
+import { UNREACHABLE } from './api.ts';
 import { Choices } from './Choices.tsx';
 import { Orbit } from './Orbit.tsx';
 import { Sheet } from './Sheet.tsx';
+import { Store, type View } from './store.ts';
 
 const LASTS = [
   { value: 3, label: 'A few days' },
@@ -26,9 +27,9 @@ const MINUTE_MS = 60_000;
 type LowItem = Item & { low: NonNullable<Item['low']>; advice: Advice };
 interface Notice {
   text: string;
-  action?: { label: string; run: () => void };
-  /** Stays until acted on or replaced, because something still needs doing. */
-  stays?: boolean;
+  undo?: () => void;
+  /** The report this is about, which may turn out to have been made by someone else already. */
+  reported?: { lowId: string; name: string };
 }
 
 /** Lets a card be seen moving to its new place, where the browser can and the person hasn't opted out. */
@@ -38,49 +39,38 @@ function moving(update: () => void) {
   else document.startViewTransition(() => flushSync(update));
 }
 
-export function Home({ household }: { household: Household }) {
-  const api = useMemo(() => itemsApi(household.id), [household.id]);
-  const [items, setItems] = useState<Item[]>();
+interface HomeProps {
+  person: Person;
+  household: Household;
+  onSignedOut: () => void;
+}
+
+export function Home({ person, household, onSignedOut }: HomeProps) {
+  const [store] = useState(() => new Store(person, household));
+  const { items, waiting, problem } = useSyncExternalStore(store.subscribe, store.view);
   const [open, setOpen] = useState<string>();
   const [reporting, setReporting] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   const [today, setToday] = useState(() => todayIn(household.timeZone, new Date()));
-
-  const [unreachable, setUnreachable] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   const acted = useRef(false);
 
-  // One request at a time, so a slow answer can never replace a newer one.
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const inOrder = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
-    const result = queue.current.then(work);
-    queue.current = result.catch(() => undefined);
-    return result;
-  }, []);
-
-  const refresh = useCallback(async () => {
-    setToday(todayIn(household.timeZone, new Date()));
-    try {
-      const latest = await inOrder(api.list);
-      setItems(latest);
-      setUnreachable('');
-    } catch (error) {
-      setUnreachable(explain(error));
-    }
-  }, [api, household.timeZone, inOrder]);
-
-  // The app can stay open for days, so catch up whenever it is looked at again.
   useEffect(() => {
-    refresh();
-    const seen = () => document.visibilityState === 'visible' && refresh();
-    document.addEventListener('visibilitychange', seen);
-    // Midnight can pass while someone is looking.
-    const clock = setInterval(() => setToday(todayIn(household.timeZone, new Date())), MINUTE_MS);
+    store.onRefused = (text) => setNotice({ text });
+    store.onSignedOut = onSignedOut;
+    return store.start();
+  }, [store, onSignedOut]);
+
+  // Midnight can pass while someone is looking, or while the phone sleeps.
+  useEffect(() => {
+    const tick = () => setToday(todayIn(household.timeZone, new Date()));
+    const clock = setInterval(tick, MINUTE_MS);
+    document.addEventListener('visibilitychange', tick);
     return () => {
-      document.removeEventListener('visibilitychange', seen);
       clearInterval(clock);
+      document.removeEventListener('visibilitychange', tick);
     };
-  }, [refresh, household.timeZone]);
+  }, [household.timeZone]);
 
   // When the button just used has gone, carry on from the top instead of losing the reader's place.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only after the Items have changed
@@ -90,54 +80,35 @@ export function Home({ household }: { household: Household }) {
   }, [items]);
 
   useEffect(() => {
-    if (!notice || notice.stays) return;
+    if (!notice) return;
     const timer = setTimeout(() => setNotice(undefined), NOTICE_MS);
     return () => clearTimeout(timer);
   }, [notice]);
 
-  /** `next` says what happened, given the Items as they now are. */
-  async function change(
-    work: () => Promise<Item[]>,
-    next?: (latest: Item[]) => Notice,
-    opened?: string,
-  ) {
-    try {
-      const latest = await inOrder(work);
-      moving(() => {
-        acted.current = true;
-        setItems(latest);
-        setNotice(next?.(latest));
-        if (opened) setOpen(opened);
-      });
-    } catch (error) {
-      if (error instanceof Refused) {
-        setNotice({ text: explain(error) });
-        refresh();
-        return;
-      }
-      // It may or may not have arrived. Every change is safe to send twice.
-      const again = { label: 'Try again', run: () => change(work, next, opened) };
-      setNotice({ text: explain(error), action: again, stays: true });
-    }
+  function act(change: Parameters<Store['do']>[0], next?: Notice, opened?: string) {
+    moving(() => {
+      acted.current = true;
+      store.do(change);
+      setNotice(next);
+      if (opened) setOpen(opened);
+    });
   }
 
-  const undo = (work: () => Promise<Item[]>) => ({ label: 'Undo', run: () => change(work) });
-
-  function report(name: string, send: (lowId: string) => Promise<Item[]>, itemId: string) {
+  function report(itemId: string, name: string, isNew: boolean) {
     const lowId = crypto.randomUUID();
     setReporting(false);
-    return change(
-      () => send(lowId),
-      (latest) =>
-        latest.some((item) => item.low?.id === lowId)
-          ? { text: `${name} is running low`, action: undo(() => api.undoReport(lowId)) }
-          : { text: `${name} was already running low` },
+    act(
+      isNew ? { kind: 'add', itemId, name, lowId } : { kind: 'report', itemId, lowId },
+      {
+        text: `${name} is running low`,
+        reported: { lowId, name },
+        undo: () => act({ kind: 'undoReport', itemId, lowId, addedItem: isNew }),
+      },
       itemId,
     );
   }
 
-  const reportItem = (item: Item) =>
-    report(item.name, (lowId) => api.report(item.id, lowId), item.id);
+  const reportItem = (item: Item) => report(item.id, item.name, false);
 
   /** Someone typing the name of an Item they already have means that Item. */
   function reportNamed(name: string) {
@@ -146,10 +117,7 @@ export function Home({ household }: { household: Household }) {
       setReporting(false);
       setOpen(known.id);
     } else if (known) reportItem(known);
-    else {
-      const id = crypto.randomUUID();
-      report(name, (lowId) => api.add(id, name, lowId), id);
-    }
+    else report(crypto.randomUUID(), cleanName(name), true);
   }
 
   const low = (items ?? [])
@@ -160,18 +128,39 @@ export function Home({ household }: { household: Household }) {
   const soon = low.filter((item) => item.advice.soon);
   const later = low.filter((item) => !item.advice.soon);
 
+  const { reported } = notice ?? {};
+  const settled = !waiting.some((c) => c.kind !== 'lead' && c.lowId === reported?.lowId);
+  const alreadyLow =
+    settled && !low.some((item) => item.low.id === reported?.lowId) ? reported : undefined;
+
+  const tooLate = (name: string) =>
+    low.some((item) => sameName(item.name, name))
+      ? `${name} was already running low`
+      : `${name} has already been dealt with`;
+
+  const connection = (
+    <p className="connection" role="status">
+      {problem && connectionWords(problem, waiting.length)}
+    </p>
+  );
+
   const card = (item: LowItem) => (
     <Card
       key={item.id}
       item={item}
       open={open === item.id}
       onToggle={() => setOpen(open === item.id ? undefined : item.id)}
-      onLasts={(days) => change(() => api.setLasts(item.low.id, days))}
-      onLead={(days) => change(() => api.setLead(item.id, days))}
+      unsent={problem !== undefined && waiting.some((change) => change.itemId === item.id)}
+      onLasts={(days) => act({ kind: 'lasts', itemId: item.id, lowId: item.low.id, days })}
+      onLead={(days) => act({ kind: 'lead', itemId: item.id, days })}
       onGotIt={() =>
-        change(
-          () => api.gotIt(item.low.id),
-          () => ({ text: `Got ${item.name}`, action: undo(() => api.undoGotIt(item.low.id)) }),
+        act(
+          { kind: 'gotIt', itemId: item.id, lowId: item.low.id },
+          {
+            text: `Got ${item.name}`,
+            undo: () =>
+              act({ kind: 'undoGotIt', itemId: item.id, lowId: item.low.id, low: item.low }),
+          },
         )
       }
     />
@@ -179,10 +168,10 @@ export function Home({ household }: { household: Household }) {
 
   return (
     <>
-      {!items && unreachable && (
+      {!items && problem && (
         <div className="calm">
-          <p role="alert">{unreachable}</p>
-          <button className="primary" type="button" onClick={refresh}>
+          <p role="alert">{UNREACHABLE}</p>
+          <button className="primary" type="button" onClick={() => store.sync()}>
             Try again
           </button>
         </div>
@@ -194,6 +183,7 @@ export function Home({ household }: { household: Household }) {
             All quiet
           </h1>
           <p>Nothing needs you right now.</p>
+          {connection}
         </div>
       )}
       {low.length > 0 && (
@@ -201,6 +191,7 @@ export function Home({ household }: { household: Household }) {
           <h1 ref={heading} tabIndex={-1}>
             {needsYou(soon.length)}
           </h1>
+          {connection}
           {soon.map(card)}
           {later.length > 0 && <h2>Coming up</h2>}
           {later.map(card)}
@@ -210,10 +201,10 @@ export function Home({ household }: { household: Household }) {
         <div role="status">
           {notice && (
             <div className="notice">
-              <p>{notice.text}</p>
-              {notice.action && (
-                <button type="button" onClick={notice.action.run}>
-                  {notice.action.label}
+              <p>{alreadyLow ? tooLate(alreadyLow.name) : notice.text}</p>
+              {notice.undo && !alreadyLow && (
+                <button type="button" onClick={notice.undo}>
+                  Undo
                 </button>
               )}
             </div>
@@ -237,6 +228,13 @@ export function Home({ household }: { household: Household }) {
   );
 }
 
+function connectionWords(problem: NonNullable<View['problem']>, waiting: number): string {
+  const what = problem === 'trouble' ? 'Orbit is having trouble.' : 'Can’t reach Orbit.';
+  if (waiting === 0) return `${what} This is what this phone last knew.`;
+  const changes = waiting === 1 ? 'One change' : `${waiting} changes`;
+  return `${what} ${changes} will be sent when it’s back.`;
+}
+
 const urgency = (advice: Advice) => advice.actBy ?? advice.neededBy;
 
 function needsYou(count: number): string {
@@ -249,13 +247,15 @@ function needsYou(count: number): string {
 interface CardProps {
   item: LowItem;
   open: boolean;
+  /** Something about it is still only on this phone. */
+  unsent: boolean;
   onToggle: () => void;
   onLasts: (days: number) => void;
   onLead: (days: number) => void;
   onGotIt: () => void;
 }
 
-function Card({ item, open, onToggle, onLasts, onLead, onGotIt }: CardProps) {
+function Card({ item, open, unsent, onToggle, onLasts, onLead, onGotIt }: CardProps) {
   const element = useRef<HTMLElement>(null);
 
   // A card that has just opened may be under the button at the bottom.
@@ -274,6 +274,7 @@ function Card({ item, open, onToggle, onLasts, onLead, onGotIt }: CardProps) {
         {item.name}: {item.advice.headline}
       </h3>
       {item.advice.detail && <p>{item.advice.detail}</p>}
+      {unsent && <p className="unsent">Not sent yet</p>}
       {open && (
         <Choices
           label="How long will it last from when you noticed?"

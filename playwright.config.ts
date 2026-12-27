@@ -19,7 +19,7 @@ export default defineConfig({
     { name: 'setup', testMatch: 'setup.ts' },
     {
       name: 'phone',
-      testIgnore: 'running-low.spec.ts',
+      testIgnore: ['running-low.spec.ts', 'offline.spec.ts'],
       dependencies: ['setup'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
@@ -28,6 +28,12 @@ export default defineConfig({
       name: 'running-low',
       testMatch: 'running-low.spec.ts',
       dependencies: ['phone'],
+      use: { storageState: 'test-results/.signed-in.json' },
+    },
+    {
+      name: 'offline',
+      testMatch: 'offline.spec.ts',
+      dependencies: ['running-low'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
   ],

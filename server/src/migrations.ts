@@ -68,4 +68,17 @@ export const migrations: readonly string[] = [
   CREATE UNIQUE INDEX running_low_current ON running_low (item_id)
     WHERE got_at IS NULL AND undone_at IS NULL;
   `,
+  // 3: changes that arrive late, or about something two people did at once
+  `
+  ALTER TABLE item ADD COLUMN lead_set_at TEXT;
+  ALTER TABLE running_low ADD COLUMN lasts_set_at TEXT;
+  -- When two phones report the same thing, the second phone's ids mean the first one's rows.
+  CREATE TABLE same_as (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL REFERENCES household (id),
+    real_id TEXT NOT NULL,
+    -- 1 once the second person has undone their report.
+    withdrawn INTEGER NOT NULL DEFAULT 0
+  ) STRICT, WITHOUT ROWID;
+  `,
 ];

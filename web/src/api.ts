@@ -1,23 +1,38 @@
 import type { ApiError, DeviceCode, Item, Session } from '../../shared/src/api.ts';
+import type { Change } from '../../shared/src/changes.ts';
+
+const GIVE_UP_MS = 10_000;
+
+/** The server answered, but could not do it just now. */
+export class Trouble extends Error {}
 
 /** A request the server answered with a reason. A lost connection is any other kind of error. */
 export class Refused extends Error {
   readonly reason: ApiError;
-  constructor(reason: ApiError) {
+  /** Sending the same thing again can never work. */
+  readonly final: boolean;
+  constructor(reason: ApiError, status: number) {
     super(reason.error);
     this.reason = reason;
+    this.final = status === 400 || status === 404;
   }
 }
 
-async function call<T>(url: string, method = 'GET', body?: object): Promise<T> {
+async function call<T>(url: string, method = 'GET', body?: object, personId?: string): Promise<T> {
   const response = await fetch(url, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers: {
+      ...(body && { 'Content-Type': 'application/json' }),
+      ...(personId && { 'Orbit-Person': personId }),
+    },
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(GIVE_UP_MS),
   });
+  // The server, or what stands in front of it, is having trouble. The same request may work later.
+  if (response.status >= 500) throw new Trouble(`The server answered ${response.status}`);
   if (response.status === 204) return undefined as T;
   const result = await response.json();
-  if (!response.ok) throw new Refused(result);
+  if (!response.ok) throw new Refused(result, response.status);
   return result;
 }
 
@@ -30,27 +45,52 @@ export const setUp = (details: { code: string; personName: string; householdName
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
 
-/** Everything that can be done to a Household's Items. Each answers with all of them as they now are. */
-export function itemsApi(householdId: string) {
-  const at = (path: string) => `/api/households/${householdId}${path}`;
-  const change = (method: string, path: string, body?: object) =>
-    call<Item[]>(at(path), method, body);
-  return {
-    list: () => call<Item[]>(at('/items')),
-    add: (id: string, name: string, lowId: string) => change('POST', '/items', { id, name, lowId }),
-    setLead: (id: string, days: number) => change('PUT', `/items/${id}/lead-time`, { days }),
-    report: (id: string, lowId: string) =>
-      change('POST', `/items/${id}/running-low`, { id: lowId }),
-    setLasts: (lowId: string, days: number) =>
-      change('PUT', `/running-low/${lowId}/lasts`, { days }),
-    undoReport: (lowId: string) => change('DELETE', `/running-low/${lowId}`),
-    gotIt: (lowId: string) => change('PUT', `/running-low/${lowId}/got-it`),
-    undoGotIt: (lowId: string) => change('DELETE', `/running-low/${lowId}/got-it`),
-  };
+/** Whose Items, and who is asking. The server refuses if someone else has since signed in here. */
+export interface Asking {
+  personId: string;
+  householdId: string;
 }
 
+const items = (asking: Asking, path: string, method?: string, body?: object) =>
+  call<Item[]>(`/api/households/${asking.householdId}${path}`, method, body, asking.personId);
+
+export const listItems = (asking: Asking) => items(asking, '/items');
+
+const YEAR_SECONDS = 365 * 24 * 60 * 60;
+
+/** Seconds since then. An impossible answer means the phone's clock has been put right, so: now. */
+function since(at: number): number {
+  const seconds = Math.floor((Date.now() - at) / 1000);
+  return seconds >= 0 && seconds <= YEAR_SECONDS ? seconds : 0;
+}
+
+/** Sends one change. Answers with all the Household's Items as they now are. */
+export function sendChange(asking: Asking, change: Change): Promise<Item[]> {
+  const send = (method: string, path: string, body?: object) => items(asking, path, method, body);
+  const ago = since(change.at);
+  const { itemId } = change;
+  switch (change.kind) {
+    case 'add':
+      return send('POST', '/items', { id: itemId, name: change.name, lowId: change.lowId, ago });
+    case 'report':
+      return send('POST', `/items/${itemId}/running-low`, { id: change.lowId, ago });
+    case 'lead':
+      return send('PUT', `/items/${itemId}/lead-time`, { days: change.days, ago });
+    case 'lasts':
+      return send('PUT', `/running-low/${change.lowId}/lasts`, { days: change.days, ago });
+    case 'gotIt':
+      return send('PUT', `/running-low/${change.lowId}/got-it`, { ago });
+    case 'undoGotIt':
+      return send('DELETE', `/running-low/${change.lowId}/got-it`, { ago });
+    case 'undoReport':
+      return send('DELETE', `/running-low/${change.lowId}`);
+  }
+}
+
+export const UNREACHABLE = "Can't reach Orbit. Check your connection and try again.";
+
 export function explain(error: unknown): string {
-  if (!(error instanceof Refused)) return "Can't reach Orbit. Check your connection and try again.";
+  if (!(error instanceof Refused)) return UNREACHABLE;
   const { error: reason, waitSeconds } = error.reason;
   if (reason === 'wrong_code') return "That code didn't work. Check it, or get a new one.";
   if (reason === 'slow_down') return `Too many tries. Wait ${waitSeconds} seconds, then try again.`;

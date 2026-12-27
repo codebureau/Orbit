@@ -63,7 +63,7 @@ export function createDeviceCode(db: Db, personId: string, now: Date) {
 }
 
 /** Signs in a new device. Returns its token, or undefined if the code is wrong, used or expired. */
-export function useDeviceCode(db: Db, code: string, now: Date): string | undefined {
+export function redeemDeviceCode(db: Db, code: string, now: Date): string | undefined {
   return transaction(db, () => {
     const row = db
       .prepare('DELETE FROM device_code WHERE code_hash = ? AND expires_at > ? RETURNING person_id')
