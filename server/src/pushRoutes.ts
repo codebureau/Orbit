@@ -7,6 +7,9 @@ import { forgetPhone, remindLater } from './reminders.ts';
 
 export const TEST_DELAY_MS = 10_000;
 
+/** The phone's keys are always these lengths, in base64url. */
+const key = (length: number) => ({ type: 'string', pattern: `^[\\w-]{${length}}={0,2}$` });
+
 interface Options {
   db: Db;
   now: () => Date;
@@ -28,7 +31,7 @@ export function registerPush(app: FastifyInstance, { db, now, send }: Options): 
 
   app.put<{ Body: { endpoint: string; p256dh: string; auth: string } }>(
     '/api/push',
-    { schema: body({ endpoint: text(2000), p256dh: text(200), auth: text(100) }) },
+    { schema: body({ endpoint: text(2000), p256dh: key(87), auth: key(22) }) },
     (request, reply) => {
       const { endpoint, p256dh, auth } = request.body;
       if (!isPushService(endpoint)) {

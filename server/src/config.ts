@@ -17,13 +17,17 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('ORBIT_PORT must be a port number');
   }
+  const pushContact = env.ORBIT_PUSH_CONTACT || 'https://example.com';
+  if (!/^(mailto:|https:\/\/)./.test(pushContact)) {
+    throw new Error('ORBIT_PUSH_CONTACT must start with mailto: or https://');
+  }
   return {
     host: env.ORBIT_HOST ?? '127.0.0.1',
     port,
     dataDir: env.ORBIT_DATA_DIR ?? 'data',
     staticDir: env.ORBIT_STATIC_DIR ?? 'dist',
     push: env.ORBIT_PUSH !== 'off',
-    pushContact: env.ORBIT_PUSH_CONTACT || 'https://example.com',
+    pushContact,
     setupCode: env.ORBIT_SETUP_CODE || undefined,
   };
 }

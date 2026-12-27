@@ -50,6 +50,25 @@ test('the summary says one thing in full, or lists several with the soonest firs
   });
 });
 
+test('a long summary is cut short, so it always fits in one message', () => {
+  const many = Array.from({ length: 50 }, (_, i) => item(`${'🐈'.repeat(58)}${10 + i}`, 3));
+  const said = summary(many, today);
+  expect(said?.title).toBe('50 things need you');
+  expect(said?.body.split('\n')).toHaveLength(6);
+  expect(said?.body).toMatch(/And 45 more$/);
+  expect(new TextEncoder().encode(JSON.stringify(said)).length).toBeLessThan(3000);
+  expect(summary(many.slice(0, 5), today)?.body).not.toMatch(/more/);
+});
+
+test('one asked for again mentions what has just become overdue, but not what can now wait', () => {
+  const tea = item('Tea', 7);
+  expect(nudge(tea, '2026-03-05', true)).toBeUndefined();
+  expect(nudge(tea, '2026-03-06', true)?.title).toBe('Last day for Tea');
+  expect(nudge(tea, '2026-03-07', true)?.title).toBe('Tea: too late to arrive in time');
+  expect(summary([tea], '2026-03-07', true)?.title).toBe('Tea: too late to arrive in time');
+  expect(summary([tea], '2026-03-08', true)).toBeUndefined();
+});
+
 test('the summary leaves out what is over a week away and what is overdue', () => {
   const far = item('Tea', 14);
   expect(summary([far], today)).toBeUndefined();

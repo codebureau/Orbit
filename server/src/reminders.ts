@@ -106,10 +106,11 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
       const today = todayIn(String(row.time_zone), now);
       const items = itemsOf(db, String(row.household_id));
       const item = items.find(({ id }) => id === row.item_id);
+      const askedFor = row.asked_for === 1;
       const message: Message | undefined =
         row.kind === 'summary'
-          ? summary(items, today)
-          : item && nudge(item, today, row.asked_for === 1);
+          ? summary(items, today, askedFor)
+          : item && nudge(item, today, askedFor);
       const [reminderId, deviceId] = [String(row.id), String(row.device_id)];
       if (message) {
         const keep = (Date.parse(String(row.expires_at)) - now.getTime()) / 1000;
@@ -122,7 +123,11 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
           keep,
         );
         if (outcome === 'failed') return;
-        if (outcome === 'gone') forgetPhone(db, deviceId, String(row.endpoint));
+        if (outcome === 'gone') {
+          // Not ticked off, so it still arrives if notifications are turned on again in time.
+          forgetPhone(db, deviceId, String(row.endpoint));
+          return;
+        }
       }
       db.prepare(
         'UPDATE reminder_device SET sent_at = ? WHERE reminder_id = ? AND device_id = ?',

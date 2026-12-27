@@ -3,19 +3,24 @@ import { expect, type Page, test } from '@playwright/test';
 /** Test browsers have no push service, so give them a pretend subscription. */
 async function pretendPush(page: Page) {
   await page.addInitScript(() => {
+    const bytes = (text: string) =>
+      Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
     const subscription = {
+      get options() {
+        return { applicationServerKey: bytes(sessionStorage.getItem('pushed') ?? '').buffer };
+      },
       endpoint: 'https://fcm.googleapis.com/fcm/send/example',
       toJSON: () => ({
         endpoint: 'https://fcm.googleapis.com/fcm/send/example',
-        keys: { p256dh: 'key', auth: 'auth' },
+        keys: { p256dh: 'k'.repeat(87), auth: 'a'.repeat(22) },
       }),
       unsubscribe: async () => sessionStorage.removeItem('pushed'),
     };
     const get = async () => (sessionStorage.getItem('pushed') ? subscription : null);
     Object.assign(PushManager.prototype, {
       getSubscription: get,
-      subscribe: async () => {
-        sessionStorage.setItem('pushed', '1');
+      subscribe: async (options: { applicationServerKey: string }) => {
+        sessionStorage.setItem('pushed', options.applicationServerKey);
         return subscription;
       },
     });
@@ -44,16 +49,19 @@ interface Shown {
   body: string;
   tag: string;
   actions: string[];
+  renotify: boolean;
   /** What the browser did with it: 'shown', or why not. */
   result: string;
 }
 /** What the service worker has, as the tests need it. */
 interface Worker {
   registration: ServiceWorkerRegistration;
-  fetch: (url: string, options?: { method?: string }) => Promise<Response>;
+  fetch: (url: string, options?: RequestInit) => Promise<Response>;
   shown: Shown[];
   asked: string[];
   closed: number;
+  /** The reminder already showing, if any. */
+  earlier?: string;
   dispatchEvent(event: Event): boolean;
   PushEvent: new (type: string, init: { data: string }) => Event;
 }
@@ -73,29 +81,42 @@ async function theWorker(page: Page) {
     const { registration } = self;
     const real = registration.showNotification.bind(registration);
     Object.assign(self, { shown: [], asked: [], closed: 0 });
+    registration.getNotifications = async () =>
+      self.earlier ? [{ data: { reminderId: self.earlier } } as Notification] : [];
     registration.showNotification = async (title, options = {}) => {
       const { body = '', tag = '' } = options;
+      const { renotify = false } = options as { renotify?: boolean };
       const actions = (options as { actions?: { title: string }[] }).actions ?? [];
       const result = await real(title, options).then(() => 'shown', String);
-      self.shown.push({ title, body, tag, actions: actions.map((a) => a.title), result });
+      self.shown.push({ title, body, tag, renotify, actions: actions.map((a) => a.title), result });
     };
   });
   return {
-    push: (title: string, tag: string, reminderId?: string) =>
+    push: (title: string, tag: string, reminderId?: string, earlier?: string) =>
       worker.evaluate(
-        (data) => {
+        ({ data, earlier }) => {
           const self = globalThis as unknown as Worker;
+          self.earlier = earlier;
           self.dispatchEvent(new self.PushEvent('push', { data }));
         },
-        JSON.stringify({ title, body: 'Runs out about Sunday.', tag, reminderId }),
+        {
+          data: JSON.stringify({ title, body: 'Runs out about Sunday.', tag, reminderId }),
+          earlier,
+        },
       ),
     shown: () => worker.evaluate(() => (globalThis as unknown as Worker).shown),
-    /** Presses Remind me later, with the server answering like this. */
+    /** Presses Remind me later, with the server answering like this, or never for 0. */
     later: (status: number) =>
       worker.evaluate((status) => {
         const self = globalThis as unknown as Worker;
         self.fetch = async (url, options) => {
           self.asked.push(`${options?.method} ${url}`);
+          if (status === 0) {
+            // Never answers, so only giving up ends it.
+            await new Promise((_, reject) => {
+              options?.signal?.addEventListener('abort', () => reject(new Error('Gave up')));
+            });
+          }
           return new Response(null, { status });
         };
         const data = {
@@ -118,6 +139,32 @@ async function theWorker(page: Page) {
   };
 }
 
+test('if the server lost its key, opening Orbit turns them on again', async ({ page, context }) => {
+  await context.grantPermissions(['notifications']);
+  await pretendPush(page);
+  await page.goto('/');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.evaluate(() => sessionStorage.setItem('pushed', btoa('an old key')));
+  const saved = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/push'));
+  await page.reload();
+  await saved;
+  const { publicKey } = await (await page.request.get('/api/push')).json();
+  expect(await page.evaluate(() => sessionStorage.getItem('pushed'))).toBe(publicKey);
+});
+
+test('turning them off works with no connection', async ({ page, context }) => {
+  await context.grantPermissions(['notifications']);
+  await pretendPush(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Alex' }).click();
+  const section = page.getByRole('region', { name: 'Notifications on this device' });
+  await section.getByRole('button', { name: 'Turn on' }).click();
+  await expect(section.getByRole('button', { name: 'Turn off' })).toBeVisible();
+  await context.setOffline(true);
+  await section.getByRole('button', { name: 'Turn off' }).click();
+  await expect(section.getByRole('button', { name: 'Turn on' })).toBeVisible();
+});
+
 test('the phone shows what it is sent, and only a reminder can be put off', async ({ page }) => {
   const { push, shown } = await theWorker(page);
   await push('Tea: order today', 'summary home', 'a-reminder');
@@ -127,11 +174,20 @@ test('the phone shows what it is sent, and only a reminder can be put off', asyn
       body: 'Runs out about Sunday.',
       tag: 'summary home',
       actions: ['Remind me in 2 hours'],
+      renotify: true,
       result: 'shown',
     },
   ]);
   await push('This was a test', 'test');
   await expect.poll(async () => (await shown())[1]).toMatchObject({ actions: [], result: 'shown' });
+});
+
+test('only the same reminder sent twice is quiet', async ({ page }) => {
+  const { push, shown } = await theWorker(page);
+  await push('Tea: order today', 'summary home', 'today', 'today');
+  await expect.poll(async () => (await shown())[0]?.renotify).toBe(false);
+  await push('Tea: order today', 'summary home', 'today', 'yesterday');
+  await expect.poll(async () => (await shown())[1]?.renotify).toBe(true);
 });
 
 test('Remind me later tells the server, and comes straight back if it cannot', async ({ page }) => {
@@ -148,4 +204,11 @@ test('Remind me later tells the server, and comes straight back if it cannot', a
     actions: ['Remind me in 2 hours'],
     result: 'shown',
   });
+});
+
+test('Remind me later does not wait for ever for a server that never answers', async ({ page }) => {
+  test.setTimeout(20_000);
+  const { later, shown } = await theWorker(page);
+  await later(0);
+  await expect.poll(async () => (await shown()).length, { timeout: 12_000 }).toBe(1);
 });

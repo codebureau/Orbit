@@ -15,8 +15,8 @@ service sees only that this server sent something to that device, and when.
   without the VPN, but opening Orbit or tapping Remind me later still needs it.
 - The server only contacts known push services, because the address comes from the phone. A browser
   that uses another one can't have notifications until it is added in `server/src/push.ts`.
-- The server's push identity is made once and kept in the database. Losing it means turning
-  notifications on again on every device.
+- The server's push identity is made once and kept in the database. If it is lost,
+  each device stops getting notifications until Orbit is next opened on it.
 - Each reminder is decided once a day and ticked off for each device when the push service accepts
   it. If the server stops between those two moments the phone is sent it again, and the second
   replaces the first without sounding. Repeating quietly was chosen over ever losing one.

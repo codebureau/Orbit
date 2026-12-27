@@ -48,4 +48,5 @@ test('an unknown API address is a 404, never the page', async () => {
 
 test('a bad port is refused', () => {
   expect(() => readConfig({ ORBIT_PORT: 'abc' })).toThrow(/ORBIT_PORT/);
+  expect(() => readConfig({ ORBIT_PUSH_CONTACT: 'example.com' })).toThrow(/ORBIT_PUSH_CONTACT/);
 });

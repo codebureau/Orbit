@@ -27,7 +27,7 @@ test('a message is urgent, so a sleeping phone shows it, and is dropped once too
   const [to, payload, options] = sendNotification.mock.lastCall ?? [];
   expect(to).toBe(phone);
   expect(JSON.parse(payload)).toEqual(push);
-  expect(options).toMatchObject({ TTL: 90, urgency: 'high' });
+  expect(options).toMatchObject({ TTL: 90, urgency: 'high', timeout: 10_000 });
   expect(options.vapidDetails.subject).toBe('https://example.com');
 });
 

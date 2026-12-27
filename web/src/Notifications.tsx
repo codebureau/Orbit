@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { explain, testPush } from './api.ts';
 import { pushBlocked, pushIsOn, turnOffPush, turnOnPush } from './push.ts';
 
@@ -9,10 +9,13 @@ export function Notifications() {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState('');
 
-  useEffect(() => {
-    if (blocked) return;
+  const look = useCallback(() => {
+    setSaid('');
     pushIsOn().then(setOn, (error) => setSaid(explain(error)));
-  }, [blocked]);
+  }, []);
+  useEffect(() => {
+    if (!blocked) look();
+  }, [blocked, look]);
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
@@ -28,7 +31,8 @@ export function Notifications() {
   const turnOn = () =>
     run(async () => {
       if (await turnOnPush()) setOn(true);
-      else setBlocked(pushBlocked());
+      else if (pushBlocked()) setBlocked(pushBlocked());
+      else setSaid('Your browser needs you to allow them first. Turn on to be asked again.');
     });
   const turnOff = () =>
     run(async () => {
@@ -74,6 +78,11 @@ export function Notifications() {
         </>
       )}
       <p role="status">{said}</p>
+      {!blocked && on === undefined && said && (
+        <button className="chip" type="button" onClick={look}>
+          Try again
+        </button>
+      )}
     </section>
   );
 }

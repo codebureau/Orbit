@@ -9,6 +9,8 @@ const SEND_AT: Record<ReminderKind, number> = { summary: 8 * 60, nudge: 18 * 60 
 /** If the server was off at the time, a reminder is still worth sending for this long. */
 const WINDOW_MINUTES = 4 * 60;
 export const LATER_HOURS = 2;
+/** A phone shows only a few lines, and push services refuse a message over about 4,000 bytes. */
+const MOST_LINES = 5;
 
 export interface Message {
   title: string;
@@ -32,15 +34,17 @@ export function dueNow(timeZone: string, now: Date): { kind: ReminderKind; minut
 
 /**
  * The Daily summary: everything to act on within the week, or nothing. Once the day to act has gone
- * it is left out, because overdue Items show only in the app.
+ * it is left out, because overdue Items show only in the app. One the Person asked to have again also
+ * mentions what became overdue at midnight.
  */
-export function summary(items: Item[], today: DateOnly): Message | undefined {
+export function summary(items: Item[], today: DateOnly, askedFor = false): Message | undefined {
+  const earliest = askedFor ? -1 : 0;
   const lines = items
     .flatMap((item) => {
       if (!item.low) return [];
       const advice = advise(item.low, item.leadDays, today);
       const day = advice.actBy ?? advice.neededBy;
-      if (!advice.soon || daysFrom(today, day) < 0) return [];
+      if (!advice.soon || daysFrom(today, day) < earliest) return [];
       return [{ name: item.name, advice, day }];
     })
     .sort((a, b) => a.day.localeCompare(b.day));
@@ -51,7 +55,10 @@ export function summary(items: Item[], today: DateOnly): Message | undefined {
   }
   return {
     title: `${lines.length} things need you`,
-    body: lines.map(({ name, advice }) => `${name}: ${advice.headline}`).join('\n'),
+    body: [
+      ...lines.slice(0, MOST_LINES).map(({ name, advice }) => `${name}: ${advice.headline}`),
+      ...(lines.length > MOST_LINES ? [`And ${lines.length - MOST_LINES} more`] : []),
+    ].join('\n'),
   };
 }
 
@@ -62,11 +69,12 @@ export function summary(items: Item[], today: DateOnly): Message | undefined {
 export function nudge(item: Item, today: DateOnly, askedFor = false): Message | undefined {
   if (!item.low) return undefined;
   const advice = advise(item.low, item.leadDays, today);
-  if (advice.actBy !== today) {
-    return askedFor
-      ? { title: `${item.name}: ${advice.headline}`, body: advice.detail }
-      : undefined;
+  if (!advice.actBy) return undefined;
+  const left = daysFrom(today, advice.actBy);
+  if (askedFor && left < 0) {
+    return { title: `${item.name}: ${advice.headline}`, body: advice.detail };
   }
+  if (left !== 0) return undefined;
   return {
     title: `Last day for ${item.name}`,
     body: `${sentence(advice.headline)}. ${advice.detail}`,

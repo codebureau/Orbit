@@ -9,6 +9,8 @@ import { isPushService, type Outcome, type Push, pushKeys } from '../src/push.ts
 import { TEST_DELAY_MS } from '../src/pushRoutes.ts';
 import { planReminders, sendReminders, startReminders } from '../src/reminders.ts';
 
+const keys = { p256dh: 'k'.repeat(87), auth: 'a'.repeat(22) };
+
 let db: Db;
 let app: FastifyInstance;
 let clock: Date;
@@ -58,7 +60,7 @@ const turnOn = (name: string, cookie = phone) =>
   call(
     'PUT',
     '/api/push',
-    { endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, p256dh: 'key', auth: 'auth' },
+    { endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, ...keys },
     cookie,
   );
 const anotherDevice = (person: string) =>
@@ -197,6 +199,37 @@ test('one put off past midnight still arrives, and says how things are by then',
   expect(await at('2026-03-07', '00:30')).toEqual(['phone: Tea: too late to arrive in time']);
 });
 
+test('a summary put off past midnight also arrives', async () => {
+  await turnOn('phone');
+  await low('Tea', 7);
+  await at('2026-03-06', '08:00');
+  clock = sydney('2026-03-06', '22:30');
+  await call('POST', `/api/reminders/${sent.at(-1)?.push.reminderId}/later`);
+  expect(await at('2026-03-07', '03:00')).toEqual(['phone: Tea: too late to arrive in time']);
+});
+
+test('each has its own tag, so one Item’s nudge does not replace another’s', async () => {
+  await turnOn('phone');
+  await low('Tea', 7);
+  await low('Soap', 7);
+  await at('2026-03-06', '08:00');
+  expect(sent[0]?.push.body.split('\n')).toHaveLength(2);
+  await at('2026-03-06', '18:00');
+  expect(new Set(sent.map(({ push }) => push.tag)).size).toBe(3);
+});
+
+test('a slow push service is not sent the same one again meanwhile', async () => {
+  await turnOn('phone');
+  await low('Tea', 7);
+  clock = sydney('2026-03-02', '08:00');
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const slow = vi.fn(() => new Promise<Outcome>(() => {}));
+  const stop = startReminders(db, () => clock, slow, 1000);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(slow).toHaveBeenCalledTimes(1);
+  stop();
+});
+
 test('one Person’s reminders are not another’s', async () => {
   db.exec("INSERT INTO person VALUES ('sam', 'Sam', '2026-03-02')");
   db.exec(`INSERT INTO household VALUES ('other', 'Other House', 'Europe/London', '2026-03-02');
@@ -225,6 +258,26 @@ test('a phone that has gone is forgotten, and one refusal is not tried again', a
   outcome = () => 'gone';
   await at('2026-03-03', '08:00');
   expect((await call('GET', '/api/push')).json().endpoint).toBeNull();
+  // Turned on again soon after, it still gets that morning's.
+  outcome = () => 'sent';
+  await turnOn('again');
+  expect(await at('2026-03-03', '08:05')).toEqual(['again: Tea: order by Friday']);
+});
+
+test('an old address that has gone does not turn off the new one', async () => {
+  await turnOn('old');
+  await low('Tea', 7);
+  clock = sydney('2026-03-02', '08:00');
+  planReminders(db, clock);
+  await sendReminders(
+    db,
+    () => clock,
+    async () => {
+      await turnOn('new');
+      return 'gone';
+    },
+  );
+  expect((await call('GET', '/api/push')).json().endpoint).toMatch(/new$/);
 });
 
 test('notifications follow the phone, not whoever used it before', async () => {
@@ -247,6 +300,10 @@ test('a test arrives after there has been time to lock the phone', async () => {
   expect(sent).toEqual([]);
   await vi.advanceTimersByTimeAsync(1);
   expect(sent.map(({ push }) => push.tag)).toEqual(['test']);
+  outcome = () => 'gone';
+  await call('POST', '/api/push/test');
+  await vi.advanceTimersByTimeAsync(TEST_DELAY_MS);
+  expect((await call('GET', '/api/push')).json().endpoint).toBeNull();
 });
 
 test('the server only ever contacts real push services', async () => {
@@ -264,8 +321,15 @@ test('the server only ever contacts real push services', async () => {
     'https://fcm.googleapis.com@127.0.0.1/abc',
     'https://evil.test/https://fcm.googleapis.com/',
   ]) {
-    const reply = await call('PUT', '/api/push', { endpoint, p256dh: 'key', auth: 'auth' });
+    const reply = await call('PUT', '/api/push', { endpoint, ...keys });
     expect(reply.statusCode, endpoint).toBe(400);
+  }
+});
+
+test('keys that could never work are refused', async () => {
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/abc';
+  for (const wrong of [{ p256dh: 'key' }, { auth: 'auth' }, { p256dh: '!'.repeat(87) }]) {
+    expect((await call('PUT', '/api/push', { endpoint, ...keys, ...wrong })).statusCode).toBe(400);
   }
 });
 
