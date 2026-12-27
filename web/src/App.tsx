@@ -6,8 +6,15 @@ import { PersonSheet } from './PersonSheet.tsx';
 import { load as loadSaved, save } from './saved.ts';
 import { Welcome } from './Welcome.tsx';
 
+function savedSession(): Session | undefined {
+  const saved = loadSaved<Session>('session');
+  const usable =
+    saved?.state === 'signed_in' && saved.person?.id && Array.isArray(saved.households);
+  return usable ? saved : undefined;
+}
+
 export function App() {
-  const [session, setSession] = useState<Session | undefined>(() => loadSaved('session'));
+  const [session, setSession] = useState(savedSession);
   const [problem, setProblem] = useState('');
   const [chosen, setChosen] = useState<string>();
   const [sheetOpen, setSheetOpen] = useState(false);

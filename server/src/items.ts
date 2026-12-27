@@ -40,6 +40,7 @@ export function itemsOf(db: Db, householdId: string): Item[] {
 const id = { type: 'string', format: 'uuid' };
 /** Seconds since it was done. Unlike a time, this is right even if the phone's clock is wrong. */
 const ago = { type: 'integer', minimum: 0, maximum: 366 * 24 * 60 * 60 };
+const SLOWEST_REQUEST_MS = 60_000;
 const days = (minimum: number) => ({ type: 'integer', minimum, maximum: 365 });
 
 // Every statement below names the Household, so an id from someone else's never matches.
@@ -62,6 +63,25 @@ export function registerItems(
   app.get(`${base}/items`, async (request) => itemsOf(db, acting(request).household.id));
 
   const before = (seconds: number) => new Date(now().getTime() - seconds * 1000);
+  /**
+   * The latest time something else can have been done and still count as before `at`. A slow request
+   * makes a change look later than it was, so close calls go to whichever arrived last.
+   */
+  const orJustAfter = (at: Date) => new Date(at.getTime() + SLOWEST_REQUEST_MS).toISOString();
+
+  const meaning = (request: FastifyRequest, given: string): string => {
+    const row = db
+      .prepare('SELECT real_id FROM same_as WHERE id = ? AND household_id = ?')
+      .get(given, acting(request).household.id);
+    return row ? String(row.real_id) : given;
+  };
+  const sameAs = (given: string, household: Household, real: string) =>
+    given !== real &&
+    db
+      .prepare(
+        'INSERT INTO same_as (id, household_id, real_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+      )
+      .run(given, household.id, real);
 
   /**
    * Reports an Item Running low, unless it already is, or this report has been seen before, or it was
@@ -76,10 +96,18 @@ export function registerItems(
   ): boolean {
     const item = itemsOf(db, who.household.id).find((i) => i.id === itemId);
     if (!item) return false;
-    const gotSince = db.prepare(
-      'SELECT 1 FROM running_low WHERE item_id = ? AND undone_at IS NULL AND got_at > ?',
-    );
-    if (gotSince.get(item.id, at.toISOString())) return true;
+    const other = db
+      .prepare(
+        `SELECT id FROM running_low WHERE item_id = ? AND id <> ? AND undone_at IS NULL
+           AND (got_at IS NULL OR got_at > ?)
+         ORDER BY got_at IS NULL DESC, got_at DESC LIMIT 1`,
+      )
+      .get(item.id, lowId, orJustAfter(at));
+    const seen = db.prepare('SELECT 1 FROM running_low WHERE id = ?').get(lowId);
+    if (other && !seen) {
+      sameAs(lowId, who.household, String(other.id));
+      return true;
+    }
     db.prepare(
       `INSERT INTO running_low (id, item_id, noticed_on, lasts_days, lasts_set_by,
          reported_at, reported_by, added_item)
@@ -111,6 +139,7 @@ export function registerItems(
         const seen = db.prepare(`SELECT 1 FROM running_low WHERE ${OWN_LOW}`);
         if (seen.get(request.body.lowId, who.household.id)) return true;
         const known = itemsOf(db, who.household.id).find((item) => sameName(item.name, name));
+        if (known) sameAs(request.body.id, who.household, known.id);
         if (known) return report(who, request.body.lowId, known.id, false, at);
         const added = db
           .prepare(
@@ -124,15 +153,19 @@ export function registerItems(
     },
   );
 
-  app.put<{ Params: { itemId: string }; Body: { days: number } }>(
+  app.put<{ Params: { itemId: string }; Body: { days: number; ago: number } }>(
     `${base}/items/:itemId/lead-time`,
-    { schema: body({ days: days(0) }) },
+    { schema: body({ days: days(0), ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
-      const done = db
-        .prepare(`UPDATE item SET lead_days = ?, lead_set_by = ? WHERE ${OWN_ITEM}`)
-        .run(request.body.days, person.id, request.params.itemId, household.id);
-      return answer(request, reply, done.changes > 0);
+      const at = before(request.body.ago);
+      const own = [meaning(request, request.params.itemId), household.id];
+      db.prepare(
+        `UPDATE item SET lead_days = ?, lead_set_by = ?, lead_set_at = ?
+         WHERE ${OWN_ITEM} AND (lead_set_at IS NULL OR lead_set_at <= ?)`,
+      ).run(request.body.days, person.id, at.toISOString(), ...own, orJustAfter(at));
+      const found = db.prepare(`SELECT 1 FROM item WHERE ${OWN_ITEM}`).get(...own);
+      return answer(request, reply, found !== undefined);
     },
   );
 
@@ -146,25 +179,27 @@ export function registerItems(
         report(
           acting(request),
           request.body.id,
-          request.params.itemId,
+          meaning(request, request.params.itemId),
           false,
           before(request.body.ago),
         ),
       ),
   );
 
-  app.put<{ Params: { lowId: string }; Body: { days: number } }>(
+  app.put<{ Params: { lowId: string }; Body: { days: number; ago: number } }>(
     `${base}/running-low/:lowId/lasts`,
-    { schema: body({ days: days(1) }) },
+    { schema: body({ days: days(1), ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
-      const done = db
-        .prepare(
-          `UPDATE running_low SET lasts_days = ?, lasts_set_by = ?
-           WHERE ${OWN_LOW} AND undone_at IS NULL AND got_at IS NULL`,
-        )
-        .run(request.body.days, person.id, request.params.lowId, household.id);
-      return answer(request, reply, done.changes > 0);
+      const at = before(request.body.ago);
+      const own = [meaning(request, request.params.lowId), household.id];
+      const current = `${OWN_LOW} AND undone_at IS NULL AND got_at IS NULL`;
+      db.prepare(
+        `UPDATE running_low SET lasts_days = ?, lasts_set_by = ?, lasts_set_at = ?
+         WHERE ${current} AND (lasts_set_at IS NULL OR lasts_set_at <= ?)`,
+      ).run(request.body.days, person.id, at.toISOString(), ...own, orJustAfter(at));
+      const found = db.prepare(`SELECT 1 FROM running_low WHERE ${current}`).get(...own);
+      return answer(request, reply, found !== undefined);
     },
   );
 
@@ -178,26 +213,36 @@ export function registerItems(
           `UPDATE running_low SET got_at = coalesce(got_at, ?), got_by = coalesce(got_by, ?)
          WHERE ${OWN_LOW} AND undone_at IS NULL`,
         )
-        .run(before(request.body.ago).toISOString(), person.id, request.params.lowId, household.id);
+        .run(
+          before(request.body.ago).toISOString(),
+          person.id,
+          meaning(request, request.params.lowId),
+          household.id,
+        );
       return answer(request, reply, done.changes > 0);
     },
   );
 
-  /** Undoes Got it. If it has been reported again since, that newer report stands. */
-  app.delete<{ Params: { lowId: string } }>(
+  /**
+   * Undoes the Person's own Got it. If someone else got it, or it has been reported or got again
+   * since, that stands.
+   */
+  app.delete<{ Params: { lowId: string }; Body: { ago: number } }>(
     `${base}/running-low/:lowId/got-it`,
+    { schema: body({ ago }) },
     (request, reply) => {
-      const own = [request.params.lowId, acting(request).household.id];
+      const { person, household } = acting(request);
+      const own = [meaning(request, request.params.lowId), household.id];
       db.prepare(
         `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL
-         WHERE ${OWN_LOW} AND undone_at IS NULL`,
-      ).run(...own);
+         WHERE ${OWN_LOW} AND undone_at IS NULL AND got_by = ? AND got_at <= ?`,
+      ).run(...own, person.id, orJustAfter(before(request.body.ago)));
       const found = db.prepare(`SELECT 1 FROM running_low WHERE ${OWN_LOW}`).get(...own);
       return answer(request, reply, found !== undefined);
     },
   );
 
-  /** Undoes a report. If it also added the Item, and nobody has reported it since, that goes too. */
+  /** Undoes a report, but not someone else's of the same thing. If it also added the Item, and nobody has reported it since, that goes too. */
   app.delete<{ Params: { lowId: string } }>(`${base}/running-low/:lowId`, (request, reply) => {
     const { person, household } = acting(request);
     const at = now().toISOString();
@@ -217,7 +262,7 @@ export function registerItems(
              (SELECT 1 FROM running_low WHERE item_id = item.id AND undone_at IS NULL)`,
         ).run(at, person.id, String(row.item_id));
       }
-      return row !== undefined;
+      return row !== undefined || meaning(request, request.params.lowId) !== request.params.lowId;
     });
     return answer(request, reply, found);
   });

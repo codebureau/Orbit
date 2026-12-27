@@ -47,7 +47,7 @@ test('it opens, records and undoes with no connection, then sends everything onc
   await page.screenshot({ path: info.outputPath('offline.png') });
 
   await context.setOffline(false);
-  await expect(page.getByText('No connection')).toBeHidden();
+  await expect(page.getByText('Can’t reach Orbit')).toBeHidden();
   await expect(card(page, 'Tea')).not.toContainText('Not sent yet');
 
   const other = await browser.newContext({

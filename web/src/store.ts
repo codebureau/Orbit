@@ -1,6 +1,6 @@
 import type { Household, Item, Person } from '../../shared/src/api.ts';
 import { applyChange, type Change } from '../../shared/src/changes.ts';
-import { explain, listItems, Refused, sendChange } from './api.ts';
+import { type Asking, explain, listItems, Refused, sendChange, Trouble } from './api.ts';
 import { load, save, watch } from './saved.ts';
 
 interface Saved {
@@ -14,13 +14,15 @@ export interface View {
   /** What the server last said, with everything waiting already applied. */
   items?: Item[];
   waiting: Change[];
-  /** The last attempt to reach the server failed. */
-  offline: boolean;
+  /** Why the phone and server may differ: no answer, or an answer that something is wrong. */
+  problem?: 'unreachable' | 'trouble';
 }
 
 type Unsent<C = Change> = C extends Change ? Omit<C, 'id' | 'at'> : never;
 
 const RETRY_MS = 15_000;
+/** Long enough that ordinary slowness never shows as a problem. */
+const SLOW_MS = 3_000;
 
 /**
  * One Household's Items on this phone. Every change is kept here first, then sent in order. Each
@@ -35,13 +37,17 @@ export class Store {
   readonly #listeners = new Set<() => void>();
   #saved: Saved;
   #view: View;
-  #offline = false;
+  #problem: View['problem'];
+  /** The phone could not keep the latest, so its copy is older than this one. */
+  #unkept = false;
+  readonly #asking: Asking;
   #running?: Promise<void>;
 
   constructor(person: Person, household: Household) {
     this.#household = household;
     this.#key = `items:${person.id}:${household.id}`;
-    this.#saved = load(this.#key) ?? { waiting: [] };
+    this.#asking = { personId: person.id, householdId: household.id };
+    this.#saved = this.#load() ?? { waiting: [] };
     this.#view = this.#look();
   }
 
@@ -56,18 +62,20 @@ export class Store {
   start(): () => void {
     const sync = () => this.sync();
     const seen = () => document.visibilityState === 'visible' && this.sync();
-    const retry = setInterval(() => this.#offline && this.sync(), RETRY_MS);
+    const retry = setInterval(() => this.#problem && this.sync(), RETRY_MS);
     const unwatch = watch(this.#key, () => {
       this.#read();
       this.#tell();
     });
     addEventListener('online', sync);
+    addEventListener('offline', sync);
     document.addEventListener('visibilitychange', seen);
     this.sync();
     return () => {
       clearInterval(retry);
       unwatch();
       removeEventListener('online', sync);
+      removeEventListener('offline', sync);
       document.removeEventListener('visibilitychange', seen);
     };
   }
@@ -84,7 +92,7 @@ export class Store {
     this.#running ??= this.#locked(() => this.#sync()).finally(() => {
       this.#running = undefined;
       // Something may have been done just as this finished.
-      if (!this.#offline && this.#saved.waiting.length > 0) this.sync();
+      if (!this.#problem && this.#saved.waiting.length > 0) this.sync();
     });
     return this.#running;
   }
@@ -96,24 +104,29 @@ export class Store {
       const [next] = this.#saved.waiting;
       if (!next && latest) break;
       let items: Item[] | undefined;
+      const slow = setTimeout(() => {
+        this.#problem ??= 'unreachable';
+        this.#tell();
+      }, SLOW_MS);
       try {
-        items = next
-          ? await sendChange(this.#household.id, next)
-          : await listItems(this.#household.id);
+        items = next ? await sendChange(this.#asking, next) : await listItems(this.#asking);
         latest = true;
       } catch (error) {
         const refused = error instanceof Refused;
-        this.#offline = true;
+        this.#problem = refused || error instanceof Trouble ? 'trouble' : 'unreachable';
         if (refused && error.reason.error === 'signed_out') {
           this.onSignedOut();
           break;
         }
-        if (!refused || !next) break;
+        if (!refused || !error.final || !next) break;
         // It can never succeed, usually because someone else got there first.
         latest = false;
-        this.onRefused(explain(error));
+        const name = this.#view.items?.find((item) => item.id === next.itemId)?.name;
+        this.onRefused(name ? `${name}: ${explain(error)}` : explain(error));
+      } finally {
+        clearTimeout(slow);
       }
-      this.#offline = false;
+      this.#problem = undefined;
       this.#read();
       this.#write({
         items: items ?? this.#saved.items,
@@ -130,13 +143,20 @@ export class Store {
 
   /** Another tab may have changed it. */
   #read(): void {
-    this.#saved = load(this.#key) ?? this.#saved;
+    if (!this.#unkept) this.#saved = this.#load() ?? this.#saved;
+  }
+
+  #load(): Saved | undefined {
+    const saved = load<Saved>(this.#key);
+    const usable =
+      Array.isArray(saved?.waiting) && (saved.items === undefined || Array.isArray(saved.items));
+    return usable ? saved : undefined;
   }
 
   #write(saved: Saved): void {
     this.#saved = saved;
-    // If it can't be kept, drop the old copy, or it would be read back over this one.
-    if (!save(this.#key, saved)) save(this.#key, undefined);
+    // If it can't be kept, the older copy is still better than none if the app is closed.
+    this.#unkept = !save(this.#key, saved);
     this.#tell();
   }
 
@@ -151,7 +171,7 @@ export class Store {
       items:
         items && waiting.reduce((all, c) => applyChange(all, c, this.#household.timeZone), items),
       waiting,
-      offline: this.#offline,
+      problem: this.#problem,
     };
   }
 }

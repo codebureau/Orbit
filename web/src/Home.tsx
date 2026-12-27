@@ -8,7 +8,7 @@ import { UNREACHABLE } from './api.ts';
 import { Choices } from './Choices.tsx';
 import { Orbit } from './Orbit.tsx';
 import { Sheet } from './Sheet.tsx';
-import { Store } from './store.ts';
+import { Store, type View } from './store.ts';
 
 const LASTS = [
   { value: 3, label: 'A few days' },
@@ -47,7 +47,7 @@ interface HomeProps {
 
 export function Home({ person, household, onSignedOut }: HomeProps) {
   const [store] = useState(() => new Store(person, household));
-  const { items, waiting, offline } = useSyncExternalStore(store.subscribe, store.view);
+  const { items, waiting, problem } = useSyncExternalStore(store.subscribe, store.view);
   const [open, setOpen] = useState<string>();
   const [reporting, setReporting] = useState(false);
   const [notice, setNotice] = useState<Notice>();
@@ -133,11 +133,9 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   const alreadyLow =
     settled && !low.some((item) => item.low.id === reported?.lowId) ? reported : undefined;
 
-  const connection = offline && (
+  const connection = (
     <p className="connection" role="status">
-      {waiting.length === 0
-        ? 'No connection. This is what this phone last knew.'
-        : `No connection. ${waiting.length === 1 ? 'One change' : `${waiting.length} changes`} will be sent when it’s back.`}
+      {problem && connectionWords(problem, waiting.length)}
     </p>
   );
 
@@ -147,7 +145,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       item={item}
       open={open === item.id}
       onToggle={() => setOpen(open === item.id ? undefined : item.id)}
-      unsent={offline && waiting.some((change) => change.itemId === item.id)}
+      unsent={problem !== undefined && waiting.some((change) => change.itemId === item.id)}
       onLasts={(days) => act({ kind: 'lasts', itemId: item.id, lowId: item.low.id, days })}
       onLead={(days) => act({ kind: 'lead', itemId: item.id, days })}
       onGotIt={() =>
@@ -165,7 +163,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
 
   return (
     <>
-      {!items && offline && (
+      {!items && problem && (
         <div className="calm">
           <p role="alert">{UNREACHABLE}</p>
           <button className="primary" type="button" onClick={() => store.sync()}>
@@ -223,6 +221,13 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       )}
     </>
   );
+}
+
+function connectionWords(problem: NonNullable<View['problem']>, waiting: number): string {
+  const what = problem === 'trouble' ? 'Orbit is having trouble.' : 'Can’t reach Orbit.';
+  if (waiting === 0) return `${what} This is what this phone last knew.`;
+  const changes = waiting === 1 ? 'One change' : `${waiting} changes`;
+  return `${what} ${changes} will be sent when it’s back.`;
 }
 
 const urgency = (advice: Advice) => advice.actBy ?? advice.neededBy;

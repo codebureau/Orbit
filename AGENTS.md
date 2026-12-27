@@ -59,7 +59,8 @@ is checked before the route runs. Put household data under `/api/households/:hou
 
 A new action is a `Change` (`shared/src/changes.ts`): the phone shows it at once, keeps it in
 `web/src/store.ts` and sends it in order. The server must accept it twice without recording it twice,
-and take `ago` (seconds since it was done) instead of a time from the phone's clock.
+and take `ago` (seconds since it was done) instead of a time from the phone's clock. A late
+change must not replace something newer.
 
 ## Privacy guards
 

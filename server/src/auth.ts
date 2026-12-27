@@ -7,8 +7,8 @@ import {
   householdsOf,
   isSetUp,
   personForToken,
+  redeemDeviceCode,
   setUp,
-  useDeviceCode,
 } from './people.ts';
 
 declare module 'fastify' {
@@ -113,7 +113,10 @@ export function registerAuth(app: FastifyInstance, { db, now, setupCode }: AuthO
     }
     if (request.routeOptions.config.public) return;
     const { person } = request;
-    if (!person) return reply.code(401).send({ error: 'signed_out' } satisfies ApiError);
+    // A tab left open from before someone else signed in must not act as them.
+    const expected = request.headers['orbit-person'];
+    const other = expected !== undefined && expected !== person?.id;
+    if (!person || other) return reply.code(401).send({ error: 'signed_out' } satisfies ApiError);
 
     const { householdId } = request.params as { householdId?: string };
     if (householdId === undefined) return;
@@ -198,7 +201,7 @@ export function registerAuth(app: FastifyInstance, { db, now, setupCode }: AuthO
     '/api/devices',
     { config: { public: true }, schema: body({ code: text(40) }) },
     (request, reply) => {
-      const token = tryCode(reply, () => useDeviceCode(db, request.body.code, now()));
+      const token = tryCode(reply, () => redeemDeviceCode(db, request.body.code, now()));
       if (!token) return;
       saveToken(request, reply, token);
       reply.code(204).send();
