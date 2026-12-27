@@ -28,6 +28,7 @@ html {
 
 body {
   margin: 0;
+  overflow-wrap: break-word;
 }
 
 .home {
@@ -36,6 +37,8 @@ body {
   margin: 0 auto;
   padding: max(1.5rem, env(safe-area-inset-top)) 1.25rem max(1rem, env(safe-area-inset-bottom));
   display: grid;
+  /* Never wider than the screen, even for one long word in large text. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
 }
 

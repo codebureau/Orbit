@@ -3,6 +3,10 @@ import { expect, type Page, test } from '@playwright/test';
 // These share one Household on one server, so they run in order.
 test.describe.configure({ mode: 'serial' });
 
+// Phones differ in how wide their font is, so test with a wide one (Windows and Linux names).
+const LARGE_WIDE_TEXT =
+  "html { font-size: 200% } :root, :root * { font-family: Verdana, 'DejaVu Sans' !important }";
+
 const card = (page: Page, name: string) => page.getByRole('region', { name });
 const today = (page: Page, plus: number) =>
   page.evaluate(
@@ -107,7 +111,7 @@ test('undoing something new removes it, and a known name is not added twice', as
 test('a long name at large text does not scroll sideways', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('/');
-  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+  await page.addStyleTag({ content: LARGE_WIDE_TEXT });
   const sheet = await openSheet(page);
   await sheet.getByLabel(/What is it|Something else/).fill('W'.repeat(60));
   await sheet.getByRole('button', { name: 'Add' }).click();
@@ -157,7 +161,7 @@ test('advice changes at midnight while the app is open', async ({ page }) => {
 test('at large text, the end of the page is never covered, and focus is kept', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('/');
-  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+  await page.addStyleTag({ content: LARGE_WIDE_TEXT });
   const sheet = await openSheet(page);
   await sheet.getByLabel(/What is it|Something else/).fill('Monthly cat treatment tablets');
   await sheet.getByRole('button', { name: 'Add' }).click();
