@@ -1,0 +1,12 @@
+services:
+  orbit:
+    build: .
+    restart: unless-stopped
+    ports:
+      # This machine only. Phones reach it through the VPN's HTTPS front end.
+      - "127.0.0.1:${ORBIT_PUBLISH_PORT:-8460}:8460"
+    volumes:
+      - orbit-data:/data
+
+volumes:
+  orbit-data:

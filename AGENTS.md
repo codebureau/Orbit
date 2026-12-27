@@ -36,12 +36,28 @@ a window clean every 12 weeks, and bins collected on Thursday. Suppliers are "Ex
 Use the terms in `CONTEXT.md` exactly, in code, UI and prose; the `_Avoid_` lists bind. Adding a term
 that names something already decided is routine. Adding one that makes a decision needs an ADR.
 
+## Layout and commands
+
+`shared/` holds pure rules used by both sides (no I/O), `server/` the API, storage and scheduler, and
+`web/` the phone app. Node runs the TypeScript directly, so the server has no build step.
+
+| Purpose | Command |
+|---|---|
+| Develop | `npm run dev` (open the address Vite prints) |
+| Types, lint, tests | `npm run typecheck` · `npm run lint` · `npm test` |
+| Fix formatting | `npm run format` |
+| Browser tests | `npm run build`, then `npm run e2e` (once: `npx playwright install chromium`) |
+| Run in a container | `docker compose up --build`, then http://localhost:8460 |
+
+The checks are independent, so run them at the same time. Use a throwaway `ORBIT_DATA_DIR` and
+`ORBIT_PORT` for manual checks; `ORBIT_DATA_DIR=:memory:` keeps nothing.
+
 ## Privacy guards
 
-| Guard | Blocks |
-|---|---|
-| gitleaks (`.gitleaks.toml`) | Secrets, email addresses, mobile numbers, order numbers, private host names |
-| `scripts/guard_paths.py` | `private/`, databases, receipts, emails, phone photos, env files |
+| Guard                       | Blocks                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------- |
+| gitleaks (`.gitleaks.toml`) | Secrets, email addresses, mobile numbers, order numbers, private host names     |
+| `scripts/guard_paths.py`    | `private/`, databases, receipts, emails, phone photos, env files                |
 | `scripts/guard_denylist.py` | Personal terms in `private/denylist.txt`, in files, commit messages and PR text |
 
 They run as pre-commit hooks and in CI (`security.yml`). Set up once per clone:

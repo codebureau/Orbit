@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Orbit</title>
+  <rect width="512" height="512" fill="#27304f"/>
+  <circle cx="256" cy="256" r="132" fill="none" stroke="#8fa3e8" stroke-width="18"/>
+  <circle cx="256" cy="256" r="54" fill="#f6efe4"/>
+  <circle cx="349" cy="163" r="30" fill="#f2a65a"/>
+</svg>

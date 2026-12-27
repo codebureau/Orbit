@@ -1,0 +1,77 @@
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f7f3ec, #161b2c);
+  --ink: light-dark(#27304f, #f0ebe2);
+  --ink-soft: light-dark(#5b6382, #a9b0cb);
+  --ring: light-dark(#a9b6e6, #5b6da8);
+  --warm: light-dark(#c8682a, #f2a65a);
+  font-family: system-ui, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.home {
+  min-height: 100dvh;
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: max(1.5rem, env(safe-area-inset-top)) 1.25rem max(1.5rem, env(safe-area-inset-bottom));
+  display: grid;
+}
+
+.calm {
+  place-self: center;
+  text-align: center;
+}
+
+.calm h1 {
+  margin: 1.5rem 0 0.25rem;
+  font-size: 1.75rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.calm p {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.calm-orbit {
+  width: 8.5rem;
+}
+
+.ring {
+  fill: none;
+  stroke: var(--ring);
+  stroke-width: 2.5;
+}
+
+.planet {
+  fill: var(--ink);
+}
+
+.moon {
+  fill: var(--warm);
+  transform-origin: 60px 60px;
+  animation: orbit 14s linear infinite;
+}
+
+@keyframes orbit {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moon {
+    animation: none;
+    transform: rotate(45deg);
+  }
+}
