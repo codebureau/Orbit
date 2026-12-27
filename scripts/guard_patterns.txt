@@ -1,0 +1,48 @@
+# Paths that must never be committed (AGENTS.md rule 1: no real household data).
+#
+# The single source of truth for scripts/guard_paths.py, which runs as a pre-commit hook on staged
+# files and in CI over every file a PR adds or changes. .gitignore stops an accidental `git add`;
+# this also stops `git add -f`.
+#
+# One pattern per line; matching is case-insensitive with forward slashes; the last match wins:
+#   dir/      that directory at any depth        /dir/   anchored to the repo root
+#   *.ext     matched against the file name      a/b*    matched against the whole path
+#   !pattern  re-allows what an earlier line blocked
+
+# Local-only notes, real examples and the denylist.
+private/
+
+# Instance data and backups.
+/data/
+.data/
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+backups/
+*.restic
+*.age
+
+# Order confirmations, receipts and emails.
+*.pdf
+*.eml
+*.msg
+*.mbox
+*.xls
+*.xlsx
+*receipt*.jpg
+*receipt*.jpeg
+*receipt*.png
+
+# Photos straight from a phone (names such as PXL_2026..., IMG_1234).
+PXL_*
+IMG_*
+*.heic
+
+# Secrets and per-machine config.
+secrets/
+*.local.env
+.env
+.env.*
+!.env.example

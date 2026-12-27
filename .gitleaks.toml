@@ -1,0 +1,50 @@
+# gitleaks: the default ruleset plus shapes a household app could leak. Tests: scripts/tests/.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "vpn-hostname"
+description = "A real private-network (tailnet) host name"
+regex = '''(?i)\b([a-z0-9-]+\.(?:tail[0-9a-f]{4,}|[a-z]+-[a-z]+)\.ts\.net)\b'''
+secretGroup = 1
+keywords = [".ts.net"]
+
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ['''(?i)\.example-tailnet\.ts\.net$''']
+
+[[rules]]
+id = "email-address"
+description = "An email address that is not an obvious placeholder"
+regex = '''(?i)\b([a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})\b'''
+secretGroup = 1
+keywords = ["@"]
+
+[[rules.allowlists]]
+description = "reserved example domains, no-reply addresses and git remotes"
+regexTarget = "secret"
+regexes = ['''(?i)@(?:[a-z0-9-]+\.)*example(?:\.(?:com|org|net|invalid))?$''', '''(?i)\.invalid$''', '''(?i)^noreply@''', '''(?i)^git@github\.com$''']
+
+[[rules]]
+id = "au-mobile"
+description = "An Australian mobile number"
+regex = '''(?:^|[^\d])((?:\+61 ?|0)4\d{2}[ -]?\d{3}[ -]?\d{3})(?:$|[^\d])'''
+secretGroup = 1
+keywords = ["04", "+61"]
+
+[[rules.allowlists]]
+description = "the range reserved for fiction (0491 570 xxx)"
+regexTarget = "secret"
+regexes = ['''^(?:\+61 ?|0)491[ -]?570[ -]?\d{3}$''']
+
+[[rules]]
+id = "order-number"
+description = "An order, tracking or invoice number next to its keyword"
+regex = '''(?i)\b(?:order|tracking|invoice|consignment)[ _-]?(?:number|no|num|id|#)[\s:=#"'.-]{0,6}([a-z]{0,4}-?\d{6,})\b'''
+secretGroup = 1
+keywords = ["order", "tracking", "invoice", "consignment"]
+
+[[rules.allowlists]]
+description = "obviously invented digit runs"
+regexTarget = "secret"
+regexes = ['''(?i)^[a-z]{0,4}-?(?:123456\d*|0+)$''']
