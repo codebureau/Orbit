@@ -7,6 +7,7 @@ easily express "I've noticed this is getting low, so it needs ordering within th
 built around that moment.
 
 **Principles**
+
 - Useful to one person alone. Nothing requires anyone else to join.
 - Never assumes there will only ever be one person (ADR-0002).
 - Remembers and suggests. People decide whether, when and where to buy.
@@ -16,6 +17,7 @@ built around that moment.
 ## How it behaves
 
 ### Items
+
 - An Item comes up in one or more ways: someone reports it **Running low**; its estimated **Supply**
   reaches **Time to order**; a set time has passed since it was last done; or a date is approaching.
 - One tap on **Running low** uses the Item's usual timing. The Person can instead say how long it will
@@ -27,6 +29,7 @@ built around that moment.
   Routine) or a rough "an order lasts about this long".
 
 ### Ordering
+
 - **Ordered** stops reminders and moves the Item to **On its way**. Supplier and price are optional.
 - **Arrived** records the real date. **Got it** does both at once for a shop purchase.
 - If Arrived isn't recorded a couple of days after it was expected, the Daily summary asks once. If
@@ -34,6 +37,7 @@ built around that moment.
 - Services say Booked and Done.
 
 ### Routines
+
 - A Routine follows the calendar. Doing it late does not move the next one.
 - Its parts can each have their own frequency (a Rotation). A Person can swap which part is due, or
   move a single occurrence, for example for a public holiday.
@@ -43,6 +47,7 @@ built around that moment.
   correct the Supply at any time.
 
 ### Notifications
+
 - **Daily summary** at 8am by default; nothing is sent when there is nothing to say.
 - **Last-day nudge** at 6pm by default, on the Act by date, if not dealt with.
 - Then quiet: overdue shows in the app only.
@@ -50,6 +55,7 @@ built around that moment.
 - Ordered and Remind me later can be tapped on the notification.
 
 ### Capture without a connection
+
 Anything recorded offline is saved on the phone and sent later. Sending twice never records twice.
 
 ## Look and feel
@@ -71,18 +77,20 @@ a task.
 - Phone first, light and dark, readable at large text sizes.
 
 ## Later
+
 One-off jobs, photos, barcodes, order documents, supplier averages, suggested timings, invitations,
 permissions, private Items and assigning things to a Person.
 
 ## Not planned
+
 Grocery lists, meal planning, budgeting, messaging, shared calendars, chore scoring, automatic
 ordering and mailbox access.
 
 ## Milestones
 
-| | Outcome |
-|---|---|
+|                      | Outcome                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- |
 | **M1 On your phone** | Install Orbit, report an Item Running low (even offline), and get a timed notification with the screen locked |
-| **M2 Items** | Set up Items, see when to order, and record Ordered and Arrived |
-| **M3 Routines** | The right bins on the right night, and a treatment that counts down its own Supply |
-| **M4 Daily use** | History, corrections and backups that have been restored in a test |
+| **M2 Items**         | Set up Items, see when to order, and record Ordered and Arrived                                               |
+| **M3 Routines**      | The right bins on the right night, and a treatment that counts down its own Supply                            |
+| **M4 Daily use**     | History, corrections and backups that have been restored in a test                                            |
