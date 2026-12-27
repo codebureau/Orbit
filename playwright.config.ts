@@ -9,10 +9,23 @@ export default defineConfig({
   timeout: 10_000,
   expect: { timeout: 3_000 },
   use: { baseURL: `http://127.0.0.1:${port}`, ...devices['Pixel 7'] },
+  // Setup works once per server, so it runs first and the other tests start signed in.
+  projects: [
+    { name: 'setup', testMatch: 'setup.ts' },
+    {
+      name: 'phone',
+      dependencies: ['setup'],
+      use: { storageState: 'test-results/.signed-in.json' },
+    },
+  ],
   webServer: {
     command: 'node server/src/main.ts',
     url: `http://127.0.0.1:${port}/health`,
-    env: { ORBIT_PORT: String(port), ORBIT_DATA_DIR: ':memory:' },
+    env: {
+      ORBIT_PORT: String(port),
+      ORBIT_DATA_DIR: ':memory:',
+      ORBIT_SETUP_CODE: 'ABCD-2345',
+    },
     reuseExistingServer: false,
   },
 });

@@ -2,12 +2,16 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { registerAuth } from './auth.ts';
 import type { Db } from './db.ts';
 
 export interface AppOptions {
   db: Db;
   staticDir?: string;
   logger?: boolean;
+  now?: () => Date;
+  /** Needed to create the first Person. Without one, setup is refused. */
+  setupCode?: string;
 }
 
 const CSP = [
@@ -34,6 +38,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     db.prepare('SELECT 1').get();
     return { status: 'ok' };
   });
+
+  registerAuth(app, { db, now: options.now ?? (() => new Date()), setupCode: options.setupCode });
 
   const root = options.staticDir ? resolve(options.staticDir) : undefined;
   if (root && existsSync(root)) {

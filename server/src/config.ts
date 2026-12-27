@@ -4,6 +4,8 @@ export interface Config {
   /** Folder holding the database, or ":memory:" for a throwaway instance. */
   dataDir: string;
   staticDir: string;
+  /** Replaces the random setup code, for automated tests. */
+  setupCode?: string;
 }
 
 export function readConfig(env: Record<string, string | undefined>): Config {
@@ -16,5 +18,6 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     port,
     dataDir: env.ORBIT_DATA_DIR ?? 'data',
     staticDir: env.ORBIT_STATIC_DIR ?? 'dist',
+    setupCode: env.ORBIT_SETUP_CODE || undefined,
   };
 }

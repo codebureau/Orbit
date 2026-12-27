@@ -1,0 +1,182 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { ApiError, DeviceCode, Household, Person, Session } from '../../shared/src/api.ts';
+import { GuessLimit, hashCode, sameHash } from './codes.ts';
+import type { Db } from './db.ts';
+import {
+  createDeviceCode,
+  householdsOf,
+  isSetUp,
+  personForToken,
+  setUp,
+  useDeviceCode,
+} from './people.ts';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** The signed-in Person. Always present on an API route that isn't marked public. */
+    person: Person | null;
+    /** The Household in the address, already checked to be one of the Person's. */
+    household: Household | null;
+  }
+  interface FastifyContextConfig {
+    public?: boolean;
+  }
+}
+
+export interface AuthOptions {
+  db: Db;
+  now: () => Date;
+  setupCode?: string;
+}
+
+const COOKIE = 'orbit_device';
+const COOKIE_SECONDS = 400 * 24 * 60 * 60; // The longest browsers allow; renewed whenever Orbit opens.
+
+function readToken(request: FastifyRequest): string | undefined {
+  for (const part of request.headers.cookie?.split(';') ?? []) {
+    const [name, value] = part.trim().split('=');
+    if (name === COOKIE) return value;
+  }
+  return undefined;
+}
+
+function saveToken(request: FastifyRequest, reply: FastifyReply, token: string): void {
+  const secure = request.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  reply.header(
+    'Set-Cookie',
+    `${COOKIE}=${token}; Path=/; Max-Age=${COOKIE_SECONDS}; HttpOnly; SameSite=Strict${secure}`,
+  );
+}
+
+function validTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const text = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength, pattern: '\\S' });
+const body = (properties: Record<string, object>) => ({
+  body: { type: 'object', required: Object.keys(properties), properties },
+});
+
+/**
+ * Sign-in, and the two rules every other API route gets without asking: a route needs a signed-in
+ * Person unless it is marked public, and one with :householdId only opens for that Person's own
+ * Households.
+ */
+export function registerAuth(app: FastifyInstance, { db, now, setupCode }: AuthOptions): void {
+  const guesses = new GuessLimit();
+
+  app.decorateRequest('person', null);
+  app.decorateRequest('household', null);
+
+  app.addHook('onRequest', async (request, reply) => {
+    if (request.is404 || !request.routeOptions.url?.startsWith('/api/')) return;
+
+    // Another site, or another app on the same server, must not be able to act as this device.
+    const from = request.headers['sec-fetch-site'];
+    if (request.method !== 'GET' && from !== undefined && from !== 'same-origin') {
+      return reply.code(403).send({ error: 'wrong_site' } satisfies ApiError);
+    }
+
+    const token = readToken(request);
+    request.person = (token && personForToken(db, token)) || null;
+    if (request.routeOptions.config.public) return;
+    const { person } = request;
+    if (!person) return reply.code(401).send({ error: 'signed_out' } satisfies ApiError);
+
+    const { householdId } = request.params as { householdId?: string };
+    if (householdId === undefined) return;
+    request.household = householdsOf(db, person.id).find((h) => h.id === householdId) ?? null;
+    // The same answer whether it doesn't exist or isn't theirs.
+    if (!request.household) return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
+  });
+
+  /** Checks a typed code, unless there have been too many wrong ones. Sends the reply if it fails. */
+  function tryCode<T>(reply: FastifyReply, check: () => T | undefined): T | undefined {
+    const waitSeconds = guesses.wait(now());
+    if (waitSeconds > 0) {
+      reply.code(429).header('Retry-After', waitSeconds);
+      reply.send({ error: 'slow_down', waitSeconds } satisfies ApiError);
+      return undefined;
+    }
+    const result = check();
+    if (result === undefined) {
+      guesses.wrong(now());
+      reply.code(403).send({ error: 'wrong_code' } satisfies ApiError);
+    } else {
+      guesses.right();
+    }
+    return result;
+  }
+
+  app.get('/api/session', { config: { public: true } }, async (request, reply) => {
+    const { person } = request;
+    if (person) {
+      saveToken(request, reply, readToken(request) ?? '');
+      const households = householdsOf(db, person.id);
+      return { state: 'signed_in', person, households } satisfies Session;
+    }
+    return { state: isSetUp(db) ? 'signed_out' : 'new' } satisfies Session;
+  });
+
+  app.post<{
+    Body: { code: string; personName: string; householdName: string; timeZone: string };
+  }>(
+    '/api/setup',
+    {
+      config: { public: true },
+      schema: body({
+        code: text(40),
+        personName: text(60),
+        householdName: text(60),
+        timeZone: text(60),
+      }),
+    },
+    (request, reply) => {
+      const { code, timeZone } = request.body;
+      if (isSetUp(db)) return reply.code(409).send({ error: 'already_set_up' } satisfies ApiError);
+      if (!validTimeZone(timeZone)) {
+        return reply.code(400).send({ error: 'unknown_time_zone' } satisfies ApiError);
+      }
+      const right = tryCode(
+        reply,
+        () => (setupCode && sameHash(hashCode(code), hashCode(setupCode))) || undefined,
+      );
+      if (!right) return;
+      const token = setUp(
+        db,
+        {
+          personName: request.body.personName.trim(),
+          householdName: request.body.householdName.trim(),
+          timeZone,
+        },
+        now(),
+      );
+      if (!token) return reply.code(409).send({ error: 'already_set_up' } satisfies ApiError);
+      saveToken(request, reply, token);
+      reply.code(204).send();
+    },
+  );
+
+  app.post('/api/device-codes', async (request): Promise<DeviceCode> => {
+    if (!request.person) throw new Error('unreachable: this route needs a Person');
+    return createDeviceCode(db, request.person.id, now());
+  });
+
+  app.post<{ Body: { code: string } }>(
+    '/api/devices',
+    { config: { public: true }, schema: body({ code: text(40) }) },
+    (request, reply) => {
+      const token = tryCode(reply, () => useDeviceCode(db, request.body.code, now()));
+      if (!token) return;
+      saveToken(request, reply, token);
+      reply.code(204).send();
+    },
+  );
+
+  app.get('/api/households/:householdId', async (request) => request.household);
+}
