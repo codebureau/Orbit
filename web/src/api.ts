@@ -1,4 +1,7 @@
 import type { ApiError, DeviceCode, Item, Session } from '../../shared/src/api.ts';
+import type { Change } from '../../shared/src/changes.ts';
+
+const GIVE_UP_MS = 10_000;
 
 /** A request the server answered with a reason. A lost connection is any other kind of error. */
 export class Refused extends Error {
@@ -14,7 +17,10 @@ async function call<T>(url: string, method = 'GET', body?: object): Promise<T> {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : {},
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(GIVE_UP_MS),
   });
+  // The server, or what stands in front of it, is having trouble. The same request may work later.
+  if (response.status >= 500) throw new Error(`The server answered ${response.status}`);
   if (response.status === 204) return undefined as T;
   const result = await response.json();
   if (!response.ok) throw new Refused(result);
@@ -30,27 +36,39 @@ export const setUp = (details: { code: string; personName: string; householdName
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
 
-/** Everything that can be done to a Household's Items. Each answers with all of them as they now are. */
-export function itemsApi(householdId: string) {
-  const at = (path: string) => `/api/households/${householdId}${path}`;
-  const change = (method: string, path: string, body?: object) =>
-    call<Item[]>(at(path), method, body);
-  return {
-    list: () => call<Item[]>(at('/items')),
-    add: (id: string, name: string, lowId: string) => change('POST', '/items', { id, name, lowId }),
-    setLead: (id: string, days: number) => change('PUT', `/items/${id}/lead-time`, { days }),
-    report: (id: string, lowId: string) =>
-      change('POST', `/items/${id}/running-low`, { id: lowId }),
-    setLasts: (lowId: string, days: number) =>
-      change('PUT', `/running-low/${lowId}/lasts`, { days }),
-    undoReport: (lowId: string) => change('DELETE', `/running-low/${lowId}`),
-    gotIt: (lowId: string) => change('PUT', `/running-low/${lowId}/got-it`),
-    undoGotIt: (lowId: string) => change('DELETE', `/running-low/${lowId}/got-it`),
-  };
+const items = (householdId: string, path: string, method?: string, body?: object) =>
+  call<Item[]>(`/api/households/${householdId}${path}`, method, body);
+
+export const listItems = (householdId: string) => items(householdId, '/items');
+
+/** Sends one change. Answers with all the Household's Items as they now are. */
+export function sendChange(householdId: string, change: Change): Promise<Item[]> {
+  const send = (method: string, path: string, body?: object) =>
+    items(householdId, path, method, body);
+  const ago = Math.max(0, Math.floor((Date.now() - change.at) / 1000));
+  const { itemId } = change;
+  switch (change.kind) {
+    case 'add':
+      return send('POST', '/items', { id: itemId, name: change.name, lowId: change.lowId, ago });
+    case 'report':
+      return send('POST', `/items/${itemId}/running-low`, { id: change.lowId, ago });
+    case 'lead':
+      return send('PUT', `/items/${itemId}/lead-time`, { days: change.days });
+    case 'lasts':
+      return send('PUT', `/running-low/${change.lowId}/lasts`, { days: change.days });
+    case 'gotIt':
+      return send('PUT', `/running-low/${change.lowId}/got-it`, { ago });
+    case 'undoGotIt':
+      return send('DELETE', `/running-low/${change.lowId}/got-it`);
+    case 'undoReport':
+      return send('DELETE', `/running-low/${change.lowId}`);
+  }
 }
 
+export const UNREACHABLE = "Can't reach Orbit. Check your connection and try again.";
+
 export function explain(error: unknown): string {
-  if (!(error instanceof Refused)) return "Can't reach Orbit. Check your connection and try again.";
+  if (!(error instanceof Refused)) return UNREACHABLE;
   const { error: reason, waitSeconds } = error.reason;
   if (reason === 'wrong_code') return "That code didn't work. Check it, or get a new one.";
   if (reason === 'slow_down') return `Too many tries. Wait ${waitSeconds} seconds, then try again.`;

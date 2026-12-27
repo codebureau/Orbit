@@ -37,12 +37,12 @@ const send = (method: Method, path: string, payload?: object, household = home) 
 async function add(name: string): Promise<string> {
   const id = randomUUID();
   const lowId = randomUUID();
-  expect((await send('POST', '/items', { id, name, lowId })).statusCode).toBe(200);
-  await send('PUT', `/running-low/${lowId}/got-it`);
+  expect((await send('POST', '/items', { id, name, lowId, ago: 0 })).statusCode).toBe(200);
+  await send('PUT', `/running-low/${lowId}/got-it`, { ago: 0 });
   return id;
 }
-const report = (item: string, id = randomUUID()) =>
-  send('POST', `/items/${item}/running-low`, { id });
+const report = (item: string, id = randomUUID(), ago = 0) =>
+  send('POST', `/items/${item}/running-low`, { id, ago });
 const only = (reply: { json: () => Item[] }) => {
   const [item, ...others] = reply.json();
   expect(others).toEqual([]);
@@ -59,7 +59,12 @@ test('an Item needs only a name', async () => {
     low: null,
   });
   for (const name of [' ', '\u200b', 'x'.repeat(61)]) {
-    const reply = await send('POST', '/items', { id: randomUUID(), name, lowId: randomUUID() });
+    const reply = await send('POST', '/items', {
+      id: randomUUID(),
+      name,
+      lowId: randomUUID(),
+      ago: 0,
+    });
     expect(reply.statusCode).toBe(400);
   }
 });
@@ -69,7 +74,7 @@ test('one tap reports it, dated in the Household’s time zone, with the usual t
   const first = only(await report(item));
   expect(first.low).toMatchObject({ noticedOn: '2026-03-02', lastsDays: 7 });
   await send('PUT', `/running-low/${first.low?.id}/lasts`, { days: 3 });
-  await send('PUT', `/running-low/${first.low?.id}/got-it`);
+  await send('PUT', `/running-low/${first.low?.id}/got-it`, { ago: 0 });
   clock = new Date('2026-04-10T01:00:00Z');
   // What they said last time is now usual.
   expect(only(await report(item)).low).toMatchObject({ noticedOn: '2026-04-10', lastsDays: 3 });
@@ -94,7 +99,7 @@ test('reporting twice, or by two people, is one report', async () => {
   expect(only(await report(item)).low?.id).toBe(id);
   expect(db.prepare('SELECT count(*) n FROM running_low WHERE got_at IS NULL').get()?.n).toBe(1);
   // A late repeat of an old request does not bring it back.
-  await send('PUT', `/running-low/${id}/got-it`);
+  await send('PUT', `/running-low/${id}/got-it`, { ago: 0 });
   expect(only(await report(item, id)).low).toBeNull();
 });
 
@@ -102,9 +107,9 @@ test('Got it can be undone, unless it has been reported again', async () => {
   const item = await add('Tea');
   const first = randomUUID();
   await report(item, first);
-  expect(only(await send('PUT', `/running-low/${first}/got-it`)).low).toBeNull();
+  expect(only(await send('PUT', `/running-low/${first}/got-it`, { ago: 0 })).low).toBeNull();
   expect(only(await send('DELETE', `/running-low/${first}/got-it`)).low?.id).toBe(first);
-  await send('PUT', `/running-low/${first}/got-it`);
+  await send('PUT', `/running-low/${first}/got-it`, { ago: 0 });
   const second = randomUUID();
   await report(item, second);
   expect((await send('DELETE', `/running-low/${first}/got-it`)).statusCode).toBe(200);
@@ -124,7 +129,7 @@ test('every action names the Person', async () => {
   const item = await add('Tea');
   const low = only(await report(item)).low?.id;
   await send('PUT', `/items/${item}/lead-time`, { days: 3 });
-  await send('PUT', `/running-low/${low}/got-it`);
+  await send('PUT', `/running-low/${low}/got-it`, { ago: 0 });
   const alex = db.prepare('SELECT id FROM person').get()?.id;
   expect(db.prepare('SELECT created_by, lead_set_by FROM item').get()).toEqual({
     created_by: alex,
@@ -142,16 +147,16 @@ test('every action names the Person', async () => {
 });
 
 test('adding reports it too, and a repeat or a known name adds nothing', async () => {
-  const request = { id: randomUUID(), name: 'Café beans', lowId: randomUUID() };
+  const request = { id: randomUUID(), name: 'Café beans', lowId: randomUUID(), ago: 0 };
   const added = only(await send('POST', '/items', request));
   expect(added.low?.id).toBe(request.lowId);
   expect(only(await send('POST', '/items', request))).toEqual(added);
-  const typedAgain = { id: randomUUID(), name: 'CAFE\u0301  beans', lowId: randomUUID() };
+  const typedAgain = { id: randomUUID(), name: 'CAFE\u0301  beans', lowId: randomUUID(), ago: 0 };
   expect(only(await send('POST', '/items', typedAgain))).toEqual(added);
 });
 
 test('undoing something new removes it, and a late repeat does not bring it back', async () => {
-  const request = { id: randomUUID(), name: 'Tee', lowId: randomUUID() };
+  const request = { id: randomUUID(), name: 'Tee', lowId: randomUUID(), ago: 0 };
   await send('POST', '/items', request);
   const undo = () => send('DELETE', `/running-low/${request.lowId}`);
   expect((await undo()).json()).toEqual([]);
@@ -163,9 +168,9 @@ test('undoing something new removes it, and a late repeat does not bring it back
 });
 
 test('undoing something new leaves it if it has been reported again', async () => {
-  const request = { id: randomUUID(), name: 'Tea', lowId: randomUUID() };
+  const request = { id: randomUUID(), name: 'Tea', lowId: randomUUID(), ago: 0 };
   await send('POST', '/items', request);
-  await send('PUT', `/running-low/${request.lowId}/got-it`);
+  await send('PUT', `/running-low/${request.lowId}/got-it`, { ago: 0 });
   const newer = randomUUID();
   await report(request.id, newer);
   expect(only(await send('DELETE', `/running-low/${request.lowId}`)).low?.id).toBe(newer);
@@ -190,11 +195,11 @@ test('the first person to act is the one remembered, and closed reports stay as 
   cookie = sam;
   await lasts(14);
   expect(row()?.lasts_set_by).toBe('sam');
-  await send('PUT', `/running-low/${low}/got-it`);
+  await send('PUT', `/running-low/${low}/got-it`, { ago: 0 });
   cookie = alex;
   const got = row();
   clock = new Date('2026-03-05T00:00:00Z');
-  await send('PUT', `/running-low/${low}/got-it`);
+  await send('PUT', `/running-low/${low}/got-it`, { ago: 0 });
   expect((await lasts(3)).statusCode).toBe(404);
   expect(row()).toEqual(got);
   expect(got?.got_by).toBe('sam');
@@ -203,7 +208,7 @@ test('the first person to act is the one remembered, and closed reports stay as 
   const undone = row();
   cookie = sam;
   await send('DELETE', `/running-low/${low}`);
-  expect((await send('PUT', `/running-low/${low}/got-it`)).statusCode).toBe(404);
+  expect((await send('PUT', `/running-low/${low}/got-it`, { ago: 0 })).statusCode).toBe(404);
   expect(row()).toEqual(undone);
 });
 
@@ -213,9 +218,38 @@ test('usual timing is the latest answer, not the first', async () => {
     clock = new Date(clock.getTime() + 86_400_000);
     const low = only(await report(item)).low?.id;
     await send('PUT', `/running-low/${low}/lasts`, { days });
-    await send('PUT', `/running-low/${low}/got-it`);
+    await send('PUT', `/running-low/${low}/got-it`, { ago: 0 });
   }
   expect(only(await send('GET', '/items')).usualDays).toBe(14);
+});
+
+const DAY = 24 * 60 * 60;
+
+test('something sent late counts from when it was done, not when it arrived', async () => {
+  const item = await add('Tea');
+  clock = new Date('2026-03-10T01:00:00Z'); // Tuesday 10 March in Sydney
+  const late = randomUUID();
+  expect(only(await report(item, late, 3 * DAY)).low?.noticedOn).toBe('2026-03-07');
+  await send('PUT', `/running-low/${late}/got-it`, { ago: DAY });
+  expect(db.prepare('SELECT got_at FROM running_low WHERE id = ?').get(late)?.got_at).toBe(
+    '2026-03-09T01:00:00.000Z',
+  );
+  for (const ago of [-1, 1.5, 367 * DAY]) {
+    expect((await report(item, randomUUID(), ago)).statusCode).toBe(400);
+  }
+});
+
+test('a late report does not bring back something since dealt with', async () => {
+  const item = await add('Tea');
+  clock = new Date('2026-03-10T01:00:00Z');
+  const seen = randomUUID();
+  await report(item, seen, 2 * DAY);
+  await send('PUT', `/running-low/${seen}/got-it`, { ago: DAY });
+  // Noticed before that, then after it.
+  expect(only(await report(item, randomUUID(), 3 * DAY)).low).toBeNull();
+  const typed = { id: randomUUID(), name: 'tea', lowId: randomUUID(), ago: 3 * DAY };
+  expect(only(await send('POST', '/items', typed)).low).toBeNull();
+  expect(only(await report(item, randomUUID(), 60)).low?.noticedOn).toBe('2026-03-10');
 });
 
 test('nothing in another Household can be seen or changed', async () => {
@@ -237,11 +271,11 @@ test('nothing in another Household can be seen or changed', async () => {
   const before = everything();
   expect((await send('GET', '/items')).json()).toEqual([]);
   const tries: [Method, string, object?][] = [
-    ['POST', '/items', { id: theirItem, name: 'Mine now', lowId: randomUUID() }],
+    ['POST', '/items', { id: theirItem, name: 'Mine now', lowId: randomUUID(), ago: 0 }],
     ['PUT', `/items/${theirItem}/lead-time`, { days: 1 }],
-    ['POST', `/items/${theirItem}/running-low`, { id: randomUUID() }],
+    ['POST', `/items/${theirItem}/running-low`, { id: randomUUID(), ago: 0 }],
     ['PUT', `/running-low/${theirLow}/lasts`, { days: 1 }],
-    ['PUT', `/running-low/${theirLow}/got-it`],
+    ['PUT', `/running-low/${theirLow}/got-it`, { ago: 0 }],
     ['DELETE', `/running-low/${theirLow}/got-it`],
     ['DELETE', `/running-low/${theirLow}`],
   ];

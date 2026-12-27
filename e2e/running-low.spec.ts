@@ -2,6 +2,8 @@ import { expect, type Page, test } from '@playwright/test';
 
 // These share one Household on one server, so they run in order.
 test.describe.configure({ mode: 'serial' });
+// So the tests can interfere with requests. Opening offline has its own file.
+test.use({ serviceWorkers: 'block' });
 
 // Phones differ in how wide their font is, so test with a wide one (Windows and Linux names).
 const LARGE_WIDE_TEXT =
@@ -122,8 +124,11 @@ test('a long name at large text does not scroll sideways', async ({ page }) => {
   expect(overflow).toBe(0);
 });
 
-test('a lost connection can be tried again, and never records twice', async ({ page }) => {
+test('an answer that never arrives is sent again by itself, and recorded once', async ({
+  page,
+}) => {
   await page.goto('/');
+  await expect(card(page, 'Cat litter')).toBeVisible();
   // The server gets it, but the phone never hears back.
   await page.route('**/items', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
@@ -133,15 +138,17 @@ test('a lost connection can be tried again, and never records twice', async ({ p
   const sheet = await openSheet(page);
   await sheet.getByLabel(/What is it|Something else/).fill('Tea');
   await sheet.getByRole('button', { name: 'Add' }).click();
-  await expect(page.getByRole('status')).toContainText("Can't reach Orbit");
+  await expect(card(page, 'Tea')).toContainText('Not sent yet');
   await page.unroute('**/items');
-  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await expect(card(page, 'Tea')).not.toContainText('Not sent yet');
   await expect(card(page, 'Tea')).toHaveCount(1);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(card(page, 'Tea')).toBeHidden();
 });
 
-test('opening with no connection offers to try again', async ({ page }) => {
+test('opening for the first time with no connection offers to try again', async ({ page }) => {
+  await page.addInitScript(() => localStorage.clear());
   await page.route('**/items', (route) => route.abort());
   await page.goto('/');
   await expect(page.getByRole('alert')).toContainText("Can't reach Orbit");

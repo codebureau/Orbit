@@ -248,6 +248,20 @@ button {
   color: var(--ink-soft);
 }
 
+.cards .connection {
+  margin: -0.5rem 0 1.125rem;
+  color: var(--ink-soft);
+}
+
+.calm .connection {
+  margin-top: 1rem;
+}
+
+.card .unsent {
+  color: var(--warm);
+  font-weight: 600;
+}
+
 .row {
   display: flex;
   flex-wrap: wrap;

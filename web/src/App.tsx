@@ -3,15 +3,21 @@ import type { Session } from '../../shared/src/api.ts';
 import { explain, getSession } from './api.ts';
 import { Home } from './Home.tsx';
 import { PersonSheet } from './PersonSheet.tsx';
+import { load as loadSaved, save } from './saved.ts';
 import { Welcome } from './Welcome.tsx';
 
 export function App() {
-  const [session, setSession] = useState<Session>();
+  const [session, setSession] = useState<Session | undefined>(() => loadSaved('session'));
   const [problem, setProblem] = useState('');
   const [chosen, setChosen] = useState<string>();
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  const refresh = useCallback(async () => setSession(await getSession()), []);
+  // Kept on the phone so Orbit opens at once, and with no connection.
+  const refresh = useCallback(async () => {
+    const latest = await getSession();
+    save('session', latest.state === 'signed_in' ? latest : undefined);
+    setSession(latest);
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -52,7 +58,14 @@ export function App() {
       <button className="who" type="button" onClick={() => setSheetOpen(true)}>
         {session.person.name}
       </button>
-      {household && <Home key={household.id} household={household} />}
+      {household && (
+        <Home
+          key={`${session.person.id} ${household.id}`}
+          person={session.person}
+          household={household}
+          onSignedOut={load}
+        />
+      )}
       {sheetOpen && (
         <PersonSheet
           person={session.person}
