@@ -68,10 +68,22 @@ function validTimeZone(timeZone: string): boolean {
   }
 }
 
-const text = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength, pattern: '\\S' });
-const body = (properties: Record<string, object>) => ({
+export const text = (maxLength: number) => ({
+  type: 'string',
+  minLength: 1,
+  maxLength,
+  pattern: '\\S',
+});
+export const body = (properties: Record<string, object>) => ({
   body: { type: 'object', required: Object.keys(properties), properties },
 });
+
+/** Who is acting, and in which Household, on a route with :householdId in its address. */
+export function acting(request: FastifyRequest): { person: Person; household: Household } {
+  const { person, household } = request;
+  if (!person || !household) throw new Error('This route needs :householdId in its address');
+  return { person, household };
+}
 
 /**
  * Sign-in, and the two rules every other API route gets without asking: a route needs a signed-in

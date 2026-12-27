@@ -52,6 +52,10 @@ _Avoid_: Pending, in progress, in transit
 The moment an Item was received or a service was carried out. Shown as "Done" for a service. May stay unknown; it is never guessed.
 _Avoid_: Delivered, completed, closed
 
+**Got it**:
+What a Person says when they have an Item that was Running low, however it came. It stops asking for attention.
+_Avoid_: Completed, resolved, dismissed
+
 **Routine**:
 Something done on a repeating calendar pattern, such as bin night or a monthly pet treatment. Doing it late does not move the next one.
 _Avoid_: Recurring task, chore, schedule
