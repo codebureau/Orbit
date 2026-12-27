@@ -1,0 +1,38 @@
+# Real household data: never commit. Local-only notes, real examples and the denylist live here.
+private/
+data/
+.data/
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+backups/
+
+# Secrets and per-machine config
+.env
+.env.*
+!.env.example
+secrets/
+deploy/*.local.env
+
+# Claude Code
+.claude/worktrees/
+.claude/settings.local.json
+
+# Node
+node_modules/
+dist/
+coverage/
+*.log
+*.tsbuildinfo
+test-results/
+playwright-report/
+
+# Python (guard scripts only)
+__pycache__/
+*.py[cod]
+
+# OS / editor
+.DS_Store
+Thumbs.db
