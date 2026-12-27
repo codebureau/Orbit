@@ -292,6 +292,42 @@ test('when two people report the same thing, what the second did still counts', 
   expect(only(got).low).toBeNull();
 });
 
+test('sending again after someone else has dealt with it changes nothing, and never sticks', async () => {
+  const asSam = addSam();
+  const item = await add('Tea');
+  const [theirs, mine] = [randomUUID(), randomUUID()];
+  clock = new Date(clock.getTime() + DAY * 1000);
+  await asSam(() => report(item, theirs));
+  await report(item, mine); // The answer to this is lost.
+  await asSam(() => send('PUT', `/running-low/${theirs}/got-it`, { ago: 0 }));
+  expect(only(await report(item, mine)).low).toBeNull();
+  // And it can be reported and got as usual.
+  clock = new Date(clock.getTime() + DAY * 1000);
+  const next = randomUUID();
+  expect(only(await report(item, next)).low?.id).toBe(next);
+  expect(only(await send('PUT', `/running-low/${next}/got-it`, { ago: 0 })).low).toBeNull();
+});
+
+test('undoing a report someone else also made leaves theirs, until they undo it too', async () => {
+  const asSam = addSam();
+  const theirs = { id: randomUUID(), name: 'Soap', lowId: randomUUID(), ago: 0 };
+  const mine = { id: randomUUID(), name: 'Soap', lowId: randomUUID(), ago: 0 };
+  await asSam(() => send('POST', '/items', theirs));
+  await send('POST', '/items', mine);
+  const samUndoes = () => asSam(() => send('DELETE', `/running-low/${theirs.lowId}`));
+  expect(only(await samUndoes()).low?.id).toBe(theirs.lowId);
+  // Sent again after a lost answer, then used.
+  await send('POST', '/items', mine);
+  const answered = await send('PUT', `/items/${mine.id}/lead-time`, { days: 3, ago: 0 });
+  expect(only(answered)).toMatchObject({ leadDays: 3, low: { id: theirs.lowId } });
+  for (let time = 0; time < 2; time += 1) {
+    expect((await send('DELETE', `/running-low/${mine.lowId}`)).statusCode).toBe(200);
+  }
+  expect((await samUndoes()).json()).toEqual([]);
+  // A stray repeat does not bring it back.
+  expect((await send('POST', '/items', mine)).json()).toEqual([]);
+});
+
 test('an older change sent late does not replace a newer one', async () => {
   const asSam = addSam();
   const item = await add('Tea');
@@ -304,8 +340,15 @@ test('an older change sent late does not replace a newer one', async () => {
   const late = await send('PUT', `/running-low/${low}/lasts`, { days: 3, ago: DAY });
   expect(only(late)).toMatchObject({ leadDays: 14, low: { lastsDays: 14 } });
   // A change of mind moments later still counts, even if the first took longer to arrive.
-  const soon = await send('PUT', `/items/${item}/lead-time`, { days: 7, ago: 5 });
-  expect(only(soon).leadDays).toBe(7);
+  const lead = (days: number, ago: number) =>
+    send('PUT', `/items/${item}/lead-time`, { days, ago });
+  expect(only(await lead(7, 10)).leadDays).toBe(7);
+  // But not by creeping back a little at a time.
+  expect(only(await lead(3, 20)).leadDays).toBe(7);
+  const lasts = (days: number, ago: number) =>
+    send('PUT', `/running-low/${low}/lasts`, { days, ago });
+  expect(only(await lasts(7, 10)).low?.lastsDays).toBe(7);
+  expect(only(await lasts(3, 20)).low?.lastsDays).toBe(7);
 
   // I tapped Got it and Undo while away; Sam really got it.
   await asSam(() => send('PUT', `/running-low/${low}/got-it`, { ago: 0 }));

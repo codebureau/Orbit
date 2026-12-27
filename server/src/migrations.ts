@@ -76,7 +76,9 @@ export const migrations: readonly string[] = [
   CREATE TABLE same_as (
     id TEXT PRIMARY KEY,
     household_id TEXT NOT NULL REFERENCES household (id),
-    real_id TEXT NOT NULL
+    real_id TEXT NOT NULL,
+    -- 1 once the second person has undone their report.
+    withdrawn INTEGER NOT NULL DEFAULT 0
   ) STRICT, WITHOUT ROWID;
   `,
 ];

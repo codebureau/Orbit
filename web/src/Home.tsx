@@ -133,6 +133,11 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   const alreadyLow =
     settled && !low.some((item) => item.low.id === reported?.lowId) ? reported : undefined;
 
+  const tooLate = (name: string) =>
+    low.some((item) => sameName(item.name, name))
+      ? `${name} was already running low`
+      : `${name} has already been dealt with`;
+
   const connection = (
     <p className="connection" role="status">
       {problem && connectionWords(problem, waiting.length)}
@@ -196,7 +201,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
         <div role="status">
           {notice && (
             <div className="notice">
-              <p>{alreadyLow ? `${alreadyLow.name} was already running low` : notice.text}</p>
+              <p>{alreadyLow ? tooLate(alreadyLow.name) : notice.text}</p>
               {notice.undo && !alreadyLow && (
                 <button type="button" onClick={notice.undo}>
                   Undo

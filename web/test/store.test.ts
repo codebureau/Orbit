@@ -243,7 +243,15 @@ test('full storage keeps what was already kept, and unusable data is ignored', a
   setItem.mockRestore();
   expect(new Store(alex, home).view().waiting).toMatchObject([report]);
 
-  for (const odd of ['[]', '"x"', '{"items":{},"waiting":[]}', '{"items":[]}', 'nonsense']) {
+  for (const odd of [
+    '[]',
+    '"x"',
+    '{"items":{},"waiting":[]}',
+    '{"items":[]}',
+    '{"waiting":[null]}',
+    '{"items":[null],"waiting":[]}',
+    'nonsense',
+  ]) {
     localStorage.setItem('orbit:1:items:alex:home', odd);
     expect(new Store(alex, home).view()).toMatchObject({ items: undefined, waiting: [] });
   }

@@ -40,7 +40,8 @@ export function itemsOf(db: Db, householdId: string): Item[] {
 const id = { type: 'string', format: 'uuid' };
 /** Seconds since it was done. Unlike a time, this is right even if the phone's clock is wrong. */
 const ago = { type: 'integer', minimum: 0, maximum: 366 * 24 * 60 * 60 };
-const SLOWEST_REQUEST_MS = 60_000;
+/** The phone gives up after 10 seconds, so nothing arrives much later than that. */
+const SLOWEST_REQUEST_MS = 15_000;
 const days = (minimum: number) => ({ type: 'integer', minimum, maximum: 365 });
 
 // Every statement below names the Household, so an id from someone else's never matches.
@@ -103,8 +104,12 @@ export function registerItems(
          ORDER BY got_at IS NULL DESC, got_at DESC LIMIT 1`,
       )
       .get(item.id, lowId, orJustAfter(at));
-    const seen = db.prepare('SELECT 1 FROM running_low WHERE id = ?').get(lowId);
-    if (other && !seen) {
+    const seen = db
+      .prepare('SELECT 1 FROM running_low WHERE id = ?1 UNION SELECT 1 FROM same_as WHERE id = ?1')
+      .get(lowId);
+    // Sent again because the answer was lost. Whatever has happened since still stands.
+    if (seen) return true;
+    if (other) {
       sameAs(lowId, who.household, String(other.id));
       return true;
     }
@@ -137,7 +142,8 @@ export function registerItems(
       const found = transaction(db, () => {
         // A repeat of an earlier request, perhaps after it was undone, must not add it again.
         const seen = db.prepare(`SELECT 1 FROM running_low WHERE ${OWN_LOW}`);
-        if (seen.get(request.body.lowId, who.household.id)) return true;
+        const { lowId } = request.body;
+        if (seen.get(lowId, who.household.id) || meaning(request, lowId) !== lowId) return true;
         const known = itemsOf(db, who.household.id).find((item) => sameName(item.name, name));
         if (known) sameAs(request.body.id, who.household, known.id);
         if (known) return report(who, request.body.lowId, known.id, false, at);
@@ -161,7 +167,8 @@ export function registerItems(
       const at = before(request.body.ago);
       const own = [meaning(request, request.params.itemId), household.id];
       db.prepare(
-        `UPDATE item SET lead_days = ?, lead_set_by = ?, lead_set_at = ?
+        `UPDATE item SET lead_days = ?, lead_set_by = ?,
+           lead_set_at = max(coalesce(lead_set_at, ''), ?)
          WHERE ${OWN_ITEM} AND (lead_set_at IS NULL OR lead_set_at <= ?)`,
       ).run(request.body.days, person.id, at.toISOString(), ...own, orJustAfter(at));
       const found = db.prepare(`SELECT 1 FROM item WHERE ${OWN_ITEM}`).get(...own);
@@ -195,7 +202,8 @@ export function registerItems(
       const own = [meaning(request, request.params.lowId), household.id];
       const current = `${OWN_LOW} AND undone_at IS NULL AND got_at IS NULL`;
       db.prepare(
-        `UPDATE running_low SET lasts_days = ?, lasts_set_by = ?, lasts_set_at = ?
+        `UPDATE running_low SET lasts_days = ?, lasts_set_by = ?,
+           lasts_set_at = max(coalesce(lasts_set_at, ''), ?)
          WHERE ${current} AND (lasts_set_at IS NULL OR lasts_set_at <= ?)`,
       ).run(request.body.days, person.id, at.toISOString(), ...own, orJustAfter(at));
       const found = db.prepare(`SELECT 1 FROM running_low WHERE ${current}`).get(...own);
@@ -242,12 +250,21 @@ export function registerItems(
     },
   );
 
-  /** Undoes a report, but not someone else's of the same thing. If it also added the Item, and nobody has reported it since, that goes too. */
+  /**
+   * Undoes a report, unless someone else has reported the same thing: theirs stands. If it also added the Item, and nobody has reported it since, that goes too.
+   */
   app.delete<{ Params: { lowId: string } }>(`${base}/running-low/:lowId`, (request, reply) => {
     const { person, household } = acting(request);
     const at = now().toISOString();
     const own = [request.params.lowId, household.id];
     const found = transaction(db, () => {
+      const mine = db
+        .prepare('UPDATE same_as SET withdrawn = 1 WHERE id = ? AND household_id = ?')
+        .run(...own);
+      const shared = db
+        .prepare('SELECT 1 FROM same_as WHERE real_id = ? AND household_id = ? AND withdrawn = 0')
+        .get(...own);
+      if (mine.changes > 0 || shared) return true;
       const row = db
         .prepare(
           `UPDATE running_low
@@ -262,7 +279,7 @@ export function registerItems(
              (SELECT 1 FROM running_low WHERE item_id = item.id AND undone_at IS NULL)`,
         ).run(at, person.id, String(row.item_id));
       }
-      return row !== undefined || meaning(request, request.params.lowId) !== request.params.lowId;
+      return row !== undefined;
     });
     return answer(request, reply, found);
   });

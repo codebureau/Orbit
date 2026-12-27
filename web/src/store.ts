@@ -148,8 +148,8 @@ export class Store {
 
   #load(): Saved | undefined {
     const saved = load<Saved>(this.#key);
-    const usable =
-      Array.isArray(saved?.waiting) && (saved.items === undefined || Array.isArray(saved.items));
+    const list = (value: unknown) => Array.isArray(value) && value.every(Boolean);
+    const usable = list(saved?.waiting) && list(saved?.items ?? []);
     return usable ? saved : undefined;
   }
 

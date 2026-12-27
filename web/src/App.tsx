@@ -9,7 +9,10 @@ import { Welcome } from './Welcome.tsx';
 function savedSession(): Session | undefined {
   const saved = loadSaved<Session>('session');
   const usable =
-    saved?.state === 'signed_in' && saved.person?.id && Array.isArray(saved.households);
+    saved?.state === 'signed_in' &&
+    saved.person?.id &&
+    Array.isArray(saved.households) &&
+    saved.households.every(Boolean);
   return usable ? saved : undefined;
 }
 
