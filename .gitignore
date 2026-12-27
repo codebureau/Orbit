@@ -1,6 +1,6 @@
 # Real household data: never commit. Local-only notes, real examples and the denylist live here.
 private/
-data/
+/data/
 .data/
 *.sqlite
 *.sqlite3

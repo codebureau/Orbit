@@ -1,0 +1,88 @@
+# Orbit: requirements
+
+## Purpose
+
+Help someone notice, remember and act on the recurring things in their household. Task apps cannot
+easily express "I've noticed this is getting low, so it needs ordering within the week". Orbit is
+built around that moment.
+
+**Principles**
+- Useful to one person alone. Nothing requires anyone else to join.
+- Never assumes there will only ever be one person (ADR-0002).
+- Remembers and suggests. People decide whether, when and where to buy.
+- Quick to capture, forgiving when not kept up to date, never stocktaking.
+- No mailbox access.
+
+## How it behaves
+
+### Items
+- An Item comes up in one or more ways: someone reports it **Running low**; its estimated **Supply**
+  reaches **Time to order**; a set time has passed since it was last done; or a date is approaching.
+- One tap on **Running low** uses the Item's usual timing. The Person can instead say how long it will
+  last (a few days, a week, two weeks).
+- **Act by** is Needed by minus Lead time. If that has already passed, Orbit says so and suggests
+  acting today or buying locally.
+- Lead time is one value per Item, not per supplier.
+- An Item records its pack size, usual order quantity, and either measured use (Portions per
+  Routine) or a rough "an order lasts about this long".
+
+### Ordering
+- **Ordered** stops reminders and moves the Item to **On its way**. Supplier and price are optional.
+- **Arrived** records the real date. **Got it** does both at once for a shop purchase.
+- If Arrived isn't recorded a couple of days after it was expected, the Daily summary asks once. If
+  ignored, the date stays unknown.
+- Services say Booked and Done.
+
+### Routines
+- A Routine follows the calendar. Doing it late does not move the next one.
+- Its parts can each have their own frequency (a Rotation). A Person can swap which part is due, or
+  move a single occurrence, for example for a public holiday.
+- It reminds in the Daily summary, or at its own time if a Person sets one.
+- It either drops off at a Cut-off, or stays for a few days and then becomes Not confirmed.
+- A Routine that uses an Item reduces its Supply whether or not it was confirmed. The Person can
+  correct the Supply at any time.
+
+### Notifications
+- **Daily summary** at 8am by default; nothing is sent when there is nothing to say.
+- **Last-day nudge** at 6pm by default, on the Act by date, if not dealt with.
+- Then quiet: overdue shows in the app only.
+- Times are per Person and follow the Household's time zone, including daylight saving.
+- Ordered and Remind me later can be tapped on the notification.
+
+### Capture without a connection
+Anything recorded offline is saved on the phone and sent later. Sending twice never records twice.
+
+## Look and feel
+
+Existing products are the reference points. Grocy is capable but tabular and rigid, which is what to
+avoid. OneHaus is closer to the right feel. Donetick handles recurrence well but frames everything as
+a task.
+
+- **Fluid, not tabular.** No tables, grids of fields or admin-style lists. Things are cards that say
+  what's happening in a plain sentence: "Cat litter: order by Wednesday".
+- **What needs attention comes first.** The home screen is not a menu, and a calm screen is a good one.
+- **One thumb, one tap.** The likely next action is on the card. Detail opens in place or slides up
+  from the bottom, rather than going to another page.
+- **Choices before typing.** Offer "a few days, a week, two weeks" before a date picker.
+- **Setup grows with use.** Adding an Item needs only a name. Pack sizes, Lead time and the rest are
+  asked for when they become useful, never as one long form.
+- **Movement explains.** A card visibly moves to On its way when ordered. Respect reduced-motion
+  settings, and offer undo rather than "are you sure?".
+- Phone first, light and dark, readable at large text sizes.
+
+## Later
+One-off jobs, photos, barcodes, order documents, supplier averages, suggested timings, invitations,
+permissions, private Items and assigning things to a Person.
+
+## Not planned
+Grocery lists, meal planning, budgeting, messaging, shared calendars, chore scoring, automatic
+ordering and mailbox access.
+
+## Milestones
+
+| | Outcome |
+|---|---|
+| **M1 On your phone** | Install Orbit, report an Item Running low (even offline), and get a timed notification with the screen locked |
+| **M2 Items** | Set up Items, see when to order, and record Ordered and Arrived |
+| **M3 Routines** | The right bins on the right night, and a treatment that counts down its own Supply |
+| **M4 Daily use** | History, corrections and backups that have been restored in a test |

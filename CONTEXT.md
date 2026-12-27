@@ -1,0 +1,81 @@
+# Orbit
+
+Orbit helps people notice, remember and act on the recurring things in their household. It suggests; it never decides.
+
+## Language
+
+**Household**:
+A group of people who share responsibility for a place, related or not. Every Item and Routine belongs to exactly one.
+_Avoid_: Family, account, tenant, group
+
+**Person**:
+Someone who uses Orbit. A Person can belong to several Households, and everything recorded names the Person who did it.
+_Avoid_: User, member, account
+
+**Running low**:
+What a Person reports when they notice an Item will soon be needed. It sets Needed by.
+_Avoid_: Observation, trigger, alert
+
+**Item**:
+Something in the household worth keeping track of over time, such as cat litter, a window clean or the car.
+_Avoid_: Task, chore, product, asset
+
+**Lead time**:
+How long an Item usually takes to arrive or be available once acted on: shipping time for a purchase, booking wait for a service.
+_Avoid_: Delivery time, shipping time
+
+**Needed by**:
+The date an Item is expected to run out or otherwise be needed, judged by the person when they notice it.
+_Avoid_: Due date, deadline, expiry
+
+**Act by**:
+The latest date to act so an Item is ready when needed: Needed by minus Lead time. Shown in words that suit the Item, such as "Order by" or "Book by".
+_Avoid_: Due date, deadline
+
+**Daily summary**:
+The single notification a day listing every Item that needs attention soon. Not sent when there is nothing to list.
+_Avoid_: Digest, reminder
+
+**Last-day nudge**:
+The one extra notification for an Item on its Act by date, sent only if it hasn't been dealt with.
+_Avoid_: Alert, alarm, overdue reminder
+
+**Ordered**:
+The moment the person acted on an Item and is now waiting for it. Shown as "Booked" for a service.
+_Avoid_: Purchased, completed
+
+**On its way**:
+The state of an Item between Ordered and Arrived.
+_Avoid_: Pending, in progress, in transit
+
+**Arrived**:
+The moment an Item was received or a service was carried out. Shown as "Done" for a service. May stay unknown; it is never guessed.
+_Avoid_: Delivered, completed, closed
+
+**Routine**:
+Something done on a repeating calendar pattern, such as bin night or a monthly pet treatment. Doing it late does not move the next one.
+_Avoid_: Recurring task, chore, schedule
+
+**Rotation**:
+The parts of a Routine that each come round at their own frequency, such as general waste weekly and recycling fortnightly.
+_Avoid_: Alternation, roster
+
+**Portion**:
+How much of an Item one recipient uses each time a Routine is done, such as half a tablet for one pet.
+_Avoid_: Dose, serving
+
+**Supply**:
+Orbit's estimate of how much of an Item is left, from what was ordered and what has been used. The person can correct it at any time.
+_Avoid_: Stock, inventory
+
+**Not confirmed**:
+The state of a past Routine occurrence the person never marked as done. Its Portions still count as used, but the history does not claim it happened.
+_Avoid_: Missed, skipped, failed
+
+**Time to order**:
+The point at which an Item starts to need attention, such as one month's worth left. Usually well before its Act by date.
+_Avoid_: Reorder point, threshold
+
+**Cut-off**:
+The time after which doing a Routine no longer matters, such as when the bins have usually been emptied. The Routine then drops off without being recorded as missed.
+_Avoid_: Deadline, expiry, due time

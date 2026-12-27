@@ -1,0 +1,68 @@
+# Orbit: agent instructions
+
+The canonical, tool-agnostic rules for any coding agent in this repo. Read first:
+[`docs/requirements.md`](docs/requirements.md), [`CONTEXT.md`](CONTEXT.md) and
+[`docs/adr/`](docs/adr/).
+
+## Non-negotiable rules
+
+1. **This repo is public. No real household data, ever.**
+   - Examples, tests, docs, issues, PRs, commit messages and screenshots use the **invented sample
+     household** below. Make examples representative of real situations, never a copy of the owner's:
+     change the things, quantities, days and suppliers.
+   - Never include real names, suppliers, order details, addresses, collection days, host names or
+     private network addresses. If unsure whether something is real, treat it as real.
+   - Real notes and samples live only in `private/` (gitignored).
+2. **No secrets in the repo.** Use environment variables, with placeholders in `.env.example`.
+3. **Orbit suggests; it never decides.** It never places orders and never records a guess as fact.
+   Estimates are labelled as estimates.
+4. **Notifications are rationed.** One Daily summary, one Last-day nudge per Item, and a Routine's own
+   time only where a Person chose it. A new kind of notification needs an ADR.
+5. **Everything belongs to a Household, and every recorded action names a Person** (ADR-0002). Never
+   write code that assumes there is only one of either.
+6. **Thinnest change that reaches a visible outcome.** Don't build what a later milestone needs.
+7. **Fluid, not tabular.** Screens follow "Look and feel" in `docs/requirements.md`: cards and plain
+   sentences, one-tap actions, no tables or long forms.
+
+## The invented sample household
+
+"Sample House": Alex and Sam, with two cats. Cat litter (15 kg bag, lasts about 5 weeks, 3-day
+Lead time), tea (noticed, two boxes at a time), a monthly cat treatment (1 tablet and half a tablet),
+a window clean every 12 weeks, and bins collected on Thursday. Suppliers are "Example Pets" and
+"Example Teas".
+
+## Vocabulary
+
+Use the terms in `CONTEXT.md` exactly, in code, UI and prose; the `_Avoid_` lists bind. Adding a term
+that names something already decided is routine. Adding one that makes a decision needs an ADR.
+
+## Privacy guards
+
+| Guard | Blocks |
+|---|---|
+| gitleaks (`.gitleaks.toml`) | Secrets, email addresses, mobile numbers, order numbers, private host names |
+| `scripts/guard_paths.py` | `private/`, databases, receipts, emails, phone photos, env files |
+| `scripts/guard_denylist.py` | Personal terms in `private/denylist.txt`, in files, commit messages and PR text |
+
+They run as pre-commit hooks and in CI (`security.yml`). Set up once per clone:
+`uv tool install pre-commit`, then `pre-commit install`. Check a PR body before posting it:
+`python scripts/guard_denylist.py --text <file>`. Never bypass a guard. If one is wrong, fix the
+rule and add a test. Guard tests:
+`uv run --no-project --with pytest --with pytest-xdist python -m pytest -q -n auto scripts/tests`.
+
+## Git workflow
+
+- Never commit to `main`. One branch and one PR per slice, referencing its issue.
+- **Agents never merge.** That is always the maintainer's action, even when told a PR is approved.
+- Agents may commit, push and open **draft** PRs without asking. A dependent slice may stack on an
+  unmerged branch; its PR says which PR it builds on.
+- No force-push to `main`, no `--no-verify`, no bypassing checks.
+- Every PR has a **How to test** section: exact steps and expected results, using the sample household.
+
+## Testing
+
+- Date, supply and reminder rules are **pure functions** with the clock passed in, tested on their
+  own, including daylight-saving changes and month ends.
+- Storage and API tests use a real temporary SQLite database, not mocks.
+- For date, supply, sync and sign-in code, break the code once to prove the test catches it.
+- Agents never deploy to the real host.
