@@ -10,14 +10,16 @@ export function App() {
   const [problem, setProblem] = useState('');
   const [sheetOpen, setSheetOpen] = useState(false);
 
+  const refresh = useCallback(async () => setSession(await getSession()), []);
+
   const load = useCallback(async () => {
     try {
-      setSession(await getSession());
+      await refresh();
       setProblem('');
     } catch (error) {
       setProblem(explain(error));
     }
-  }, []);
+  }, [refresh]);
 
   useEffect(() => {
     load();
@@ -39,7 +41,7 @@ export function App() {
   }
 
   if (session.state !== 'signed_in') {
-    return <Welcome isNew={session.state === 'new'} onDone={load} />;
+    return <Welcome isNew={session.state === 'new'} onDone={refresh} />;
   }
 
   return (

@@ -26,10 +26,12 @@ export function Welcome({ isNew, onDone }: Props) {
         await signIn(code);
       }
       await onDone();
+      // Only seen if this screen is still here, so the sign-in didn't stick.
+      setProblem('This device didn’t stay signed in. Allow cookies for Orbit, then try again.');
     } catch (error) {
       setProblem(explain(error));
-      setBusy(false);
     }
+    setBusy(false);
   }
 
   return (

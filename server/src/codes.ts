@@ -27,15 +27,19 @@ export function sameHash(a: string, b: string): boolean {
 }
 
 const FREE_TRIES = 5;
-const LONGEST_WAIT_SECONDS = 60;
+const LONGEST_WAIT_SECONDS = 10;
+const FORGET_AFTER_SECONDS = 10 * 60;
 
 /**
  * Slows down guessing. It counts wrong codes from everyone together, because behind the HTTPS front
- * end all requests come from the same address. The wait is capped so nobody can be locked out for long.
+ * end all requests come from the same address. That means someone guessing non-stop also delays the
+ * right code, so the wait is kept short: with this many possible codes, 10 seconds is ample. Old
+ * mistakes are forgotten, so typos don't add up over months.
  */
 export class GuessLimit {
   #wrong = 0;
   #openAt = 0;
+  #lastWrong = 0;
 
   /** Seconds to wait before another code may be tried; 0 means now. */
   wait(now: Date): number {
@@ -43,6 +47,8 @@ export class GuessLimit {
   }
 
   wrong(now: Date): void {
+    if (now.getTime() - this.#lastWrong >= FORGET_AFTER_SECONDS * 1000) this.#wrong = 0;
+    this.#lastWrong = now.getTime();
     this.#wrong += 1;
     if (this.#wrong < FREE_TRIES) return;
     const seconds = Math.min(LONGEST_WAIT_SECONDS, 2 ** (this.#wrong - FREE_TRIES));
