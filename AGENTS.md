@@ -44,6 +44,7 @@ that names something already decided is routine. Adding one that makes a decisio
 | Purpose | Command |
 |---|---|
 | Develop | `npm run dev` (open the address Vite prints) |
+| Sign in when no device is left | `npm run device-code` on the server prints a code |
 | Types, lint, tests | `npm run typecheck` · `npm run lint` · `npm test` |
 | Fix formatting | `npm run format` |
 | Browser tests | `npm run build`, then `npm run e2e` (once: `npx playwright install chromium`) |
@@ -51,6 +52,10 @@ that names something already decided is routine. Adding one that makes a decisio
 
 The checks are independent, so run them at the same time. Use a throwaway `ORBIT_DATA_DIR` and
 `ORBIT_PORT` for manual checks; `ORBIT_DATA_DIR=:memory:` keeps nothing.
+A new database prints its setup code in the server log.
+
+Every `/api/` route needs a signed-in Person unless marked `public`, and `:householdId` in its address
+is checked before the route runs. Put household data under `/api/households/:householdId/`.
 
 ## Privacy guards
 

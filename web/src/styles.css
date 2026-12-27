@@ -5,6 +5,8 @@
   --ink-soft: light-dark(#5b6382, #a9b0cb);
   --ring: light-dark(#a9b6e6, #5b6da8);
   --warm: light-dark(#c8682a, #f2a65a);
+  --card: light-dark(#fffdf9, #222943);
+  --alert: light-dark(#a3341f, #ffab94);
   font-family: system-ui, sans-serif;
   background: var(--paper);
   color: var(--ink);
@@ -24,6 +26,12 @@ body {
   margin: 0 auto;
   padding: max(1.5rem, env(safe-area-inset-top)) 1.25rem max(1.5rem, env(safe-area-inset-bottom));
   display: grid;
+  grid-template-rows: auto 1fr;
+}
+
+.calm,
+.welcome {
+  grid-row: 2;
 }
 
 .calm {
@@ -31,14 +39,17 @@ body {
   text-align: center;
 }
 
-.calm h1 {
+.calm h1,
+.welcome h1 {
   margin: 1.5rem 0 0.25rem;
   font-size: 1.75rem;
   font-weight: 650;
   letter-spacing: -0.02em;
 }
 
-.calm p {
+.calm p,
+.welcome p,
+.sheet p {
   margin: 0;
   color: var(--ink-soft);
 }
@@ -63,6 +74,135 @@ body {
   animation: orbit 14s linear infinite;
 }
 
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  min-height: 3rem;
+  padding: 0.5rem 1.25rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid var(--warm);
+  outline-offset: 2px;
+}
+
+.primary {
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 600;
+}
+
+.primary:disabled {
+  opacity: 0.6;
+}
+
+.calm .primary {
+  margin-top: 1.5rem;
+}
+
+.who {
+  justify-self: end;
+  background: var(--card);
+  font-weight: 600;
+}
+
+.welcome {
+  align-self: center;
+  display: grid;
+  gap: 1rem;
+}
+
+.welcome .calm-orbit {
+  width: 5.5rem;
+}
+
+.welcome h1 {
+  margin: 0;
+}
+
+.field {
+  display: grid;
+  gap: 0.375rem;
+  font-weight: 600;
+}
+
+.field input {
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.5rem 1rem;
+  border: 1.5px solid var(--ring);
+  border-radius: 1rem;
+  background: var(--card);
+  font-weight: 400;
+}
+
+.code {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.1em;
+}
+
+.welcome .problem,
+.sheet .problem {
+  color: var(--alert);
+}
+
+.problem:empty {
+  display: none;
+}
+
+.sheet {
+  width: 100%;
+  max-width: 34rem;
+  margin: auto auto 0;
+  padding: 1.75rem 1.25rem max(1.25rem, env(safe-area-inset-bottom));
+  border: 0;
+  border-radius: 1.75rem 1.75rem 0 0;
+  background: var(--card);
+  color: var(--ink);
+  animation: rise 0.25s ease-out;
+}
+
+.sheet[open] {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.sheet::backdrop {
+  background: rgb(10 14 28 / 45%);
+}
+
+.sheet h2 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.new-code {
+  padding: 1.25rem;
+  border-radius: 1.25rem;
+  background: var(--paper);
+  text-align: center;
+}
+
+.new-code strong {
+  display: block;
+  margin: 0.5rem 0;
+  font-size: 2rem;
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+
 @keyframes orbit {
   to {
     transform: rotate(1turn);
@@ -73,5 +213,9 @@ body {
   .moon {
     animation: none;
     transform: rotate(45deg);
+  }
+
+  .sheet {
+    animation: none;
   }
 }

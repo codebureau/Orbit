@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "node scripts/dev.ts",
     "start": "node server/src/main.ts",
+    "device-code": "node server/src/device-code.ts",
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "biome check .",
