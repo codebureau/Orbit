@@ -20,6 +20,41 @@ self.addEventListener('fetch', (event) => {
   else event.respondWith(caches.match(request).then((copy) => copy ?? fetch(request)));
 });
 
+self.addEventListener('push', (event) => {
+  event.waitUntil(show(event.data.json()));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  const { notification } = event;
+  notification.close();
+  event.waitUntil(event.action === 'later' ? later(notification.data) : open());
+});
+
+function show(push) {
+  return self.registration.showNotification(push.title, {
+    body: push.body,
+    tag: push.tag,
+    icon: '/icon-192.png',
+    data: push,
+    actions: push.reminderId ? [{ action: 'later', title: 'Remind me in 2 hours' }] : [],
+  });
+}
+
+/** If the server can't be told, the reminder comes straight back rather than being lost. */
+async function later(push) {
+  try {
+    const reply = await fetch(`/api/reminders/${push.reminderId}/later`, { method: 'POST' });
+    if (!reply.ok) throw new Error(`The server answered ${reply.status}`);
+  } catch {
+    await show({ ...push, body: `Couldn't put this off: Orbit can't be reached.\n${push.body}` });
+  }
+}
+
+async function open() {
+  const [tab] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  return tab ? tab.focus() : self.clients.openWindow('/');
+}
+
 /** The newest page if the server answers soon, otherwise the copy. */
 async function page(event) {
   const fresh = keep();

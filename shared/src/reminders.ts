@@ -1,0 +1,74 @@
+import type { Item } from './api.ts';
+import { type DateOnly, daysFrom } from './dates.ts';
+import { advise, sentence } from './runningLow.ts';
+
+export type ReminderKind = 'summary' | 'nudge';
+
+/** Minutes after midnight in the Household. The same for everyone until times can be chosen. */
+const SEND_AT: Record<ReminderKind, number> = { summary: 8 * 60, nudge: 18 * 60 };
+/** If the server was off at the time, a reminder is still worth sending for this long. */
+const WINDOW_MINUTES = 4 * 60;
+export const LATER_HOURS = 2;
+
+export interface Message {
+  title: string;
+  body: string;
+}
+
+/** Reminders that may be sent now, and for how many more minutes. */
+export function dueNow(timeZone: string, now: Date): { kind: ReminderKind; minutesLeft: number }[] {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone,
+    hour: 'numeric',
+    minute: 'numeric',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const minutes = part('hour') * 60 + part('minute');
+  return (['summary', 'nudge'] as const)
+    .map((kind) => ({ kind, minutesLeft: SEND_AT[kind] + WINDOW_MINUTES - minutes }))
+    .filter(({ minutesLeft }) => minutesLeft > 0 && minutesLeft <= WINDOW_MINUTES);
+}
+
+/**
+ * The Daily summary: everything to act on within the week, or nothing. Once the day to act has gone
+ * it is left out, because overdue Items show only in the app.
+ */
+export function summary(items: Item[], today: DateOnly): Message | undefined {
+  const lines = items
+    .flatMap((item) => {
+      if (!item.low) return [];
+      const advice = advise(item.low, item.leadDays, today);
+      const day = advice.actBy ?? advice.neededBy;
+      if (!advice.soon || daysFrom(today, day) < 0) return [];
+      return [{ name: item.name, advice, day }];
+    })
+    .sort((a, b) => a.day.localeCompare(b.day));
+  const [first] = lines;
+  if (!first) return undefined;
+  if (lines.length === 1) {
+    return { title: `${first.name}: ${first.advice.headline}`, body: first.advice.detail };
+  }
+  return {
+    title: `${lines.length} things need you`,
+    body: lines.map(({ name, advice }) => `${name}: ${advice.headline}`).join('\n'),
+  };
+}
+
+/**
+ * The Last-day nudge for one Item, if today is its Act by date and it hasn't been dealt with. One the
+ * Person asked to have again arrives even if that day has since ended.
+ */
+export function nudge(item: Item, today: DateOnly, askedFor = false): Message | undefined {
+  if (!item.low) return undefined;
+  const advice = advise(item.low, item.leadDays, today);
+  if (advice.actBy !== today) {
+    return askedFor
+      ? { title: `${item.name}: ${advice.headline}`, body: advice.detail }
+      : undefined;
+  }
+  return {
+    title: `Last day for ${item.name}`,
+    body: `${sentence(advice.headline)}. ${advice.detail}`,
+  };
+}

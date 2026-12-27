@@ -1,0 +1,298 @@
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { Item } from '../../shared/src/api.ts';
+import { buildApp } from '../src/app.ts';
+import { type Db, openDb } from '../src/db.ts';
+import { createDeviceCode, redeemDeviceCode, setUp } from '../src/people.ts';
+import { isPushService, type Outcome, type Push, pushKeys } from '../src/push.ts';
+import { TEST_DELAY_MS } from '../src/pushRoutes.ts';
+import { planReminders, sendReminders, startReminders } from '../src/reminders.ts';
+
+let db: Db;
+let app: FastifyInstance;
+let clock: Date;
+let phone: string;
+let home: string;
+let sent: { to: string; push: Push; keep: number }[];
+let outcome: (to: string) => Outcome;
+
+const send = async ({ endpoint }: { endpoint: string }, push: Push, keep: number) => {
+  const to = endpoint.split('/').at(-1) ?? '';
+  const result = outcome(to);
+  if (result === 'sent') sent.push({ to, push, keep });
+  return result;
+};
+const start = () => buildApp({ db, now: () => clock, send });
+
+beforeEach(async () => {
+  clock = sydney('2026-03-02', '07:00'); // Monday
+  sent = [];
+  outcome = () => 'sent';
+  db = openDb(':memory:');
+  app = await start();
+  phone = `orbit_device=${setUp(
+    db,
+    { personName: 'Alex', householdName: 'Sample House', timeZone: 'Australia/Sydney' },
+    clock,
+  )}`;
+  home = String(db.prepare('SELECT id FROM household').get()?.id);
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  await app.close();
+  db.close();
+});
+
+function sydney(day: string, time: string): Date {
+  return new Date(`${day}T${time}:00+11:00`);
+}
+const call = (
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  url: string,
+  payload?: object,
+  cookie = phone,
+) => app.inject({ method, url, payload, headers: { cookie } });
+const turnOn = (name: string, cookie = phone) =>
+  call(
+    'PUT',
+    '/api/push',
+    { endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, p256dh: 'key', auth: 'auth' },
+    cookie,
+  );
+const anotherDevice = (person: string) =>
+  `orbit_device=${redeemDeviceCode(db, createDeviceCode(db, person, clock).code, clock)}`;
+const alex = () => String(db.prepare("SELECT id FROM person WHERE name = 'Alex'").get()?.id);
+
+/** Reports something new, lasting `lasts` days, with a 3-day Lead time. */
+async function low(name: string, lasts: number): Promise<Item> {
+  const [id, lowId] = [randomUUID(), randomUUID()];
+  const items = `/api/households/${home}`;
+  await call('POST', `${items}/items`, { id, name, lowId, ago: 0 });
+  await call('PUT', `${items}/items/${id}/lead-time`, { days: 3, ago: 0 });
+  const reply = await call('PUT', `${items}/running-low/${lowId}/lasts`, { days: lasts, ago: 0 });
+  const item = reply.json().find((i: Item) => i.id === id);
+  expect(item.low.lastsDays).toBe(lasts);
+  return item;
+}
+const gotIt = (item: Item) =>
+  call('PUT', `/api/households/${home}/running-low/${item.low?.id}/got-it`, { ago: 0 });
+
+/** What arrives if the server checks at this time. */
+async function at(day: string, time: string) {
+  clock = sydney(day, time);
+  const before = sent.length;
+  planReminders(db, clock);
+  await sendReminders(db, () => clock, send);
+  return sent.slice(before).map(({ to, push }) => `${to}: ${push.title}`);
+}
+
+test('one summary at 8am, on each of the Person’s devices that has notifications on', async () => {
+  const tablet = anotherDevice(alex());
+  anotherDevice(alex()); // Never turned on.
+  await turnOn('phone');
+  await turnOn('tablet', tablet);
+  await low('Tea', 7);
+  expect(await at('2026-03-02', '07:59')).toEqual([]);
+  expect((await at('2026-03-02', '08:00')).sort()).toEqual([
+    'phone: Tea: order by Friday',
+    'tablet: Tea: order by Friday',
+  ]);
+  expect(sent[0]?.keep).toBe(4 * 60 * 60);
+  expect(await at('2026-03-02', '08:01')).toEqual([]);
+  expect(await at('2026-03-02', '11:00')).toEqual([]);
+  expect(await at('2026-03-03', '08:00')).toHaveLength(2);
+});
+
+test('nothing is sent when there is nothing to say, even if something is reported soon after', async () => {
+  await turnOn('phone');
+  expect(await at('2026-03-02', '08:00')).toEqual([]);
+  await low('Tea', 7);
+  expect(await at('2026-03-02', '09:00')).toEqual([]);
+  expect(await at('2026-03-03', '08:00')).toHaveLength(1);
+});
+
+test('one nudge for each Item at 6pm on its Act by date, unless it has been dealt with', async () => {
+  await turnOn('phone');
+  await low('Tea', 7);
+  await low('Soap', 7);
+  const done = await low('Cat litter', 7);
+  expect(await at('2026-03-05', '18:00')).toEqual([]);
+  await gotIt(done);
+  expect(await at('2026-03-06', '17:59')).toEqual([]);
+  expect((await at('2026-03-06', '18:00')).sort()).toEqual([
+    'phone: Last day for Soap',
+    'phone: Last day for Tea',
+  ]);
+  expect(await at('2026-03-06', '20:00')).toEqual([]);
+  // Then quiet: overdue shows only in the app.
+  expect(await at('2026-03-07', '08:00')).toEqual([]);
+  expect(await at('2026-03-07', '18:00')).toEqual([]);
+});
+
+test('a restart neither loses nor repeats one', async () => {
+  await turnOn('phone');
+  await turnOn('tablet', anotherDevice(alex()));
+  await low('Tea', 7);
+  // The server stops with one phone told and the other not.
+  outcome = (to) => (to === 'phone' ? 'sent' : 'failed');
+  expect(await at('2026-03-02', '08:00')).toEqual(['phone: Tea: order by Friday']);
+  await app.close();
+  app = await start();
+  outcome = () => 'sent';
+  expect(await at('2026-03-02', '08:05')).toEqual(['tablet: Tea: order by Friday']);
+  expect(await at('2026-03-02', '08:06')).toEqual([]);
+  // Off at 8am: late is fine, but not hours late.
+  expect(await at('2026-03-03', '11:30')).toHaveLength(2);
+  expect(sent.at(-1)?.keep).toBe(30 * 60);
+  expect(await at('2026-03-04', '12:00')).toEqual([]);
+});
+
+test('one that cannot be sent is given up when it is too old to matter', async () => {
+  await turnOn('phone');
+  await low('Tea', 7);
+  outcome = () => 'failed';
+  expect(await at('2026-03-02', '08:00')).toEqual([]);
+  outcome = () => 'sent';
+  expect(await at('2026-03-02', '12:00')).toEqual([]);
+});
+
+test('what was dealt with before it could be sent is not mentioned', async () => {
+  await turnOn('phone');
+  const tea = await low('Tea', 7);
+  outcome = () => 'failed';
+  await at('2026-03-02', '08:00');
+  await gotIt(tea);
+  outcome = () => 'sent';
+  expect(await at('2026-03-02', '08:01')).toEqual([]);
+  await low('Soap', 7);
+  expect(await at('2026-03-02', '08:02')).toEqual([]);
+});
+
+test('Remind me later brings it back once, in two hours, if it still matters', async () => {
+  await turnOn('phone');
+  const tea = await low('Tea', 7);
+  await at('2026-03-06', '18:00');
+  const later = (id = sent.at(-1)?.push.reminderId, cookie = phone) =>
+    call('POST', `/api/reminders/${id}/later`, undefined, cookie);
+  clock = sydney('2026-03-06', '18:10');
+  expect((await later()).statusCode).toBe(204);
+  expect((await later()).statusCode).toBe(204);
+  expect(await at('2026-03-06', '20:09')).toEqual([]);
+  expect(await at('2026-03-06', '20:10')).toEqual(['phone: Last day for Tea']);
+  expect(await at('2026-03-06', '20:11')).toEqual([]);
+  expect((await later()).statusCode).toBe(204);
+  await gotIt(tea);
+  expect(await at('2026-03-06', '22:20')).toEqual([]);
+  expect((await later(randomUUID())).statusCode).toBe(404);
+});
+
+test('one put off past midnight still arrives, and says how things are by then', async () => {
+  await turnOn('phone');
+  await low('Tea', 7);
+  await at('2026-03-06', '18:00');
+  clock = sydney('2026-03-06', '22:30');
+  await call('POST', `/api/reminders/${sent.at(-1)?.push.reminderId}/later`);
+  expect(await at('2026-03-07', '00:30')).toEqual(['phone: Tea: too late to arrive in time']);
+});
+
+test('one Person’s reminders are not another’s', async () => {
+  db.exec("INSERT INTO person VALUES ('sam', 'Sam', '2026-03-02')");
+  db.exec(`INSERT INTO household VALUES ('other', 'Other House', 'Europe/London', '2026-03-02');
+    INSERT INTO household_person VALUES ('other', 'sam');`);
+  const samPhone = anotherDevice('sam');
+  await turnOn('phone');
+  await turnOn('sam', samPhone);
+  await low('Tea', 7);
+  expect(await at('2026-03-02', '08:00')).toEqual(['phone: Tea: order by Friday']);
+  const id = sent[0]?.push.reminderId;
+  expect((await call('POST', `/api/reminders/${id}/later`, undefined, samPhone)).statusCode).toBe(
+    404,
+  );
+  // 8am in London, with nothing there to mention.
+  expect(await at('2026-03-02', '19:00')).toEqual([]);
+});
+
+test('a phone that has gone is forgotten, and one refusal is not tried again', async () => {
+  await turnOn('phone');
+  await low('Tea', 7);
+  outcome = () => 'refused';
+  await at('2026-03-02', '08:00');
+  outcome = () => 'sent';
+  expect(await at('2026-03-02', '08:01')).toEqual([]);
+  expect((await call('GET', '/api/push')).json().endpoint).toMatch(/phone$/);
+  outcome = () => 'gone';
+  await at('2026-03-03', '08:00');
+  expect((await call('GET', '/api/push')).json().endpoint).toBeNull();
+});
+
+test('notifications follow the phone, not whoever used it before', async () => {
+  const again = anotherDevice(alex());
+  await turnOn('phone');
+  await turnOn('phone', again);
+  expect((await call('GET', '/api/push')).json().endpoint).toBeNull();
+  await low('Tea', 7);
+  expect(await at('2026-03-02', '08:00')).toHaveLength(1);
+  await call('DELETE', '/api/push', undefined, again);
+  expect(await at('2026-03-03', '08:00')).toEqual([]);
+});
+
+test('a test arrives after there has been time to lock the phone', async () => {
+  expect((await call('POST', '/api/push/test')).statusCode).toBe(409);
+  await turnOn('phone');
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  expect((await call('POST', '/api/push/test')).json()).toEqual({ seconds: 10 });
+  await vi.advanceTimersByTimeAsync(TEST_DELAY_MS - 1);
+  expect(sent).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(sent.map(({ push }) => push.tag)).toEqual(['test']);
+});
+
+test('the server only ever contacts real push services', async () => {
+  for (const good of [
+    'https://fcm.googleapis.com/fcm/send/abc',
+    'https://updates.push.services.mozilla.com/wpush/v2/abc',
+    'https://web.push.apple.com/abc',
+  ]) {
+    expect(isPushService(good)).toBe(true);
+  }
+  for (const endpoint of [
+    'http://fcm.googleapis.com/fcm/send/abc',
+    'https://127.0.0.1/abc',
+    'https://fcm.googleapis.com.evil.test/abc',
+    'https://fcm.googleapis.com@127.0.0.1/abc',
+    'https://evil.test/https://fcm.googleapis.com/',
+  ]) {
+    const reply = await call('PUT', '/api/push', { endpoint, p256dh: 'key', auth: 'auth' });
+    expect(reply.statusCode, endpoint).toBe(400);
+  }
+});
+
+test('the server keeps one identity, or every phone would have to turn notifications on again', () => {
+  expect(pushKeys(db)).toEqual(pushKeys(db));
+});
+
+test('it keeps checking after something goes wrong', async () => {
+  await turnOn('phone');
+  await low('Tea', 7);
+  clock = sydney('2026-03-02', '08:00');
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const complain = vi.spyOn(console, 'error').mockImplementation(() => {});
+  let broken = true;
+  const stop = startReminders(
+    db,
+    () => clock,
+    async (...args) => {
+      if (broken) throw new Error('Unexpected');
+      return send(...args);
+    },
+    1000,
+  );
+  await vi.waitFor(() => expect(complain).toHaveBeenCalled());
+  broken = false;
+  await vi.advanceTimersByTimeAsync(1000);
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  stop();
+  complain.mockRestore();
+});

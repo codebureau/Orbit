@@ -6,9 +6,9 @@ import {
   createDeviceCode,
   householdsOf,
   isSetUp,
-  personForToken,
   redeemDeviceCode,
   setUp,
+  signedIn,
 } from './people.ts';
 
 declare module 'fastify' {
@@ -16,6 +16,7 @@ declare module 'fastify' {
     /** The signed-in Person. Always present on an API route that isn't marked public. */
     person: Person | null;
     deviceToken: string;
+    deviceId: string;
     /** The Household in the address, already checked to be one of the Person's. */
     household: Household | null;
   }
@@ -95,6 +96,7 @@ export function registerAuth(app: FastifyInstance, { db, now, setupCode }: AuthO
 
   app.decorateRequest('person', null);
   app.decorateRequest('deviceToken', '');
+  app.decorateRequest('deviceId', '');
   app.decorateRequest('household', null);
 
   app.addHook('onRequest', async (request, reply) => {
@@ -106,8 +108,10 @@ export function registerAuth(app: FastifyInstance, { db, now, setupCode }: AuthO
     }
 
     for (const token of readTokens(request)) {
-      request.person = personForToken(db, token) ?? null;
-      if (!request.person) continue;
+      const found = signedIn(db, token);
+      if (!found) continue;
+      request.person = found.person;
+      request.deviceId = found.deviceId;
       request.deviceToken = token;
       break;
     }

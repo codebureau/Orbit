@@ -1,0 +1,72 @@
+import { expect, test } from 'vitest';
+import type { Item } from '../src/api.ts';
+import { dueNow, nudge, summary } from '../src/reminders.ts';
+
+const kinds = (zone: string, at: string) => dueNow(zone, new Date(at)).map(({ kind }) => kind);
+
+test('the summary is due from 8am and the nudge from 6pm, each for four hours', () => {
+  const sydney = (time: string) => kinds('Australia/Sydney', `2026-03-02T${time}:00+11:00`);
+  expect(sydney('07:59')).toEqual([]);
+  expect(sydney('08:00')).toEqual(['summary']);
+  expect(sydney('11:59')).toEqual(['summary']);
+  expect(sydney('12:00')).toEqual([]);
+  expect(sydney('17:59')).toEqual([]);
+  expect(sydney('18:00')).toEqual(['nudge']);
+  expect(sydney('21:59')).toEqual(['nudge']);
+  expect(sydney('22:00')).toEqual([]);
+  expect(sydney('00:00')).toEqual([]);
+  expect(dueNow('Australia/Sydney', new Date('2026-03-02T09:30:00+11:00'))).toEqual([
+    { kind: 'summary', minutesLeft: 150 },
+  ]);
+});
+
+test('it stays at 8am on the clock when daylight saving starts and ends', () => {
+  // Sydney moves from +11 to +10 on 5 April 2026, and back on 4 October.
+  expect(kinds('Australia/Sydney', '2026-04-04T08:00:00+11:00')).toEqual(['summary']);
+  expect(kinds('Australia/Sydney', '2026-04-05T07:59:00+10:00')).toEqual([]);
+  expect(kinds('Australia/Sydney', '2026-04-05T08:00:00+10:00')).toEqual(['summary']);
+  expect(kinds('Australia/Sydney', '2026-10-04T07:59:00+11:00')).toEqual([]);
+  expect(kinds('Australia/Sydney', '2026-10-04T08:00:00+11:00')).toEqual(['summary']);
+});
+
+const today = '2026-03-02'; // Monday
+const item = (name: string, lastsDays: number | null, leadDays: number | null = 3): Item => ({
+  id: name,
+  name,
+  leadDays,
+  usualDays: 7,
+  low: lastsDays === null ? null : { id: `low ${name}`, noticedOn: today, lastsDays },
+});
+
+test('the summary says one thing in full, or lists several with the soonest first', () => {
+  expect(summary([item('Tea', null)], today)).toBeUndefined();
+  expect(summary([item('Cat litter', 7), item('Tea', null)], today)).toEqual({
+    title: 'Cat litter: order by Friday',
+    body: 'Runs out about Mon 9 Mar. Usually takes about 3 days to arrive.',
+  });
+  expect(summary([item('Cat litter', 7), item('Tea', 3), item('Soap', 5, null)], today)).toEqual({
+    title: '3 things need you',
+    body: 'Tea: order today\nCat litter: order by Friday\nSoap: runs out about Saturday',
+  });
+});
+
+test('the summary leaves out what is over a week away and what is overdue', () => {
+  const far = item('Tea', 14);
+  expect(summary([far], today)).toBeUndefined();
+  expect(summary([far], '2026-03-13')).toBeDefined();
+  expect(summary([far], '2026-03-14')).toBeUndefined();
+});
+
+test('the nudge is only for the Act by date itself', () => {
+  const tea = item('Tea', 7);
+  expect(nudge(tea, '2026-03-05')).toBeUndefined();
+  expect(nudge(tea, '2026-03-06')).toEqual({
+    title: 'Last day for Tea',
+    body: 'Order today. Runs out about Monday. Usually takes about 3 days to arrive.',
+  });
+  expect(nudge(tea, '2026-03-07')).toBeUndefined();
+  expect(nudge(item('Tea', null), today)).toBeUndefined();
+  // Without a Lead time there is no Act by date.
+  expect(nudge(item('Tea', 0, null), today)).toBeUndefined();
+  expect(nudge(item('Milk', 0, 0), today)?.body).toMatch(/^Buy today\./);
+});

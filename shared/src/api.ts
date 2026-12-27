@@ -36,3 +36,9 @@ export interface Item {
   usualDays: number;
   low: { id: string; noticedOn: string; lastsDays: number } | null;
 }
+
+export interface PushState {
+  publicKey: string;
+  /** Where this device's notifications go, or null if they are off. */
+  endpoint: string | null;
+}
