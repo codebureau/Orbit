@@ -29,3 +29,9 @@ repos:
         entry: python scripts/guard_denylist.py --text
         language: python
         stages: [commit-msg]
+
+      - id: biome
+        name: lint and format check
+        entry: node node_modules/@biomejs/biome/bin/biome check .
+        language: system
+        pass_filenames: false
