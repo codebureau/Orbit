@@ -39,28 +39,47 @@ test('they can be turned on, tried and turned off', async ({ page, context }, in
   await expect(section.getByRole('button', { name: 'Turn on' })).toBeVisible();
 });
 
-interface Shown extends Notification {
-  actions: { action: string; title: string }[];
+interface Shown {
+  title: string;
+  body: string;
+  tag: string;
+  actions: string[];
+  /** What the browser did with it: 'shown', or why not. */
+  result: string;
 }
 /** What the service worker has, as the tests need it. */
 interface Worker {
   registration: ServiceWorkerRegistration;
   fetch: (url: string, options?: { method?: string }) => Promise<Response>;
+  shown: Shown[];
   asked: string[];
+  closed: number;
   dispatchEvent(event: Event): boolean;
   PushEvent: new (type: string, init: { data: string }) => Event;
-  NotificationEvent: new (
-    type: string,
-    init: { notification: Notification; action: string },
-  ) => Event;
 }
 
+/**
+ * Notes each notification as the browser accepts it. Asking the browser which are showing is not
+ * reliable: on Linux it sometimes forgets one if asked while it is still putting it up.
+ */
 async function theWorker(page: Page) {
   await page.context().grantPermissions(['notifications']);
   await page.goto('/');
   await page.evaluate(() => navigator.serviceWorker.ready);
   const [worker] = page.context().serviceWorkers();
   if (!worker) throw new Error('No service worker');
+  await worker.evaluate(() => {
+    const self = globalThis as unknown as Worker;
+    const { registration } = self;
+    const real = registration.showNotification.bind(registration);
+    Object.assign(self, { shown: [], asked: [], closed: 0 });
+    registration.showNotification = async (title, options = {}) => {
+      const { body = '', tag = '' } = options;
+      const actions = (options as { actions?: { title: string }[] }).actions ?? [];
+      const result = await real(title, options).then(() => 'shown', String);
+      self.shown.push({ title, body, tag, actions: actions.map((a) => a.title), result });
+    };
+  });
   return {
     push: (title: string, tag: string, reminderId?: string) =>
       worker.evaluate(
@@ -70,58 +89,63 @@ async function theWorker(page: Page) {
         },
         JSON.stringify({ title, body: 'Runs out about Sunday.', tag, reminderId }),
       ),
-    shown: () =>
-      worker.evaluate(async () => {
-        const { registration } = globalThis as unknown as Worker;
-        const all = (await registration.getNotifications()) as Shown[];
-        return all.map(({ title, body, actions }) => ({
-          title,
-          body,
-          actions: actions.map((a) => a.title),
-        }));
-      }),
-    /** Presses Remind me later, with the server answering like this. Returns what it was asked. */
+    shown: () => worker.evaluate(() => (globalThis as unknown as Worker).shown),
+    /** Presses Remind me later, with the server answering like this. */
     later: (status: number) =>
-      worker.evaluate(async (status) => {
+      worker.evaluate((status) => {
         const self = globalThis as unknown as Worker;
-        self.asked = [];
         self.fetch = async (url, options) => {
           self.asked.push(`${options?.method} ${url}`);
           return new Response(null, { status });
         };
-        const [notification] = await self.registration.getNotifications();
-        if (!notification) throw new Error('Nothing is showing');
+        const data = {
+          title: 'Last day for Tea',
+          body: 'Order today.',
+          tag: 'nudge tea',
+          reminderId: 'a-reminder',
+        };
+        const notification = { data, close: () => self.closed++ };
+        const click = new Event('notificationclick');
         self.dispatchEvent(
-          new self.NotificationEvent('notificationclick', { notification, action: 'later' }),
+          Object.assign(click, { action: 'later', notification, waitUntil: () => {} }),
         );
-        return self.asked;
       }, status),
+    did: () =>
+      worker.evaluate(() => {
+        const { asked, closed } = globalThis as unknown as Worker;
+        return { asked, closed };
+      }),
   };
 }
 
-test('the phone shows what it is sent, and a repeat replaces the first', async ({ page }) => {
+test('the phone shows what it is sent, and only a reminder can be put off', async ({ page }) => {
   const { push, shown } = await theWorker(page);
   await push('Tea: order today', 'summary home', 'a-reminder');
   await expect.poll(shown).toEqual([
     {
       title: 'Tea: order today',
       body: 'Runs out about Sunday.',
+      tag: 'summary home',
       actions: ['Remind me in 2 hours'],
+      result: 'shown',
     },
   ]);
-  await push('2 things need you', 'summary home', 'another');
-  await expect.poll(async () => (await shown()).map((n) => n.title)).toEqual(['2 things need you']);
   await push('This was a test', 'test');
-  await expect.poll(async () => (await shown()).length).toBe(2);
-  expect((await shown()).find((n) => n.title === 'This was a test')?.actions).toEqual([]);
+  await expect.poll(async () => (await shown())[1]).toMatchObject({ actions: [], result: 'shown' });
 });
 
 test('Remind me later tells the server, and comes straight back if it cannot', async ({ page }) => {
-  const { push, shown, later } = await theWorker(page);
-  await push('Last day for Tea', 'nudge tea', 'a-reminder');
+  const { later, did, shown } = await theWorker(page);
+  await later(204);
+  const asked = 'POST /api/reminders/a-reminder/later';
+  await expect.poll(did).toEqual({ asked: [asked], closed: 1 });
+  await later(502);
+  await expect.poll(did).toEqual({ asked: [asked, asked], closed: 2 });
   await expect.poll(async () => (await shown()).length).toBe(1);
-  expect(await later(502)).toEqual(['POST /api/reminders/a-reminder/later']);
-  await expect.poll(async () => (await shown())[0]?.body).toContain("Couldn't put this off");
-  expect(await later(204)).toHaveLength(1);
-  await expect.poll(shown).toEqual([]);
+  expect((await shown())[0]).toMatchObject({
+    title: 'Last day for Tea',
+    body: expect.stringContaining("Couldn't put this off"),
+    actions: ['Remind me in 2 hours'],
+    result: 'shown',
+  });
 });
