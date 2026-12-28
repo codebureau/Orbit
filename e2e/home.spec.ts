@@ -30,14 +30,20 @@ test('it says so when backups have stopped, and says nothing at home while they 
   await page.route('**/api/session', async (route) => {
     const response = await route.fetch();
     const at = new Date(Date.now() - (late ? 5 : 0) * 24 * 60 * 60 * 1000).toISOString();
-    await route.fulfill({ response, json: { ...(await response.json()), backup: { at, late } } });
+    const backup = { at, late, copy: { at, late } };
+    await route.fulfill({ response, json: { ...(await response.json()), backup } });
   });
   await page.goto('/');
-  await expect(page.getByText(/^Orbit was last backed up .* Check its server\.$/)).toBeVisible();
+  const said = page.getByText(
+    /^Orbit was last backed up .* Check its server\. The newest backup kept/,
+  );
+  await expect(said).toBeVisible();
   await page.screenshot({ path: info.outputPath('late.png'), animations: 'disabled' });
   late = false;
   await page.reload();
   await expect(page.getByText('last backed up')).toBeHidden();
   await page.getByRole('button', { name: 'Alex' }).click();
-  await expect(page.getByRole('dialog').getByText('Backed up today.')).toBeVisible();
+  await expect(
+    page.getByRole('dialog').getByText('Backed up today. Newest copy off the server: today.'),
+  ).toBeVisible();
 });

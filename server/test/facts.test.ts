@@ -284,3 +284,70 @@ test('what was done as a service stays so, and a phone’s wrong clock can’t k
   await say('soonAsked', '2027-02-04');
   expect((await item()).soonAsked).toBe('2026-02-04');
 });
+
+/** Got it, tapped with no connection by a phone that last saw `phone`. */
+async function gotIt({ supply, past = [] }: Item, cookie = alex) {
+  const got = { id: randomUUID(), since: supply?.on, orders: supply?.orders, ago: 0 };
+  await send('POST', `/items/${litter}/got`, { ...got, knew: past.map(({ id }) => id) }, cookie);
+  return got.id;
+}
+const ids = async () => (await item()).past?.map(({ id }) => id);
+
+test.each([
+  ['later', '2026-02-05'],
+  ['earlier', '2026-02-03'],
+  ['a day nobody is sure of', null],
+])('Got it is kept after an arrival is corrected to %s with no connection', async (_, day) => {
+  await send('PUT', `/items/${litter}/lead-time`, { days: 5, ago: 0 });
+  const first = await order();
+  on('2026-02-08');
+  await arrive(first, 4); // It came on the 4th.
+  const seen = await item();
+  // Both done on the phone before either is sent.
+  await put(first, { kind: 'dates', arrivedOn: day });
+  const mine = await gotIt(seen);
+  expect(await ids()).toEqual([mine, first]);
+  // Someone who already knew of nothing newer than the first still means the same one.
+  await gotIt(seen, sam);
+  expect(await ids()).toEqual([mine, first]);
+});
+
+test('Got it is kept whichever of several arrivals was corrected', async () => {
+  const older = await order();
+  on('2026-02-06');
+  await arrive(older);
+  const newer = await order();
+  on('2026-02-08');
+  await arrive(newer);
+  const seen = await item();
+  await put(older, { kind: 'dates', arrivedOn: '2026-02-08' });
+  await put(newer, { kind: 'dates', arrivedOn: '2026-02-07' });
+  const mine = await gotIt(seen);
+  expect(await ids()).toEqual([mine, newer, older]);
+});
+
+test.each(['got', 'reported'])(
+  'two each, one %s first, are two when one phone was offline',
+  async (how) => {
+    const both = async (day: string, first: 'got' | 'reported') => {
+      on(day);
+      if (first === 'got') return gotIt(await item(), sam);
+      const lowId = randomUUID();
+      await send('POST', `/items/${litter}/running-low`, { id: lowId, ago: 0 }, sam);
+      return send('PUT', `/running-low/${lowId}/got-it`, { ago: 0 }, sam);
+    };
+    on('2026-02-02');
+    await arrive(await order());
+    const { supply, past = [] } = await item();
+    await both('2026-02-10', how as 'got');
+    await both('2026-02-20', 'got');
+    // Alex's phone had shown its own first one by the second.
+    const mine = { id: randomUUID(), orders: 1 };
+    const knew = past.map(({ id }) => id);
+    const got = (more: object) => send('POST', `/items/${litter}/got`, { ...mine, ...more });
+    await got({ since: supply?.on, knew, ago: 10 * DAY });
+    await got({ id: randomUUID(), since: '2026-02-10', knew: [mine.id, ...knew], ago: 0 });
+    // The first, and one for each time.
+    expect(await ids()).toHaveLength(3);
+  },
+);

@@ -83,8 +83,11 @@ export type ItemChange = Kept & { itemId: string } & (
         low: Item['low'];
         supply?: Item['supply'];
       }
-    /** Got something nobody had reported. `since` and `orders` are from the Supply it was judged by. */
-    | { kind: 'got'; orderId: string; since: string; orders: number }
+    /**
+     * Got something nobody had reported. `since` and `orders` are from the Supply it was judged by,
+     * and `knew` the orders already known to have arrived. Phones before v0.6 didn't say.
+     */
+    | { kind: 'got'; orderId: string; since: string; orders: number; knew?: string[] }
     | { kind: 'undoGot'; orderId: string; supply: Item['supply'] }
     /** Adds an Item that isn't Running low. */
     | { kind: 'track'; name: string }

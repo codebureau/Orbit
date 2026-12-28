@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -13,10 +22,12 @@ const HOUR_MS = 60 * 60 * 1000;
 const EVERY_MS = 24 * HOUR_MS;
 /** Long enough that a server switched off for a weekend says nothing. */
 const LATE_MS = 3 * EVERY_MS;
+/** Long enough for the computer that makes the copies to be off for a few days. */
+const COPY_LATE_MS = 7 * EVERY_MS;
 const NAME = /^orbit-\d{8}T\d{6}Z-schema(\d+)\.sqlite$/;
 
 const folder = (dataDir: string) => join(dataDir, 'backups');
-const schemaOf = (name: string) => Number(NAME.exec(name)?.[1]);
+export const schemaOf = (name: string) => Number(NAME.exec(name)?.[1]);
 
 /** Newest first. The names sort by time. */
 export function listBackups(dataDir: string): string[] {
@@ -40,11 +51,13 @@ export const lastBackup = (dataDir: string, now: Date): Date | undefined =>
     .map(madeAt)
     .find((at) => at && at <= now);
 
-function madeAt(name: string): Date | undefined {
-  const [, date, time] = /-(\d{8})T(\d{6})Z/.exec(name) ?? [];
+/** Undefined unless it is exactly a name Orbit gives, so one that someone renamed is never Orbit's. */
+export function madeAt(name: string): Date | undefined {
+  const [, date, time] = (NAME.test(name) && /-(\d{8})T(\d{6})Z/.exec(name)) || [];
   if (!date || !time) return undefined;
   const pairs = time.match(/../g)?.join(':');
-  return new Date(`${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}T${pairs}Z`);
+  const at = new Date(`${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}T${pairs}Z`);
+  return Number.isNaN(at.getTime()) ? undefined : at;
 }
 
 export function backupState(dataDir: string, now: Date): BackupState {
@@ -53,11 +66,54 @@ export function backupState(dataDir: string, now: Date): BackupState {
     return {
       at: last?.toISOString() ?? null,
       late: !last || now.getTime() - last.getTime() > LATE_MS,
+      ...noted(dataDir, now),
     };
   } catch {
     // They can't be read, so nobody can say that there is one. The rest of Orbit still works.
     return { at: null, late: true };
   }
+}
+
+/** The note is only about copies: if it can't be read, the backups are still there. */
+function noted(dataDir: string, now: Date): Pick<BackupState, 'copy'> {
+  try {
+    return copyState(dataDir, now);
+  } catch {
+    return {};
+  }
+}
+
+const copiedFile = (dataDir: string) => join(folder(dataDir), 'copied.txt');
+
+/**
+ * Remembers the newest backup that has reached another computer, and when Orbit heard. Null: copies
+ * are no longer expected.
+ */
+export function noteCopied(dataDir: string, name: string | null, now: Date): void {
+  if (name === null) {
+    rmSync(copiedFile(dataDir), { force: true });
+    return;
+  }
+  if (!madeAt(name)) throw new Error(`${name} is not the name of a backup`);
+  mkdirSync(folder(dataDir), { recursive: true });
+  writeFileSync(copiedFile(dataDir), `${name}\n${now.toISOString()}\n`);
+}
+
+/** One copied by hand counts, but only where they are expected. */
+export const copiesExpected = (dataDir: string) => existsSync(copiedFile(dataDir));
+
+/**
+ * Nothing until the first, so nobody is told off for copying them by hand. Late goes by when Orbit
+ * last heard: if the server stops making new ones, the computer that copies them isn't to blame. A
+ * time to come was noted while the clock was wrong, so it says nothing about now.
+ */
+function copyState(dataDir: string, now: Date): Pick<BackupState, 'copy'> {
+  if (!copiesExpected(dataDir)) return {};
+  const [name = '', heard = ''] = readFileSync(copiedFile(dataDir), 'utf8').split('\n');
+  const at = madeAt(name);
+  const since = now.getTime() - Date.parse(heard);
+  if (!at || Number.isNaN(since)) return {};
+  return { copy: { at: at.toISOString(), late: Math.abs(since) > COPY_LATE_MS } };
 }
 
 /** Backs up once a day while Orbit runs, and soon after it starts if it has been longer than that. */
@@ -155,7 +211,7 @@ function removeOld(dataDir: string): void {
 }
 
 /** Fails unless the file is a sound database. Returns its structure's version. */
-function check(path: string): number {
+export function check(path: string): number {
   const db = new DatabaseSync(path);
   try {
     const result = db.prepare('PRAGMA integrity_check').get()?.integrity_check;

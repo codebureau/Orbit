@@ -211,6 +211,7 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
         id: change.orderId,
         since: change.since,
         orders: change.orders,
+        knew: change.knew,
         ago,
       });
     case 'undoGot':

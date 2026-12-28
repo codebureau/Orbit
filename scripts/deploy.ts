@@ -4,16 +4,29 @@
 //   deploy\deploy v0.2.0                    back up, build, start and check
 //   deploy\deploy restore v0.1.0 <backup>   go back to a release and its data
 //   deploy\deploy backup                    back up, and bring a copy to this computer
+//   deploy\deploy backup daily              do that every day by itself (Windows)
+//   deploy\deploy backup stop               no longer do that
 //   deploy\deploy https                     give phones an HTTPS address, with Tailscale
 //
 // A version that doesn't exist yet is made from the latest main.
 // The server builds from its own copy of the public repo. Its details come from
 // deploy/target.local.env, which is never committed.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
-import { rehearse } from '../server/src/backups.ts';
+import { check, madeAt, rehearse, schemaOf } from '../server/src/backups.ts';
 import { migrations } from '../server/src/migrations.ts';
+import { DAILY, startDaily, stopDaily } from './daily.ts';
 import {
   command,
   findSetupCode,
@@ -28,6 +41,11 @@ import {
 const TAG = /^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/;
 const BACKUP = /^orbit-[\w-]+\.sqlite$/;
 const MADE = /^Backed up to (orbit-[\w-]+-schema(\d+)\.sqlite)$/m;
+/** Copies kept here: about a month of daily ones, then the last of each month for good. */
+const KEEP_COPIES = 30;
+const PART = '.part';
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 const HEALTH =
   "fetch('http://127.0.0.1:8460/health').then(r=>r.text()).then(console.log,e=>{console.error(e.message);process.exit(1)})";
 
@@ -234,32 +252,114 @@ export class Deployer {
   }
 
   /** Makes a backup, brings it here, and proves this copy could be restored. */
-  backup(folder: string): void {
+  backup(folder: string): string {
     const { text } = this.#backUp();
-    const [, name, schema] = MADE.exec(text) ?? [];
+    const [, name] = MADE.exec(text) ?? [];
     if (!name) throw new Problem(text);
     this.say(`${text.split('\n')[0]}. Copying it here ...`);
-    const read = ['run', '--rm', '-T', '--no-deps', 'orbit', 'base64', `/data/backups/${name}`];
-    const copy = Buffer.from(this.#must('Copying it', this.#compose(...read)), 'base64');
     mkdirSync(folder, { recursive: true });
-    const path = join(folder, name);
-    // Named only once it is all here, so half a copy never looks like a whole one.
-    writeFileSync(`${path}.part`, copy);
-    renameSync(`${path}.part`, path);
-    this.say(`Copied to ${path}`);
-    if (Number(schema) > migrations.length) {
+    this.#bring(name, folder);
+    return name;
+  }
+
+  /**
+   * Brings the newest the server has made by itself, unless there is one from the last day here. It
+   * never makes one: trying again and again would push the older ones off the server.
+   */
+  copyIfDue(folder: string, now: Date): boolean {
+    // Making it could hide that the drive or cloud folder has gone.
+    if (!existsSync(folder)) throw new Problem(`${folder} is not there.`);
+    // One dated later than now was made while a clock was wrong, and would hide every newer one.
+    const notAhead = (name: string) => (madeAt(name) ?? now) <= now;
+    const latest = madeAt(copiesIn(folder).find(notAhead) ?? '');
+    if (latest && now.getTime() - latest.getTime() < DAY_MS) return false;
+    const list = this.#compose('exec', '-T', 'orbit', 'ls', '/data/backups');
+    const names = this.#must('Finding the newest backup', list).split(/\s+/);
+    const newest = newestFirst(names).find(notAhead);
+    if (!newest) {
       throw new Problem(
-        'It was not tested, because the server runs a newer Orbit than this folder has. Update this folder, then run it again.',
+        newestFirst(names).length > 0
+          ? 'Every backup on the server is dated later than now. Check the clock here, and the one on the server.'
+          : 'The server has no backups.',
       );
+    }
+    if (this.#isHere(newest, folder)) this.say(`The server has nothing newer than ${newest} yet.`);
+    else this.#bring(newest, folder);
+    // Even if it was here already, so that Orbit knows copies still work.
+    this.noteCopied(newest);
+    return true;
+  }
+
+  #isHere(name: string, folder: string): boolean {
+    const path = join(folder, name);
+    if (!existsSync(path)) return false;
+    try {
+      this.#prove(path, name);
+      return true;
+    } catch {
+      this.say(`The copy of ${name} here is damaged. Bringing it again ...`);
+      return false;
+    }
+  }
+
+  /** Only so that Orbit can say if copies stop. The copy itself is safe either way. */
+  noteCopied(name: string, ...how: 'by-hand'[]): boolean {
+    let why: string;
+    try {
+      const note = ['exec', '-T', 'orbit', 'node', 'server/src/copied.ts', name, ...how];
+      const { code, err } = this.host(this.#compose(...note));
+      if (code === 0) return true;
+      why = `Its server needs to be running v0.6.0 or later.\n${err}`.trim();
+    } catch (error) {
+      why = (error as Error).message;
+    }
+    // By hand, it only matters if Orbit expects them, and a server that can't be told doesn't.
+    if (how.length === 0) this.say(`Orbit could not be told about this. ${why}`);
+    return false;
+  }
+
+  #bring(name: string, folder: string): void {
+    const file = `/data/backups/${name}`;
+    const read = (...how: string[]) =>
+      this.#must('Copying it', this.#compose('run', '--rm', '-T', '--no-deps', 'orbit', ...how));
+    const [sum = '', ...lines] = read('sh', '-c', `sha256sum ${file} && base64 ${file}`).split(
+      '\n',
+    );
+    const copy = Buffer.from(lines.join(''), 'base64');
+    // Named only once it is all here and good, so a bad copy never looks like a whole one.
+    const part = join(folder, `${name}${PART}`);
+    // Any left by a run that was cut short. A newer one may be another run's, still being written.
+    for (const old of readdirSync(folder)) {
+      const path = join(folder, old);
+      if (!old.endsWith(PART) || !madeAt(old.slice(0, -PART.length))) continue;
+      if (Date.now() - statSync(path).mtimeMs > HOUR_MS) rmSync(path, { force: true });
     }
     try {
-      const { households, items, routines } = rehearse(path);
-      this.say(
-        `Tested by restoring it to a temporary folder: Households: ${households}, Items: ${items}, Routines: ${routines}.`,
-      );
-    } catch (error) {
-      throw new Problem(`This copy can't be restored. ${(error as Error).message}`);
+      writeFileSync(part, copy);
+      try {
+        if (createHash('sha256').update(copy).digest('hex') !== sum.split(' ')[0]) {
+          throw new Error('It is not the same as the one on the server.');
+        }
+        this.say(this.#prove(part, name));
+      } catch (error) {
+        throw new Problem(`This copy can't be restored. ${(error as Error).message}`);
+      }
+      renameSync(part, join(folder, name));
+    } finally {
+      rmSync(part, { force: true });
     }
+    this.say(`Copied to ${join(folder, name)}`);
+    removeOldCopies(folder);
+  }
+
+  #prove(path: string, name: string): string {
+    // An empty file is a sound database too, with nothing in it.
+    if (check(path) !== schemaOf(name)) throw new Error('It is not what its name says.');
+    if (schemaOf(name) > migrations.length) {
+      return 'It is whole, but restoring it was not tested: the server runs a newer Orbit than this folder has. Update this folder.';
+    }
+    const { households, items, routines } = rehearse(path);
+    return `Tested by restoring it to a temporary folder: Households: ${households}, Items: ${items}, Routines: ${routines}.`;
   }
 
   /** Everything that can go wrong without touching the running app. */
@@ -368,22 +468,87 @@ export class Deployer {
   }
 }
 
+/** Only those Orbit named. The names sort by time. */
+const newestFirst = (names: string[]) => names.filter(madeAt).sort().reverse();
+const copiesIn = (folder: string) => newestFirst(readdirSync(folder));
+
+/** Only ever Orbit's own copies. */
+export function removeOldCopies(folder: string): void {
+  const months = new Set<string>();
+  for (const [index, name] of copiesIn(folder).entries()) {
+    const month = madeAt(name)?.toISOString().slice(0, 7) ?? '';
+    const lastOfMonth = !months.has(month);
+    months.add(month);
+    if (index >= KEEP_COPIES && !lastOfMonth) rmSync(join(folder, name));
+  }
+}
+
+/** What the daily copy did, as nobody is watching. Only the latest is kept. */
+export function runUnseen(repo: string, work: (say: (text: string) => void) => boolean): void {
+  const said = [new Date().toString()];
+  let worth = true;
+  try {
+    worth = work((text) => said.push(text));
+  } catch (error) {
+    said.push((error as Error).message);
+    process.exitCode = 1;
+  }
+  if (!worth) return;
+  mkdirSync(join(repo, 'private'), { recursive: true });
+  writeFileSync(join(repo, 'private', 'backup.log'), `${said.join('\n')}\n`);
+}
+
 if (import.meta.main) {
   await command(async () => {
     const [first = '', second = '', third = ''] = process.argv.slice(2);
     const repo = mainFolder(import.meta.dirname);
     const file = process.env.ORBIT_DEPLOY_TARGET ?? join(repo, 'deploy', 'target.local.env');
-    if (!existsSync(file)) {
-      throw new Problem(`Copy deploy/target.example.env to ${file} and fill it in.`);
+    const settings = () => {
+      if (!existsSync(file)) {
+        throw new Problem(`Copy deploy/target.example.env to ${file} and fill it in.`);
+      }
+      const target = readTarget(readFileSync(file, 'utf8'));
+      return { target, copies: target.backups ?? join(repo, 'private', 'backups') };
+    };
+    if (first === DAILY) {
+      return runUnseen(repo, (say) => {
+        const { target, copies } = settings();
+        return new Deployer(target, sshHost(target), say).copyIfDue(copies, new Date());
+      });
     }
-    const target = readTarget(readFileSync(file, 'utf8'));
+    const { target, copies } = settings();
     const deployer = new Deployer(target, sshHost(target), console.log);
+    // Before reaching the server, so that it works even when the server has gone.
+    if (first === 'backup' && second === 'stop') {
+      stopDaily();
+      console.log('Backups are no longer copied by themselves. Those already here are kept.');
+      if (!deployer.noteCopied('stopped')) {
+        console.log(
+          'So in a week its home screen will say that copies are late. To prevent that, run this again once the server can be reached.',
+        );
+      }
+      return;
+    }
     if (first === 'https') return deployer.https();
     if (first === 'restore') return deployer.restore(second, third);
     // Before making a release, which can't be undone.
     deployer.hello();
     if (first === 'backup') {
-      return deployer.backup(target.backups ?? join(repo, 'private', 'backups'));
+      if (second && second !== 'daily') {
+        throw new Problem('Use: deploy backup, deploy backup daily, or deploy backup stop');
+      }
+      // One now, which proves that it works before relying on it.
+      const name = deployer.backup(copies);
+      if (second !== 'daily') {
+        deployer.noteCopied(name, 'by-hand');
+        return;
+      }
+      startDaily(join(repo, 'scripts', 'deploy.ts'));
+      deployer.noteCopied(name);
+      console.log(
+        `\nFrom now on this computer copies one there each day, while you are signed in to Windows.\nWhat it last did is in ${join(repo, 'private', 'backup.log')}`,
+      );
+      return;
     }
     if (first === 'setup') {
       if (!TAG.test(second)) throw new Problem('Use: deploy setup v1.2.3');

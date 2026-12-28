@@ -58,7 +58,7 @@ export function PersonSheet({
       )}
       <Notifications personId={person.id} />
       <Devices personId={person.id} />
-      {backup && !backup.late && <Backup {...backup} />}
+      {backup && <Backup {...backup} wrong={false} />}
       {added && (
         <div className="new-code" role="status">
           <p>Open Orbit on the other device and type this code.</p>

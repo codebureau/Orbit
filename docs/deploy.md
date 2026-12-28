@@ -87,16 +87,29 @@ into a temporary folder and opened there. The server keeps the newest fourteen, 
 that each older release can read. Tap your name in the app to see when the last one was made. If there
 hasn't been one for three days, the home screen says so.
 
-**Those are on the same disk as the data, so they don't protect against losing the server.** Now and
-then, bring one to your own computer:
+**Those are on the same disk as the data, so they don't protect against losing the server.** Have your
+own computer bring one here every day. Run this once, on Windows:
 
 ```
-deploy\deploy backup
+deploy\deploy backup daily
 ```
 
-It makes a new backup, copies it here, and tests the copy by restoring it. Copies go to
-`private/backups`, which Git ignores, or to `DEPLOY_BACKUPS` in `deploy/target.local.env`. They hold
-everything recorded in Orbit, so keep them somewhere private. Old copies are never deleted.
+It makes a backup and copies it here straight away, then sets up a scheduled task called "Orbit backup".
+
+- The task looks every hour, so it catches up after the computer has been off, but copies only once a
+  day. It runs while you are signed in to Windows, and shows no window.
+- Each copy is tested by restoring it to a temporary folder. One that fails is not kept.
+- What it last did is in `private/backup.log`.
+- If Orbit hears of no copy for a week, its home screen says so.
+- Run the command again if you move this folder, or if Node.js moves, as some updates do. The task runs
+  whatever is checked out here: a release before v0.6.0 refuses, and copies nothing.
+
+`deploy\deploy backup stop` ends it and keeps the copies. `deploy\deploy backup` makes one copy now.
+
+Copies go to `private/backups`, which Git ignores, or to `DEPLOY_BACKUPS` in `deploy/target.local.env`,
+which can be a folder that OneDrive or similar sends to the cloud. **They are not encrypted, and hold
+everything recorded in Orbit,** so keep them somewhere private. The newest 30 are kept, then the last one
+of each month. Nothing else in the folder is touched, so rename one to keep it.
 
 ### If the server is lost
 
