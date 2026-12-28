@@ -1,7 +1,7 @@
 import type { Item } from './api.ts';
 import { type DateOnly, daysFrom } from './dates.ts';
 import { onItsWay } from './onItsWay.ts';
-import { type Advice, sentence } from './runningLow.ts';
+import { type Advice, inShort, sentence } from './runningLow.ts';
 import { attention } from './supply.ts';
 
 export type ReminderKind = 'summary' | 'nudge';
@@ -81,7 +81,7 @@ export function summary(
   return {
     title: `${lines.length} things need you`,
     body: [
-      ...lines.slice(0, MOST_LINES).map(({ name, advice }) => `${name}: ${advice.headline}`),
+      ...lines.slice(0, MOST_LINES).map(({ name, advice }) => `${name}: ${inShort(advice)}`),
       ...(lines.length > MOST_LINES ? [`And ${lines.length - MOST_LINES} more`] : []),
     ].join('\n'),
   };

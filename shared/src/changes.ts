@@ -36,6 +36,9 @@ export type Change = {
       low: Item['low'];
       supply?: Item['supply'];
     }
+  /** Got something nobody had reported. `since`: the day of the Supply it was judged by. */
+  | { kind: 'got'; orderId: string; since: string }
+  | { kind: 'undoGot'; orderId: string; supply: Item['supply'] }
   /** Adds an Item that isn't Running low. */
   | { kind: 'track'; name: string }
   | { kind: 'answer'; question: Question; value: Answers[Question] }
@@ -146,6 +149,10 @@ export function applyChange(items: Item[], change: Change, timeZone: string): It
           supply: afterGetting(dealtWith ? item : { ...item, low: null }, arrived),
         };
       });
+    case 'got':
+      return edit((item) => ({ ...item, low: null, supply: afterGetting(item, day) }));
+    case 'undoGot':
+      return edit((item) => ({ ...item, supply: change.supply }));
     case 'undoArrived':
       return edit((item) =>
         item.order

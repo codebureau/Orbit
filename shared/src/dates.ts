@@ -32,7 +32,7 @@ export function daysFrom(from: DateOnly, to: DateOnly): number {
   return Math.round((Date.parse(to) - Date.parse(from)) / DAY);
 }
 
-/** "today", "tomorrow", "Wednesday" within the coming week, otherwise "Wed 11 Mar". */
+/** "today", "tomorrow", "Wednesday" within the coming week, otherwise "Wed 11 Mar", with the year if it is far off. */
 export function dayName(date: DateOnly, today: DateOnly): string {
   const days = daysFrom(today, date);
   if (days === 0) return 'today';
@@ -41,5 +41,6 @@ export function dayName(date: DateOnly, today: DateOnly): string {
   const show = (options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat('en-AU', { ...options, timeZone: 'UTC' }).format(new Date(date));
   if (days > 1 && days < 7) return show({ weekday: 'long' });
-  return `${show({ weekday: 'short' })} ${show({ day: 'numeric' })} ${show({ month: 'short' })}`;
+  const year = Math.abs(days) > 300 ? ` ${date.slice(0, 4)}` : '';
+  return `${show({ weekday: 'short' })} ${show({ day: 'numeric' })} ${show({ month: 'short' })}${year}`;
 }

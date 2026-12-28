@@ -192,6 +192,24 @@ test('the phone works out the same as the server', async () => {
     daysAgo: 2,
     ago: 0,
   });
+  later(30);
+  const mine = randomUUID();
+  const { supply } = phone[0] ?? {};
+  const since = supply?.on ?? '';
+  await both({ kind: 'got', orderId: mine, since }, 'POST', `${item}/got`, {
+    id: mine,
+    since,
+    ago: 0,
+  });
+  await both({ kind: 'undoGot', orderId: mine, supply }, 'DELETE', `/orders/${mine}/got`, {
+    ago: 0,
+  });
+  await both(
+    { kind: 'answer', question: 'orderLasts', value: 90 },
+    'PUT',
+    `${item}/answers/orderLasts`,
+    { value: 90, ago: 0 },
+  );
   await both({ kind: 'remove' }, 'PUT', `${item}/removed`, { ago: 0 });
 });
 
@@ -242,4 +260,100 @@ test('a service is next due a full time after it was done, even if done early', 
     left: 0,
     orders: 1,
   });
+});
+
+const got = (id: string, since: string, who = alex, ago = 0) =>
+  after('POST', `/items/${litter}/got`, { id, since, ago }, who);
+const undoGot = (id: string, who = alex) => after('DELETE', `/orders/${id}/got`, { ago: 0 }, who);
+const supplyOn = (item: Item) => item.supply?.on ?? '';
+
+test('changing how long an order lasts leaves the past alone', async () => {
+  await answer('orderLasts', 14);
+  let item = await got(randomUUID(), '2026-03-02');
+  for (let cycle = 0; cycle < 3; cycle += 1) {
+    later(12);
+    item = await got(randomUUID(), supplyOn(item));
+  }
+  expect(item.supply).toEqual({ on: '2026-04-07', left: 6, orders: 1 });
+  later(1);
+  expect((await answer('orderLasts', 90)).supply).toEqual(item.supply);
+});
+
+test('a new Lead time does not move an arrival nobody was sure of', async () => {
+  await after('PUT', `/items/${litter}/lead-time`, { days: 3, ago: 0 });
+  const order = randomUUID();
+  await after('POST', `/items/${litter}/orders`, { id: order, ago: 0 });
+  later(9);
+  await after('PUT', `/orders/${order}/arrived`, { daysAgo: null, ago: 0 });
+  later(1);
+  const item = await after('PUT', `/items/${litter}/lead-time`, { days: 7, ago: 0 });
+  expect(item.supply?.on).toBe('2026-03-05');
+});
+
+test('two people getting the same estimated Item get it once', async () => {
+  await answer('orderLasts', 30);
+  const { supply } = await left(7);
+  later(2);
+  const [first, second] = [randomUUID(), randomUUID()];
+  const item = await got(first, supply?.on ?? '');
+  expect(item.supply).toEqual({ on: '2026-03-04', left: 5, orders: 1 });
+  expect((await got(second, supply?.on ?? '', sam)).supply).toEqual(item.supply);
+  // Alex's undo leaves it while Sam's stands. Without either, it goes.
+  expect((await undoGot(first)).supply).toEqual(item.supply);
+  expect((await undoGot(second, sam)).supply).toEqual(item.supply);
+  expect((await undoGot(first)).supply).toEqual(supply);
+  await got(randomUUID(), supply?.on ?? '');
+  // Knowing about that one, it is another.
+  later(1);
+  expect((await got(randomUUID(), '2026-03-04')).supply?.left).toBe(34);
+});
+
+test('it is got once if it was reported and got meanwhile', async () => {
+  await answer('orderLasts', 30);
+  const { supply } = await left(7);
+  later(2);
+  const low = randomUUID();
+  await after('POST', `/items/${litter}/running-low`, { id: low, ago: 0 });
+  const item = await after('PUT', `/running-low/${low}/got-it`, { ago: 0 });
+  const mine = randomUUID();
+  expect((await got(mine, supply?.on ?? '', sam)).supply).toEqual(item.supply);
+  expect((await undoGot(mine, sam)).supply).toEqual(item.supply);
+});
+
+test('getting some leaves someone else’s order On its way, and undoing it does too', async () => {
+  const { supply } = await left(7);
+  const [order, mine] = [randomUUID(), randomUUID()];
+  await after('POST', `/items/${litter}/orders`, { id: order, ago: 0 }, sam);
+  later(1);
+  for (let sent = 0; sent < 2; sent += 1) {
+    expect((await got(mine, supply?.on ?? '')).order?.id).toBe(order);
+  }
+  expect(db.prepare('SELECT count(*) n FROM item_order').get()?.n).toBe(2);
+  expect(await undoGot(mine)).toMatchObject({ supply, order: { id: order } });
+  expect(
+    (await send('POST', `/items/${litter}/got`, { id: mine, since: 'x', ago: 0 })).statusCode,
+  ).toBe(400);
+});
+
+test('getting some deals with a report this phone had not heard of, until undone', async () => {
+  const { supply } = await left(7);
+  later(1);
+  const [low, mine] = [randomUUID(), randomUUID()];
+  await after('POST', `/items/${litter}/running-low`, { id: low, ago: 0 }, sam);
+  expect((await got(mine, supply?.on ?? '')).low).toBeNull();
+  expect((await undoGot(mine)).low?.id).toBe(low);
+});
+
+test('a slow answer does not beat the correction made after it', async () => {
+  await left(6); // Said five seconds ago, but it only got here now.
+  expect((await left(30, 2)).supply?.left).toBe(30);
+});
+
+test('undoing the report that added something keeps it if someone else has set it up', async () => {
+  const [tea, low] = [randomUUID(), randomUUID()];
+  await send('POST', '/items', { id: tea, name: 'Tea', lowId: low, ago: 0 });
+  await send('PUT', `/items/${tea}/answers/packs`, { value: 2, ago: 0 }, sam);
+  await send('DELETE', `/running-low/${low}`, { ago: 0 });
+  const items: Item[] = (await send('GET', '/items')).json();
+  expect(items.find(({ id }) => id === tea)).toMatchObject({ packs: 2, low: null });
 });

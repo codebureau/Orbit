@@ -115,8 +115,9 @@ export function ItemSheet({ item, today, onDo, onRemove, onClose }: Props) {
 function stepsFor(item: Item, today: string, say: (change: Doing) => void): Step[] {
   const { kind, orderLasts, leadDays, pack, packs } = item;
   const until = runsOutOn(item);
-  const known = (value: number | null, words: (value: number) => string) =>
-    value === null ? undefined : sentence(words(value));
+  /** Missing if this phone last heard from an older Orbit. */
+  const known = (value: number | null | undefined, words: (value: number) => string) =>
+    (value ?? null) === null ? undefined : sentence(words(Number(value)));
   const kindStep: Step = {
     id: 'kind',
     fact: 'This is',

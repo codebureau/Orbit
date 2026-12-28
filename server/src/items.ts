@@ -222,7 +222,7 @@ export function registerItems(
 
   /**
    * Undoes a report, unless someone else has reported the same thing: theirs stands. If it also
-   * added the Item, and nobody has reported or ordered it since, that goes too.
+   * added the Item, and nobody has reported, ordered or set it up since, that goes too.
    */
   app.delete<{ Params: { lowId: string } }>(`${base}/running-low/:lowId`, (request, reply) => {
     const { person, household } = acting(request);
@@ -243,11 +243,15 @@ export function registerItems(
         .get(at, person.id, ...own);
       if (row?.added_item) {
         db.prepare(
-          `UPDATE item SET removed_at = ?, removed_by = ?
-           WHERE id = ? AND removed_at IS NULL AND NOT EXISTS
+          `UPDATE item SET removed_at = ?1, removed_by = ?2
+           WHERE id = ?3 AND removed_at IS NULL AND NOT EXISTS
              (SELECT 1 FROM running_low WHERE item_id = item.id AND undone_at IS NULL)
              AND NOT EXISTS
-             (SELECT 1 FROM item_order WHERE item_id = item.id AND undone_at IS NULL)`,
+             (SELECT 1 FROM item_order WHERE item_id = item.id AND undone_at IS NULL)
+             AND NOT EXISTS
+             (SELECT 1 FROM item_answer WHERE item_id = item.id AND set_by <> ?2)
+             AND NOT EXISTS
+             (SELECT 1 FROM supply_check WHERE item_id = item.id AND said_by <> ?2)`,
         ).run(at, person.id, String(row.item_id));
       }
       return row !== undefined;

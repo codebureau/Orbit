@@ -2,7 +2,7 @@ import type { Item } from './api.ts';
 import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
 import { adviseDue } from './due.ts';
 import { onItsWay } from './onItsWay.ts';
-import { type Advice, advise, sentence } from './runningLow.ts';
+import { type Advice, advise, inShort, sentence } from './runningLow.ts';
 
 /** An estimate is worth showing this long before its Act by date, and needs someone in the last 7. */
 const COMING_UP_DAYS = 14;
@@ -37,9 +37,10 @@ export type SupplyEvent = { day: DateOnly; at: string } & (
   | { kind: 'left'; days: number }
 );
 
+/** `knownAt` gives the answers as they were at a time: a bigger pack now doesn't change past ones. */
 export function supplyFrom(
   events: SupplyEvent[],
-  item: Pick<Item, 'orderLasts' | 'kind'>,
+  knownAt: (at: string) => Pick<Item, 'orderLasts' | 'kind'>,
 ): Supply | null {
   return [...events]
     .sort((a, b) => a.day.localeCompare(b.day) || a.at.localeCompare(b.at))
@@ -47,7 +48,7 @@ export function supplyFrom(
       (supply, event) =>
         event.kind === 'left'
           ? { on: event.day, left: event.days, orders: 0 }
-          : afterGetting({ ...item, supply, low: null }, event.day),
+          : afterGetting({ ...knownAt(event.at), supply, low: null }, event.day),
       null,
     );
 }
@@ -93,7 +94,7 @@ function estimate(item: Item, today: DateOnly): Advice | undefined {
 export function standing(item: Item, today: DateOnly): string {
   if (item.order) return onItsWay({ ...item, order: item.order }, today).headline;
   const now = attention(item, today);
-  if (now) return now.headline;
+  if (now) return inShort(now);
   const until = runsOutOn(item);
   if (until && item.kind === 'service') return `due about ${dayName(until, today)}`;
   return until ? `should last until about ${dayName(until, today)}` : 'nothing needed';
@@ -101,7 +102,9 @@ export function standing(item: Item, today: DateOnly): string {
 
 /** What Orbit will do with what it knows, so the answers can be seen to matter. */
 export function plan(item: Item, today: DateOnly): string {
-  if (item.order || attention(item, today)) return `${sentence(standing(item, today))}.`;
+  if (item.order || attention(item, today)) {
+    return sentence(standing(item, today)).replace(/[^?]$/, '$&.');
+  }
   const service = item.kind === 'service';
   if (!item.orderLasts && !(service && item.supply)) {
     if (service) return 'Say how often it needs doing, and Orbit can tell you when it is due.';

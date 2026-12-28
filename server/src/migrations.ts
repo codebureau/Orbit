@@ -193,4 +193,17 @@ export const migrations: readonly string[] = [
   ALTER TABLE item_order ADD COLUMN expected_set_at TEXT;
   ALTER TABLE item_order ADD COLUMN expected_set_by TEXT REFERENCES person (id);
   `,
+  // 10: what was known at the time, so changing an answer never changes what came before it
+  `
+  CREATE TABLE past_answer (
+    item_id TEXT NOT NULL REFERENCES item (id),
+    question TEXT NOT NULL,
+    set_at TEXT NOT NULL,
+    value ANY,
+    PRIMARY KEY (item_id, question, set_at)
+  ) STRICT, WITHOUT ROWID;
+  INSERT INTO past_answer SELECT item_id, question, set_at, value FROM item_answer;
+  -- When nobody was sure which day it arrived, the day estimated then.
+  ALTER TABLE item_order ADD COLUMN arrived_about TEXT;
+  `,
 ];

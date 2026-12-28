@@ -4,7 +4,7 @@ import type { ApiError } from '../../shared/src/api.ts';
 import { todayIn } from '../../shared/src/dates.ts';
 import { sameName } from '../../shared/src/names.ts';
 import { acting, body } from './auth.ts';
-import { ago, changesTo, id, orJustAfter } from './changes.ts';
+import { afterLast, ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { itemsOf } from './itemsOf.ts';
 
@@ -34,11 +34,20 @@ export function registerSetup(
       const itemId = meaning(request, request.params.itemId);
       if (!current([itemId, household.id])) return answer(request, reply, false);
       const at = before(request.body.ago);
-      db.prepare(
-        `INSERT INTO item_answer (item_id, question, value, set_at, set_by) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT DO UPDATE SET value = excluded.value, set_by = excluded.set_by,
-           set_at = max(set_at, excluded.set_at) WHERE set_at <= ?`,
-      ).run(itemId, question, value, at.toISOString(), person.id, orJustAfter(at));
+      transaction(db, () => {
+        const kept = db
+          .prepare(
+            `INSERT INTO item_answer (item_id, question, value, set_at, set_by) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT DO UPDATE SET value = excluded.value, set_by = excluded.set_by,
+               set_at = max(set_at, excluded.set_at) WHERE set_at <= ? RETURNING set_at`,
+          )
+          .get(itemId, question, value, at.toISOString(), person.id, orJustAfter(at));
+        if (!kept) return;
+        db.prepare(
+          `INSERT INTO past_answer (item_id, question, set_at, value) VALUES (?, ?, ?, ?)
+           ON CONFLICT DO UPDATE SET value = excluded.value`,
+        ).run(itemId, question, String(kept.set_at), value);
+      });
       return answer(request, reply, true);
     },
   );
@@ -62,7 +71,7 @@ export function registerSetup(
         itemId,
         request.body.days,
         todayIn(household.timeZone, at),
-        at.toISOString(),
+        afterLast(db, itemId, at),
         person.id,
       );
       return answer(request, reply, true);

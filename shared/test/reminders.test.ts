@@ -58,6 +58,17 @@ test('the summary says one thing in full, or lists several with the soonest firs
   });
 });
 
+test('a list says which of it is only estimated', () => {
+  const estimated = {
+    ...item('Bin bags', null),
+    orderLasts: 60,
+    supply: { on: today, left: 8, orders: 0 },
+  };
+  expect(summary([estimated, item('Tea', 3)], today)?.body).toBe(
+    'Tea: order today\nBin bags: order by Saturday (estimate)',
+  );
+});
+
 test('a long summary is cut short, so it always fits in one message', () => {
   const many = Array.from({ length: 50 }, (_, i) => item(`${'🐈'.repeat(58)}${10 + i}`, 3));
   const said = summary(many, today);

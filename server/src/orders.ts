@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import type { ApiError } from '../../shared/src/api.ts';
+import type { ApiError, Household, Person } from '../../shared/src/api.ts';
 import { isDate, todayIn } from '../../shared/src/dates.ts';
 import { arrivalDay, dealsWith } from '../../shared/src/onItsWay.ts';
+import { arrivedAbout } from '../../shared/src/supply.ts';
 import { acting, body } from './auth.ts';
-import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
+import { afterLast, ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 
 // Every statement below names the Household, so an id from someone else's never matches.
@@ -22,6 +23,62 @@ export function registerOrders(
   const base = '/api/households/:householdId';
   const { answer, before, meaning, sameAs, withdraw } = changesTo(db, now);
 
+  const seen = (given: string) =>
+    db
+      .prepare('SELECT 1 FROM item_order WHERE id = ?1 UNION SELECT 1 FROM same_as WHERE id = ?1')
+      .get(given) !== undefined;
+
+  /** Ignored if it has been reported Running low again since. */
+  const reopen = (lowId: string) =>
+    db
+      .prepare(
+        `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL WHERE id = ? AND ${NOT_REPORTED_SINCE}`,
+      )
+      .run(lowId);
+
+  /** Marks an order as arrived, and with it the report it deals with. */
+  function arrive(
+    orderId: string,
+    daysAgo: number | null,
+    at: Date,
+    { person, household }: { person: Person; household: Household },
+  ) {
+    const order = db
+      .prepare(
+        'SELECT item_order.*, lead_days FROM item_order JOIN item ON item.id = item_id WHERE item_order.id = ?',
+      )
+      .get(orderId);
+    if (!order) return;
+    const orderedOn = String(order.ordered_on);
+    const said = todayIn(household.timeZone, at);
+    const arrivedOn = arrivalDay(orderedOn, said, daysAgo);
+    const low = db
+      .prepare(
+        `SELECT id, noticed_on FROM running_low
+         WHERE item_id = ? AND got_at IS NULL AND undone_at IS NULL AND reported_at <= ?`,
+      )
+      .get(String(order.item_id), orJustAfter(at));
+    const noticedOn = low && String(low.noticed_on);
+    const lowId = low && noticedOn && dealsWith(arrivedOn, noticedOn) ? String(low.id) : null;
+    const arrivedAt = afterLast(db, String(order.item_id), at);
+    db.prepare('UPDATE running_low SET got_at = ?, got_by = ? WHERE id = ?').run(
+      at.toISOString(),
+      person.id,
+      lowId,
+    );
+    const about = arrivedAbout(
+      { orderedOn, expectedOn: order.expected_on === null ? null : String(order.expected_on) },
+      arrivedOn,
+      said,
+      order.lead_days === null ? null : Number(order.lead_days),
+      lowId ? noticedOn : undefined,
+    );
+    db.prepare(
+      `UPDATE item_order SET arrived_on = ?, arrived_about = ?, arrived_at = ?, arrived_by = ?,
+         low_id = ? WHERE id = ?`,
+    ).run(arrivedOn, arrivedOn ? null : about, arrivedAt, person.id, lowId, orderId);
+  }
+
   /** Unless it already is On its way, or an order made after this one has since arrived. */
   app.post<{ Params: { itemId: string }; Body: { id: string; ago: number } }>(
     `${base}/items/:itemId/orders`,
@@ -36,13 +93,8 @@ export function registerOrders(
           .prepare('SELECT 1 FROM item WHERE id = ? AND household_id = ? AND removed_at IS NULL')
           .get(itemId, household.id);
         if (!item) return false;
-        const seen = db
-          .prepare(
-            'SELECT 1 FROM item_order WHERE id = ?1 UNION SELECT 1 FROM same_as WHERE id = ?1',
-          )
-          .get(given);
         // Sent again because the answer was lost. Whatever has happened since still stands.
-        if (seen) return true;
+        if (seen(given)) return true;
         const other = db
           .prepare(
             `SELECT id FROM item_order WHERE item_id = ? AND undone_at IS NULL
@@ -143,33 +195,102 @@ export function registerOrders(
       }),
     },
     (request, reply) => {
-      const { person, household } = acting(request);
-      const at = before(request.body.ago);
-      const own = [meaning(request, request.params.orderId), household.id];
+      const by = acting(request);
+      const own = [meaning(request, request.params.orderId), by.household.id];
       const found = transaction(db, () => {
         const order = db.prepare(`SELECT * FROM item_order WHERE ${OWN_ORDER}`).get(...own);
-        if (!order || order.arrived_at !== null) return order !== undefined;
-        const said = todayIn(household.timeZone, at);
-        const arrivedOn = arrivalDay(String(order.ordered_on), said, request.body.daysAgo);
-        const low = db
-          .prepare(
-            `SELECT id, noticed_on FROM running_low
-             WHERE item_id = ? AND got_at IS NULL AND undone_at IS NULL AND reported_at <= ?`,
-          )
-          .get(String(order.item_id), orJustAfter(at));
-        const lowId = low && dealsWith(arrivedOn, String(low.noticed_on)) ? String(low.id) : null;
-        db.prepare('UPDATE running_low SET got_at = ?, got_by = ? WHERE id = ?').run(
-          at.toISOString(),
-          person.id,
-          lowId,
-        );
-        db.prepare(
-          `UPDATE item_order SET arrived_on = ?, arrived_at = ?, arrived_by = ?, low_id = ?
-           WHERE id = ?`,
-        ).run(arrivedOn, at.toISOString(), person.id, lowId, String(order.id));
+        if (!order) return false;
+        const { daysAgo, ago: seconds } = request.body;
+        if (order.arrived_at === null) arrive(String(order.id), daysAgo, before(seconds), by);
         return true;
       });
       return answer(request, reply, found);
+    },
+  );
+
+  /**
+   * Got something nobody had reported, so there is no report to close. It leaves alone an order
+   * someone else has On its way. `since` is when the phone last knew of any being got: if some has
+   * been got after that, this is the same one.
+   */
+  app.post<{ Params: { itemId: string }; Body: { id: string; since: string; ago: number } }>(
+    `${base}/items/:itemId/got`,
+    { schema: body({ id, since: { type: 'string' }, ago }) },
+    (request, reply) => {
+      const by = acting(request);
+      const { id: given, since, ago: seconds } = request.body;
+      if (!isDate(since)) return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
+      const at = before(seconds);
+      const itemId = meaning(request, request.params.itemId);
+      const found = transaction(db, () => {
+        const item = db
+          .prepare('SELECT 1 FROM item WHERE id = ? AND household_id = ? AND removed_at IS NULL')
+          .get(itemId, by.household.id);
+        if (!item) return false;
+        if (seen(given)) return true;
+        const other = db
+          .prepare(
+            `SELECT id FROM item_order WHERE item_id = ? AND undone_at IS NULL
+               AND arrived_at IS NOT NULL AND coalesce(arrived_on, arrived_about) > ?
+             ORDER BY arrived_at DESC LIMIT 1`,
+          )
+          .get(itemId, since);
+        if (other) {
+          sameAs(given, by.household, String(other.id));
+          return true;
+        }
+        const reported = db
+          .prepare(
+            `SELECT got_at FROM running_low WHERE item_id = ? AND undone_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM item_order WHERE low_id = running_low.id)`,
+          )
+          .all(itemId)
+          .some(
+            ({ got_at }) =>
+              got_at !== null && todayIn(by.household.timeZone, new Date(String(got_at))) > since,
+          );
+        if (reported) return true;
+        // Arrived from the start, so it never meets the rule of one On its way at a time.
+        db.prepare(
+          `INSERT INTO item_order (id, item_id, ordered_on, ordered_at, ordered_by, arrived_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        ).run(
+          given,
+          itemId,
+          todayIn(by.household.timeZone, at),
+          at.toISOString(),
+          by.person.id,
+          at.toISOString(),
+        );
+        arrive(given, 0, at, by);
+        return true;
+      });
+      return answer(request, reply, found);
+    },
+  );
+
+  /** Undoes the Person's own, unless someone else got it too. */
+  app.delete<{ Params: { orderId: string }; Body: { ago: number } }>(
+    `${base}/orders/:orderId/got`,
+    { schema: body({ ago }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const { orderId } = request.params;
+      const at = before(request.body.ago);
+      transaction(db, () => {
+        if (withdraw(orderId, household)) return;
+        const undone = db
+          .prepare(
+            `UPDATE item_order SET undone_at = ?, undone_by = ?
+             WHERE ${OWN_ORDER} AND arrived_by = ? AND arrived_at <= ? AND NOT EXISTS
+               (SELECT 1 FROM same_as WHERE real_id = item_order.id AND withdrawn = 0)
+             RETURNING low_id`,
+          )
+          .get(at.toISOString(), person.id, orderId, household.id, person.id, orJustAfter(at));
+        if (undone?.low_id) reopen(String(undone.low_id));
+      });
+      // Nothing to undo if it turned out to have been got already.
+      return answer(request, reply, true);
     },
   );
 
@@ -189,16 +310,11 @@ export function registerOrders(
         const undone = db
           .prepare(
             `UPDATE OR IGNORE item_order
-             SET arrived_on = NULL, arrived_at = NULL, arrived_by = NULL, low_id = NULL
+             SET arrived_on = NULL, arrived_about = NULL, arrived_at = NULL, arrived_by = NULL, low_id = NULL
              WHERE id = ? AND arrived_by = ? AND arrived_at <= ? AND ${NONE_SINCE}`,
           )
           .run(String(order.id), person.id, orJustAfter(before(request.body.ago)));
-        if (undone.changes > 0 && order.low_id !== null) {
-          // Ignored if it has been reported Running low again since.
-          db.prepare(
-            `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL WHERE id = ? AND ${NOT_REPORTED_SINCE}`,
-          ).run(String(order.low_id));
-        }
+        if (undone.changes > 0 && order.low_id !== null) reopen(String(order.low_id));
         return true;
       });
       return answer(request, reply, found);

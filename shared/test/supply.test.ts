@@ -54,11 +54,11 @@ test('the estimate follows what was recorded, in the order it happened', () => {
     days,
   });
   const bag = { orderLasts: 35, kind: null };
-  expect(supplyFrom([], bag)).toBeNull();
+  expect(supplyFrom([], () => bag)).toBeNull();
   const two = [got('2026-03-30'), got('2026-03-02')];
-  expect(supplyFrom(two, bag)).toEqual({ on: '2026-03-30', left: 7, orders: 1 });
+  expect(supplyFrom(two, () => bag)).toEqual({ on: '2026-03-30', left: 7, orders: 1 });
   // Someone noticing always beats the estimate.
-  expect(supplyFrom([...two, left('2026-04-01', 3)], bag)).toEqual({
+  expect(supplyFrom([...two, left('2026-04-01', 3)], () => bag)).toEqual({
     on: '2026-04-01',
     left: 3,
     orders: 0,
@@ -70,7 +70,7 @@ test('the estimate follows what was recorded, in the order it happened', () => {
     kind: 'left',
     days: 2,
   };
-  expect(supplyFrom([got('2026-03-02'), early], bag)).toEqual({
+  expect(supplyFrom([got('2026-03-02'), early], () => bag)).toEqual({
     on: '2026-03-02',
     left: 2,
     orders: 1,
@@ -121,7 +121,7 @@ test('it says what the answers will mean', () => {
   );
   // The day it says is the first day it is so.
   expect(attention(litter, '2026-03-28')?.soon).toBe(true);
-  expect(plan(litter, '2026-04-01')).toBe('Order by Friday.');
+  expect(plan(litter, '2026-04-01')).toBe('Order by Friday (estimate).');
   expect(standing(litter, '2026-03-02')).toBe('should last until about Mon 6 Apr');
   expect(standing({ ...litter, supply: null }, '2026-03-02')).toBe('nothing needed');
   expect(usually(litter)).toBe('You buy 15 kg bag.');
@@ -204,4 +204,21 @@ test('noticing that a service is needed uses its own words too', () => {
   const low = { id: 'low', noticedOn: '2026-03-10', lastsDays: 21 };
   expect(attention({ ...windows, low }, '2026-03-12')?.headline).toBe('book by Tuesday');
   expect(usually({ ...windows, pack: 'bag' })).toBe('');
+});
+
+test('an estimate says so even without its detail', () => {
+  expect(standing(litter, '2026-03-28')).toBe('order by Friday (estimate)');
+  expect(standing(litter, '2026-04-05')).toBe('too late to arrive in time (estimate)');
+  expect(standing(litter, '2026-04-10')).toBe('may have run out');
+  expect(plan(litter, '2026-03-28')).toBe('Order by Friday (estimate).');
+  const low = { id: 'low', noticedOn: '2026-03-10', lastsDays: 7 };
+  expect(standing({ ...litter, low }, '2026-03-10')).toBe('order by Saturday');
+  const order = { id: 'order', orderedOn: '2026-03-02', expectedOn: null };
+  expect(plan({ ...litter, order }, '2026-03-20')).toBe('Has it arrived?');
+});
+
+test('a day far off has its year', () => {
+  expect(standing({ ...litter, orderLasts: 730 }, '2026-03-02')).toBe(
+    'should last until about Wed 1 Mar 2028',
+  );
 });

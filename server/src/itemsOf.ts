@@ -6,6 +6,7 @@ import type { Db } from './db.ts';
 
 export function itemsOf(db: Db, householdId: string): Item[] {
   const events = supplyEvents(db, householdId);
+  const past = pastAnswers(db, householdId);
   return db
     .prepare(
       `SELECT item.id, item.name, item.lead_days,
@@ -42,7 +43,7 @@ export function itemsOf(db: Db, householdId: string): Item[] {
         orderLasts,
         pack,
         packs,
-        supply: supplyFrom(events.get(id) ?? [], { orderLasts, kind }),
+        supply: supplyFrom(events.get(id) ?? [], (at) => answersAt(past.get(id), at)),
         low:
           row.low_id === null
             ? null
@@ -61,6 +62,34 @@ export function itemsOf(db: Db, householdId: string): Item[] {
               },
       };
     });
+}
+
+type Past = { question: string; value: unknown; setAt: string }[];
+
+/** Every answer each Item has had, oldest first. */
+function pastAnswers(db: Db, householdId: string): Map<string, Past> {
+  const past = new Map<string, Past>();
+  for (const { item_id, question, value, set_at } of db
+    .prepare(
+      `SELECT past_answer.* FROM past_answer JOIN item ON item.id = item_id
+       WHERE household_id = ? AND removed_at IS NULL AND question IN ('orderLasts', 'kind')
+       ORDER BY set_at`,
+    )
+    .all(householdId)) {
+    const answers = past.get(String(item_id)) ?? [];
+    past.set(String(item_id), answers);
+    answers.push({ question: String(question), value, setAt: String(set_at) });
+  }
+  return past;
+}
+
+function answersAt(past: Past = [], at: string): Pick<Item, 'orderLasts' | 'kind'> {
+  const then = past.filter(({ setAt }) => setAt <= at);
+  return {
+    orderLasts: null,
+    kind: null,
+    ...Object.fromEntries(then.map(({ question, value }) => [question, value])),
+  };
 }
 
 /** Everything recorded that says how much of each Item there was. */
@@ -94,12 +123,13 @@ function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
      WHERE undone_at IS NULL AND arrived_at IS NOT NULL`,
   )) {
     const at = String(order.arrived_at);
+    const arrived = order.arrived_on ?? order.arrived_about;
     const day = arrivedAbout(
       {
         orderedOn: String(order.ordered_on),
         expectedOn: order.expected_on === null ? null : String(order.expected_on),
       },
-      order.arrived_on === null ? null : String(order.arrived_on),
+      arrived === null ? null : String(arrived),
       dayOf(at),
       order.lead_days === null ? null : Number(order.lead_days),
       order.noticed_on === null ? undefined : String(order.noticed_on),

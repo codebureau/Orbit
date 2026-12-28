@@ -17,7 +17,13 @@ export interface Advice {
   soon: boolean;
   headline: string;
   detail: string;
+  /** The headline alone would sound like something someone had noticed. */
+  estimated?: boolean;
 }
+
+/** The headline where there is no room for the detail, which is what says it is an estimate. */
+export const inShort = ({ headline, estimated }: Pick<Advice, 'headline' | 'estimated'>) =>
+  estimated ? `${headline} (estimate)` : headline;
 
 /**
  * What to tell someone about an Item that is Running low. `leadDays` 0 means bought locally.
@@ -41,6 +47,7 @@ export function advise(
     soon,
     headline,
     detail,
+    ...(estimated && !headline.startsWith('may ') && { estimated }),
   });
 
   if (daysFrom(today, neededBy) < 0) {

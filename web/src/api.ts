@@ -136,6 +136,14 @@ export function sendChange(asking: Asking, change: Change): Promise<Item[]> {
       return send('PUT', `/orders/${change.orderId}/expected`, { on: change.on, ago });
     case 'arrived':
       return send('PUT', `/orders/${change.orderId}/arrived`, { daysAgo: change.daysAgo, ago });
+    case 'got':
+      return send('POST', `/items/${itemId}/got`, {
+        id: change.orderId,
+        since: change.since,
+        ago,
+      });
+    case 'undoGot':
+      return send('DELETE', `/orders/${change.orderId}/got`, { ago });
     case 'undoArrived':
       return send('DELETE', `/orders/${change.orderId}/arrived`, { ago });
   }

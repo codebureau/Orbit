@@ -23,6 +23,24 @@ export const NOT_REPORTED_SINCE = `NOT EXISTS (SELECT 1 FROM running_low AS newe
   WHERE newer.item_id = running_low.item_id AND newer.id <> running_low.id
     AND newer.undone_at IS NULL AND newer.reported_at > running_low.reported_at)`;
 
+/**
+ * When to say something about an Item's Supply happened: `at`, unless a slow request made something
+ * done before it look later.
+ */
+export function afterLast(db: Db, itemId: string, at: Date): string {
+  const row = db
+    .prepare(
+      `SELECT max(at) AS last FROM (
+         SELECT said_at AS at FROM supply_check WHERE item_id = ?1
+         UNION ALL SELECT arrived_at FROM item_order WHERE item_id = ?1 AND undone_at IS NULL
+         UNION ALL SELECT got_at FROM running_low WHERE item_id = ?1 AND undone_at IS NULL
+         UNION ALL SELECT set_at FROM item_answer WHERE item_id = ?1
+       ) WHERE at BETWEEN ?2 AND ?3`,
+    )
+    .get(itemId, at.toISOString(), orJustAfter(at));
+  return row?.last ? new Date(Date.parse(String(row.last)) + 1).toISOString() : at.toISOString();
+}
+
 export function changesTo(db: Db, now: () => Date) {
   return {
     before: (seconds: number) => new Date(now().getTime() - seconds * 1000),

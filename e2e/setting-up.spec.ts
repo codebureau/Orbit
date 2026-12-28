@@ -142,3 +142,61 @@ test('something that needs doing is booked for a day, then done', async ({ page 
   await openItem(page, 'Window clean');
   await expect(sheet(page).getByRole('status')).toContainText('It is due about');
 });
+
+test('a long name fits the sheet, in large text too', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'All Items' }).click();
+  const list = page.getByRole('dialog');
+  await list.getByLabel('Something to keep track of').fill('Multivitamins'.repeat(4));
+  await list.getByRole('button', { name: 'Add' }).click();
+  await page.addStyleTag({ content: 'html { font-size: 200% !important }' });
+  const sheet = page.getByRole('dialog', { name: /Multivitamins/ });
+  await expect(sheet).toBeVisible();
+  expect(await sheet.evaluate((it) => it.scrollWidth - it.clientWidth)).toBeLessThanOrEqual(0);
+  await sheet.getByRole('button', { name: 'Stop keeping track of this' }).click();
+});
+
+test('naming something another phone has just added opens theirs, and it never opens by itself', async ({
+  page,
+  browser,
+}, info) => {
+  const context = await browser.newContext({
+    baseURL: info.project.use.baseURL,
+    storageState: 'test-results/.signed-in.json',
+    serviceWorkers: 'block',
+  });
+  const other = await context.newPage();
+  for (const phone of [page, other]) {
+    await phone.goto('/');
+    await phone.getByRole('button', { name: 'All Items' }).click();
+  }
+  for (const phone of [other, page]) {
+    const list = phone.getByRole('dialog');
+    await list.getByLabel('Something to keep track of').fill('Light globes');
+    const added = phone.waitForResponse('**/tracked');
+    await list.getByRole('button', { name: 'Add' }).click();
+    await added;
+    await expect(phone.getByRole('dialog', { name: 'Light globes' })).toBeVisible();
+  }
+  const sync = async () => {
+    const heard = page.waitForResponse('**/items');
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await heard;
+  };
+  const removed = other.waitForResponse('**/removed');
+  await other.getByRole('button', { name: 'Stop keeping track of this' }).click();
+  await removed;
+  await sync();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  const back = other.waitForResponse('**/removed');
+  await other.getByRole('button', { name: 'Undo' }).click();
+  await back;
+  await sync();
+  await page.getByRole('button', { name: 'All Items' }).click();
+  await expect(
+    page.getByRole('dialog').getByRole('button', { name: /Light globes/ }),
+  ).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Light globes' })).toBeHidden();
+  await context.close();
+});

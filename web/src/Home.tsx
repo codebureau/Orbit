@@ -67,7 +67,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   /** In the Orbit view, the Item whose card is showing. */
   const [picked, setPicked] = useState<string>();
   /** The Item whose sheet is open. */
-  const [about, setAbout] = useState<string>();
+  const [about, setAbout] = useState<Pick<Item, 'id' | 'name'>>();
   const [notice, setNotice] = useState<Notice>();
   const [today, setToday] = useState(() => todayIn(household.timeZone, new Date()));
   const heading = useRef<HTMLHeadingElement>(null);
@@ -209,7 +209,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     onToggle: () => setOpen(open === item.id ? undefined : item.id),
     unsent: problem !== undefined && waiting.some((change) => change.itemId === item.id),
     onLead: (days: number) => act({ kind: 'lead', itemId: item.id, days }),
-    onSetUp: () => setAbout(item.id),
+    onSetUp: () => setAbout(item),
   });
 
   function ordered({ id: itemId, name, kind }: Item) {
@@ -265,7 +265,6 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     />
   );
 
-  /** Without a report there is nothing to close, so it is an order that has already arrived. */
   function gotIt(item: NeedingItem) {
     const { id: itemId, name, kind, low, supply } = item;
     const text = kind === 'service' ? `Done: ${name}` : `Got ${name}`;
@@ -278,20 +277,9 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       return;
     }
     const orderId = crypto.randomUUID();
-    const order = { id: orderId, orderedOn: today, expectedOn: null };
     act(
-      [
-        { kind: 'ordered', itemId, orderId },
-        { kind: 'arrived', itemId, orderId, daysAgo: 0 },
-      ],
-      {
-        text,
-        undo: () =>
-          act([
-            { kind: 'undoArrived', itemId, orderId, order, low, supply },
-            { kind: 'undoOrdered', itemId, orderId, everyone: false },
-          ]),
-      },
+      { kind: 'got', itemId, orderId, since: supply?.on ?? today },
+      { text, undo: () => act({ kind: 'undoGot', itemId, orderId, supply }) },
     );
   }
 
@@ -316,7 +304,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     const itemId = known?.id ?? crypto.randomUUID();
     if (!known) store.do({ kind: 'track', itemId, name: cleanName(name) });
     setListing(false);
-    setAbout(itemId);
+    setAbout({ id: itemId, name: known?.name ?? cleanName(name) });
   }
 
   function look(next: 'cards' | 'orbit') {
@@ -339,12 +327,18 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
         item={item}
         today={today}
         onReport={() => reportItem(item)}
-        onSetUp={() => setAbout(item.id)}
+        onSetUp={() => setAbout(item)}
       />
     );
   }
 
-  const shown = items?.find((item) => item.id === about);
+  // By name if someone else had just added it: the server keeps theirs.
+  const shown =
+    about &&
+    (items?.find((item) => item.id === about.id) ??
+      items?.find((item) => sameName(item.name, about.name)));
+  // Gone, so it mustn't open by itself if it ever comes back.
+  if (about && items && !shown) setAbout(undefined);
   const allItems = (
     <button className="quiet all-items" type="button" onClick={() => setListing(true)}>
       All Items
@@ -438,7 +432,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           today={today}
           onPick={(item) => {
             setListing(false);
-            setAbout(item.id);
+            setAbout(item);
           }}
           onName={track}
           onClose={() => setListing(false)}
