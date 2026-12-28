@@ -282,7 +282,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       <p className="connection" role="status">
         {problem && connectionWords(problem, waiting.length)}
       </p>
-      {backup?.late && !problem && <Backup {...backup} />}
+      {backup && !problem && <Backup {...backup} wrong />}
     </>
   );
 

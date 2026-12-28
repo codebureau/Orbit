@@ -9,6 +9,7 @@ import {
   backupState,
   lastBackup,
   listBackups,
+  noteCopied,
   readable,
   rehearse,
   restoreBackup,
@@ -201,4 +202,19 @@ test('a damaged or unknown backup leaves the database as it was', () => {
   expect(() => restoreBackup(dir, name)).toThrow();
   expect(() => restoreBackup(dir, '../orbit.sqlite')).toThrow(/no backup called/);
   expect(names(database())).toEqual(['Alex']);
+});
+
+test('once copies are made by themselves, a week without one is noticed', () => {
+  database();
+  const made = takeBackup(dir, at(0))?.name ?? '';
+  const days = (count: number) => new Date(at(0).getTime() + count * 24 * 60 * 60 * 1000);
+  // Someone who copies them by hand, or not at all, isn't told off.
+  expect(backupState(dir, at(1))).not.toHaveProperty('copy');
+  noteCopied(dir, made);
+  expect(backupState(dir, days(7)).copy).toEqual({ at: at(0).toISOString(), late: false });
+  expect(backupState(dir, days(8)).copy).toMatchObject({ late: true });
+  expect(() => noteCopied(dir, '../../orbit.sqlite')).toThrow(/not the name/);
+  expect(listBackups(dir)).toEqual([made]);
+  noteCopied(dir, null);
+  expect(backupState(dir, days(8))).not.toHaveProperty('copy');
 });

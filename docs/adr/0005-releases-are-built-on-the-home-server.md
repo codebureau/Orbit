@@ -21,5 +21,7 @@ data.
   a release too old for the data is refused before the running app is touched.
 - Going back across a change to how data is stored means restoring a backup, which loses what was
   recorded since.
-- Backups stay on the server. Copying them somewhere else is not automatic yet.
+- Backups stay on the server. The maintainer's computer fetches a copy each day, so the server needs no
+  sign-in details for a cloud service. Copies stop while that computer is off, so Orbit says when there
+  hasn't been one for a week.
 - HTTPS is a separate step (`deploy https`), so Orbit doesn't depend on Tailscale (ADR-0001).

@@ -31,6 +31,8 @@ export interface BackupState {
   at: string | null;
   /** So long ago that something must be wrong. */
   late: boolean;
+  /** The newest one also kept somewhere other than the server, once copies are made by themselves. */
+  copy?: { at: string; late: boolean };
 }
 
 export interface DeviceCode {

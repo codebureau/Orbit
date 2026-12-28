@@ -1,10 +1,10 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { takeBackup } from '../../server/src/backups.ts';
 import { openDb } from '../../server/src/db.ts';
-import { Deployer, type Host, makeRelease, quote, readTarget } from '../deploy.ts';
+import { Deployer, type Host, makeRelease, quote, readTarget, removeOldCopies } from '../deploy.ts';
 import { must, type Result } from '../shell.ts';
 
 const target = readTarget(`
@@ -144,17 +144,26 @@ test('a backup is brought here whole, and only said to be good once it has been 
     const good = server(answers);
     good.deployer.backup(here);
     expect(readFileSync(join(here, made)).equals(file)).toBe(true);
-    expect(good.said.at(-1)).toContain('Tested by restoring it');
+    expect(good.said.join()).toContain('Tested by restoring it');
     expect(good.at(' stop ')).toBe(-1);
 
     const cut = server({ ...answers, base64: () => ok(file.toString('base64').slice(0, 9000)) });
+    rmSync(join(here, made));
     expect(() => cut.deployer.backup(here)).toThrow(/can't be restored/);
+    // It isn't left there looking like a good one.
+    expect(readdirSync(here)).toEqual([]);
     const newer = made.replace(/schema\d+/, 'schema999');
     const ahead = server({ ...answers, 'backup.ts': () => ok(`Backed up to ${newer}`) });
-    expect(() => ahead.deployer.backup(here)).toThrow(/not tested/);
+    ahead.deployer.backup(here);
+    expect(ahead.said.join()).toContain('not tested');
+    expect(readdirSync(here)).toEqual([newer]);
+    rmSync(join(here, newer));
+    const damaged = { 'backup.ts': () => ok(`Backed up to ${newer}`), base64: () => ok('AAAA') };
+    expect(() => server(damaged).deployer.backup(here)).toThrow(/can't be restored/);
+    expect(readdirSync(here)).toEqual([]);
     const lost = server({ ...answers, base64: () => fail('no such file') });
     expect(() => lost.deployer.backup(join(dir, 'none'))).toThrow(/no such file/);
-    expect(readdirSync(dir)).not.toContain('none');
+    expect(readdirSync(join(dir, 'none'))).toEqual([]);
   } finally {
     rmSync(dir, { recursive: true });
   }
@@ -240,5 +249,65 @@ test('a new version is made from the latest main, whatever is checked out here',
     expect(git(origin, 'tag').split('\n').sort()).toEqual(['v0.10.0', 'v0.10.0-rc1', 'v0.9.0']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the daily copy brings the newest the server has, once a day, and never makes one', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'orbit-'));
+  try {
+    openDb(join(dir, 'server')).close();
+    const store = join(dir, 'server', 'backups');
+    const at = (day: number, hour = 7) => new Date(Date.UTC(2026, 2, day, hour));
+    const older = takeBackup(join(dir, 'server'), at(1))?.name ?? '';
+    const newest = takeBackup(join(dir, 'server'), at(2))?.name ?? '';
+    const here = join(dir, 'here');
+    const copying = (more = {}) =>
+      server({
+        ' ls ': () => ok(readdirSync(store).join('\n')),
+        base64: () => ok(readFileSync(join(store, newest)).toString('base64')),
+        ...more,
+      });
+    // A drive or cloud folder that has gone isn't quietly replaced.
+    expect(() => copying().deployer.copyIfDue(here, at(2, 9))).toThrow(/not there/);
+    mkdirSync(here);
+    const first = copying({ 'copied.ts': () => fail('no such script') });
+    expect(first.deployer.copyIfDue(here, at(2, 9))).toBe(true);
+    expect(readdirSync(here)).toEqual([newest]);
+    expect(first.at(older)).toBe(-1);
+    expect(first.at('backup.ts')).toBe(-1);
+    expect(first.said.at(-1)).toContain('could not be told');
+    // An hour later it doesn't even ask.
+    const again = copying();
+    expect(again.deployer.copyIfDue(here, at(2, 10))).toBe(false);
+    expect(again.ran).toEqual([]);
+    // The next day there is nothing newer yet, but Orbit hears about the one it has.
+    const next = copying();
+    expect(next.deployer.copyIfDue(here, at(3, 8))).toBe(true);
+    expect(next.at('base64')).toBe(-1);
+    expect(next.at(`copied.ts ${newest}`)).toBeGreaterThan(-1);
+    expect(() => server({ ' ls ': () => ok('') }).deployer.copyIfDue(here, at(3, 8))).toThrow(
+      /no backups/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('a month of copies is kept, then the last of each month, and nothing else is touched', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'orbit-'));
+  try {
+    const name = (month: number, day: number) =>
+      `orbit-${new Date(Date.UTC(2026, month, day)).toISOString().slice(0, 10).replaceAll('-', '')}T070000Z-schema18.sqlite`;
+    for (let n = 0; n < 100; n++) writeFileSync(join(dir, name(0, 1 + n)), '');
+    for (const other of ['orbit-photo.sqlite', 'notes.txt']) writeFileSync(join(dir, other), '');
+    removeOldCopies(dir);
+    const left = readdirSync(dir);
+    // 100 days end on 10 April.
+    expect(left).toHaveLength(30 + 2 + 2);
+    expect(left).toEqual(expect.arrayContaining([name(0, 31), name(1, 28), name(3, 10)]));
+    expect(left).toEqual(expect.arrayContaining(['orbit-photo.sqlite', 'notes.txt']));
+    expect(left).not.toContain(name(1, 27));
+  } finally {
+    rmSync(dir, { recursive: true });
   }
 });
