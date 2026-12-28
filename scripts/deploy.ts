@@ -316,10 +316,16 @@ export class Deployer {
         `Something else already uses HTTPS port ${httpsPort}. Choose another DEPLOY_HTTPS_PORT.`,
       );
     }
-    this.#must('Tailscale', ['tailscale', 'serve', '--bg', `--https=${httpsPort}`, ours], anywhere);
+    // Shown as it happens, because the first time it may print a link and wait for someone to open it.
+    this.say('Asking Tailscale for the address. If it prints a link, open it to allow this.');
+    this.#must('Tailscale', ['tailscale', 'serve', '--bg', `--https=${httpsPort}`, ours], {
+      ...anywhere,
+      show: true,
+    });
+    this.say('Checking the address. The first time can take a minute ...');
     this.#must(
       'Opening it',
-      ['curl', '-fsS', '--retry', '3', '--max-time', '60', `https://${at}/health`],
+      ['curl', '-fsS', '--max-time', '90', `https://${at}/health`],
       anywhere,
     );
     this.say(`Open this on your phone: https://${at}`);
