@@ -26,6 +26,7 @@ import {
   RoutineCard,
 } from './Cards.tsx';
 import { Choices } from './Choices.tsx';
+import { HistorySheet } from './HistorySheet.tsx';
 import { ItemSheet } from './ItemSheet.tsx';
 import { ItemsSheet } from './ItemsSheet.tsx';
 import { Loading, Orbit } from './Orbit.tsx';
@@ -81,6 +82,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   /** The Item whose sheet is open. */
   const [about, setAbout] = useState<Pick<Item, 'id' | 'name'>>();
   const [aboutRoutine, setAboutRoutine] = useState<Pick<Routine, 'id' | 'name'>>();
+  /** What has happened, to one Item or Routine or to everything. */
+  const [history, setHistory] = useState<{ of?: { id: string; name: string } }>();
   const [notice, setNotice] = useState<Notice>();
   const [clock, setClock] = useState(() => clockIn(household.timeZone, new Date()));
   const { today } = clock;
@@ -553,6 +556,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             setAboutRoutine(routine);
           }}
           onName={track}
+          onHistory={() => {
+            setListing(false);
+            setHistory({});
+          }}
           onClose={() => setListing(false)}
         />
       )}
@@ -568,6 +575,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             store.do({ kind: 'addRoutine', routineId, name: shown.name });
             setAbout(undefined);
             setAboutRoutine({ id: routineId, name: shown.name });
+          }}
+          onHistory={() => {
+            setAbout(undefined);
+            setHistory({ of: shown });
           }}
           onRemove={() => {
             setAbout(undefined);
@@ -591,6 +602,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           onDo={(change) => store.do({ ...change, routineId: shownRoutine.id })}
           onItem={(itemId, change) => store.do({ ...change, itemId })}
           onNewItem={newItem}
+          onHistory={() => {
+            setAboutRoutine(undefined);
+            setHistory({ of: shownRoutine });
+          }}
           onRemove={() => {
             setAboutRoutine(undefined);
             const routineId = shownRoutine.id;
@@ -603,6 +618,15 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             );
           }}
           onClose={() => setAboutRoutine(undefined)}
+        />
+      )}
+      {history && (
+        <HistorySheet
+          asking={{ personId: person.id, householdId: household.id }}
+          of={history.of}
+          today={today}
+          version={items}
+          onClose={() => setHistory(undefined)}
         />
       )}
       {reporting && (

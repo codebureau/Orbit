@@ -6,6 +6,7 @@ import type { BackupState } from '../../shared/src/api.ts';
 import { registerAuth } from './auth.ts';
 import type { Db } from './db.ts';
 import { registerDevices } from './devices.ts';
+import { registerHistory } from './history.ts';
 import { registerItems } from './items.ts';
 import { registerOrders } from './orders.ts';
 import type { Send } from './push.ts';
@@ -65,6 +66,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerOrders(app, { db, now });
   registerSetup(app, { db, now });
   registerRoutines(app, { db, now });
+  registerHistory(app, { db, now });
   registerPush(app, { db, now, send: options.send ?? (async () => 'failed') });
 
   const root = options.staticDir ? resolve(options.staticDir) : undefined;

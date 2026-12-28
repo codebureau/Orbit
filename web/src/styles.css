@@ -487,6 +487,14 @@ button {
   gap: 0.75rem;
 }
 
+/* One thing that happened. A line joins it to what came before. */
+.happened {
+  width: 100%;
+  padding-inline-start: 1.125rem;
+  border-inline-start: 2.5px solid var(--ring);
+  overflow-wrap: anywhere;
+}
+
 /* Something known, that can be tapped to change it. */
 .fact {
   display: flex;

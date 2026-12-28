@@ -1,0 +1,246 @@
+import type { FastifyInstance } from 'fastify';
+import type { ApiError, Household } from '../../shared/src/api.ts';
+import { addDays, clockIn, type DateOnly, todayIn } from '../../shared/src/dates.ts';
+import {
+  type Happened,
+  type History,
+  newestFirst,
+  type Subject,
+} from '../../shared/src/history.ts';
+import { dueNow, isOver, occurrences, type Part, partNames } from '../../shared/src/routines.ts';
+import { acting } from './auth.ts';
+import { changesTo, orJustAfter } from './changes.ts';
+import type { Db } from './db.ts';
+import { onceOf, partOf } from './routinesOf.ts';
+
+const MOST = 500;
+type Row = Record<string, unknown>;
+type Found = Happened & { at: string };
+const text = (value: unknown) => (value === null ? null : String(value));
+
+/** What has been recorded, about one Item or Routine or the whole Household. It changes nothing. */
+export function registerHistory(
+  app: FastifyInstance,
+  { db, now }: { db: Db; now: () => Date },
+): void {
+  const { meaning } = changesTo(db, now);
+  app.get<{ Querystring: { of?: string; most?: number } }>(
+    '/api/households/:householdId/history',
+    {
+      schema: {
+        querystring: {
+          type: 'object',
+          properties: { of: { type: 'string' }, most: { type: 'string', pattern: '^\\d{1,3}$' } },
+        },
+      },
+    },
+    (request, reply) => {
+      const { household } = acting(request);
+      const { of } = request.query;
+      const most = Math.min(MOST, Number(request.query.most ?? 30));
+      const id = of && meaning(request, of);
+      if (id && !subjects(db, household).has(id)) {
+        return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
+      }
+      return reply.send(historyOf(db, household, now(), most, id));
+    },
+  );
+}
+
+function subjects(db: Db, household: Household): Map<string, Subject> {
+  const items = db
+    .prepare(
+      `SELECT id, name, removed_at,
+         (SELECT value FROM item_answer WHERE item_id = item.id AND question = 'kind') AS kind,
+         (SELECT value FROM item_answer WHERE item_id = item.id AND question = 'unit') AS unit
+       FROM item WHERE household_id = ?`,
+    )
+    .all(household.id)
+    .map(
+      (row): Subject => ({
+        id: String(row.id),
+        name: String(row.name),
+        kind: row.kind === 'service' ? 'service' : 'buy',
+        unit: text(row.unit),
+        removed: row.removed_at !== null,
+      }),
+    );
+  const routines = db
+    .prepare('SELECT id, name, removed_at FROM routine WHERE household_id = ?')
+    .all(household.id)
+    .map(
+      (row): Subject => ({
+        id: String(row.id),
+        name: String(row.name),
+        kind: 'routine',
+        unit: null,
+        removed: row.removed_at !== null,
+      }),
+    );
+  return new Map([...items, ...routines].map((one) => [one.id, one]));
+}
+
+export function historyOf(
+  db: Db,
+  household: Household,
+  now: Date,
+  most: number,
+  of?: string,
+): History {
+  const known = subjects(db, household);
+  const dayOf = (at: unknown) => todayIn(household.timeZone, new Date(String(at)));
+  const rows = (sql: string) => db.prepare(sql).all(household.id);
+  const found: Found[] = [];
+  const about = (row: Row, id: unknown = row.item_id) => {
+    const subject = known.get(String(id));
+    return subject && (!of || subject.id === of) ? { id: String(row.id), of: subject } : undefined;
+  };
+
+  for (const row of rows(
+    `SELECT running_low.*, reporter.name AS by_name, getter.name AS got_name,
+       EXISTS (SELECT 1 FROM item_order
+         WHERE low_id = running_low.id AND item_order.undone_at IS NULL) AS by_order
+     FROM running_low JOIN item ON item.id = item_id
+     JOIN person AS reporter ON reporter.id = reported_by
+     LEFT JOIN person AS getter ON getter.id = got_by
+     WHERE household_id = ? AND undone_at IS NULL`,
+  )) {
+    const base = about(row);
+    if (!base) continue;
+    const got = row.got_at !== null && !row.by_order;
+    found.push({
+      ...base,
+      kind: 'low',
+      at: String(row.reported_at),
+      day: String(row.noticed_on),
+      by: String(row.by_name),
+      gotOn: got ? dayOf(row.got_at) : null,
+      gotBy: got ? text(row.got_name) : null,
+    });
+  }
+
+  for (const row of rows(
+    `SELECT item_order.*, orderer.name AS by_name, arriver.name AS arrived_name
+     FROM item_order JOIN item ON item.id = item_id
+     JOIN person AS orderer ON orderer.id = ordered_by
+     LEFT JOIN person AS arriver ON arriver.id = arrived_by
+     WHERE household_id = ? AND undone_at IS NULL`,
+  )) {
+    const base = about(row);
+    if (!base) continue;
+    const [orderedOn, arrivedOn] = [String(row.ordered_on), text(row.arrived_on)];
+    const arrived = row.arrived_at !== null;
+    found.push({
+      ...base,
+      kind: 'order',
+      at: String(row.arrived_at ?? row.ordered_at),
+      day: arrivedOn ?? (arrived ? dayOf(row.arrived_at) : orderedOn),
+      by: String(row.by_name),
+      orderedOn,
+      arrived,
+      arrivedOn,
+      arrivedBy: text(row.arrived_name),
+      got:
+        arrivedOn === orderedOn &&
+        row.arrived_by === row.ordered_by &&
+        String(row.arrived_at) <= orJustAfter(new Date(String(row.ordered_at))),
+    });
+  }
+
+  for (const row of rows(
+    `SELECT supply_check.*, person.name AS by_name FROM supply_check
+     JOIN item ON item.id = item_id JOIN person ON person.id = said_by WHERE household_id = ?`,
+  )) {
+    const base = about(row);
+    if (!base) continue;
+    const [day, by] = [String(row.said_on), String(row.by_name)];
+    const said = { ...base, at: String(row.said_at), day, by };
+    if (row.halves === null) {
+      found.push({ ...said, kind: 'left', until: addDays(day, Number(row.days)) });
+    } else {
+      found.push({ ...said, kind: 'count', halves: Number(row.halves) });
+    }
+  }
+
+  for (const what of ['item', 'routine'] as const) {
+    // One added by mistake and undone was never really there.
+    const undone =
+      what === 'item'
+        ? `AND NOT EXISTS (SELECT 1 FROM running_low
+             WHERE item_id = item.id AND added_item = 1 AND undone_at = item.removed_at)`
+        : '';
+    for (const row of rows(
+      `SELECT ${what}.id, removed_at, person.name AS by_name
+       FROM ${what} JOIN person ON person.id = removed_by
+       WHERE household_id = ? AND removed_at IS NOT NULL ${undone}`,
+    )) {
+      const base = about(row, row.id);
+      if (!base) continue;
+      const at = String(row.removed_at);
+      found.push({ ...base, kind: 'removed', at, day: dayOf(at), by: String(row.by_name) });
+    }
+  }
+
+  for (const subject of known.values()) {
+    if (subject.kind !== 'routine' || (of && subject.id !== of)) continue;
+    found.push(...routineDays(db, household, now, subject, of !== undefined));
+  }
+
+  found.sort(newestFirst);
+  return {
+    happened: found.slice(0, most).map(({ at, ...one }) => one),
+    more: found.length > most,
+  };
+}
+
+/** Each day it was Done and, if `all`, each it came round and nobody said. */
+function routineDays(db: Db, household: Household, now: Date, of: Subject, all: boolean): Found[] {
+  const rows = (sql: string) => db.prepare(sql).all(of.id);
+  const routine = db.prepare('SELECT * FROM routine WHERE id = ?').get(of.id);
+  if (!routine) return [];
+  const clock = clockIn(household.timeZone, now);
+  const parts = rows('SELECT * FROM routine_part WHERE routine_id = ? ORDER BY set_at, rowid').map(
+    partOf,
+  );
+  const once = rows('SELECT * FROM routine_once WHERE routine_id = ?').map(onceOf);
+  const done = new Map<DateOnly, { by: string[]; at: string }>();
+  for (const row of rows(
+    `SELECT on_date, done_at, person.name FROM routine_done JOIN person ON person.id = done_by
+     WHERE routine_id = ? AND undone_at IS NULL ORDER BY done_at`,
+  )) {
+    const by = done.get(String(row.on_date))?.by ?? [];
+    const names = by.includes(String(row.name)) ? by : [...by, String(row.name)];
+    done.set(String(row.on_date), { by: names, at: String(row.done_at) });
+  }
+  const starts = parts.map(({ startsOn }) => startsOn).sort();
+  const last = [clock.today, ...done.keys()].sort().at(-1) ?? clock.today;
+  const came = starts[0] ? occurrences({ parts, once }, starts[0], last) : [];
+  const removed = text(routine.removed_at);
+  const ended = removed && todayIn(household.timeZone, new Date(removed));
+  const cutOff = text(routine.cut_off);
+  const days = routine.remind_days_before;
+  const remind = days === null ? null : { daysBefore: Number(days), at: text(routine.remind_at) };
+  const current = dueNow({ parts, once, remind, cutOff, done: [...done.keys()] }, clock)?.on;
+  const say = (day: DateOnly, those: Part[], was: DateOnly | null): Found => ({
+    id: `${of.id} ${day}`,
+    of,
+    kind: 'day',
+    day,
+    at: done.get(day)?.at ?? '',
+    parts: partNames(those),
+    was,
+    doneBy: done.get(day)?.by ?? [],
+  });
+  const each = came
+    .filter(({ on }) => {
+      if (done.has(on)) return true;
+      // One still for doing isn't history yet.
+      if (!all || (ended && on >= ended)) return false;
+      if (!removed && on === current) return false;
+      return on < clock.today || (on === clock.today && isOver({ cutOff }, on, clock));
+    })
+    .map(({ on, parts: those, was }) => say(on, those, was ?? null));
+  // Done on a day it no longer comes round, because the pattern has since been changed.
+  const others = [...done.keys()].filter((day) => !came.some(({ on }) => on === day));
+  return [...each, ...others.map((day) => say(day, [], null))];
+}

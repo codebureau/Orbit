@@ -15,6 +15,7 @@ interface Props {
   plan: string;
   /** `answered` is to be called with each answer, so the next question can follow. */
   steps: (answered: () => void) => Step[];
+  onHistory: () => void;
   onRemove: () => void;
   onClose: () => void;
 }
@@ -23,7 +24,7 @@ interface Props {
  * Setting something up, one question at a time. Each answer is kept as it is given, so it can be left
  * at any point, and what it means shows at the top.
  */
-export function Steps({ title, plan, steps: stepsFor, onRemove, onClose }: Props) {
+export function Steps({ title, plan, steps: stepsFor, onHistory, onRemove, onClose }: Props) {
   const [skipped, setSkipped] = useState<string[]>([]);
   const [changing, setChanging] = useState<string>();
   const top = useRef<HTMLParagraphElement>(null);
@@ -74,6 +75,9 @@ export function Steps({ title, plan, steps: stepsFor, onRemove, onClose }: Props
             <strong>{known ?? 'Not said yet'}</strong>
           </button>
         ))}
+      <button className="quiet" type="button" onClick={onHistory}>
+        What has happened
+      </button>
       <button className="quiet" type="button" onClick={onRemove}>
         Remove
       </button>

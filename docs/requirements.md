@@ -61,6 +61,13 @@ built around that moment.
   done or its Cut-off passes, something silent takes that reminder's place (ADR-0007).
 - Ordered, Done and Remind me later can be tapped on the notification.
 
+### History
+
+- An Item or Routine says what has happened to it, newest first, in plain sentences, and who said so.
+- An arrival nobody was sure of is said to be unknown. A Routine's past day is Done or Not confirmed,
+  never missed. One still waiting to be done isn't history yet.
+- The Household's history is what people did, including what was removed. It needs a connection.
+
 ### Capture without a connection
 
 Anything recorded offline is saved on the phone and sent later. Sending twice never records twice.

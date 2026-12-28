@@ -7,6 +7,7 @@ import type {
   Session,
 } from '../../shared/src/api.ts';
 import type { Change, RoutineChange } from '../../shared/src/changes.ts';
+import type { History } from '../../shared/src/history.ts';
 
 const GIVE_UP_MS = 10_000;
 
@@ -82,6 +83,15 @@ async function ask(asking: Asking, path: string, method?: string, body?: object)
   // A server from before Routines answers with only the Items.
   return Array.isArray(answer) ? { items: answer, routines: [] } : answer;
 }
+
+/** The most recent, about one Item or Routine or, without `of`, everything. */
+export const getHistory = (asking: Asking, of: string | undefined, most: number) =>
+  call<History>(
+    `/api/households/${asking.householdId}/history?most=${most}${of ? `&of=${of}` : ''}`,
+    'GET',
+    undefined,
+    asking.personId,
+  );
 
 export const getEverything = (asking: Asking) => ask(asking, '/items');
 

@@ -163,7 +163,10 @@ export const nextDay = (parts: Part[], from: DateOnly): DateOnly | undefined =>
  * The one to do now, if there is one: today's, then one brought up early, then one still waiting from
  * before. Once another has come round, an older one is Not confirmed.
  */
-export function dueNow(routine: Routine, clock: Clock): Occurrence | undefined {
+export function dueNow(
+  routine: Omit<Routine, 'id' | 'name'>,
+  clock: Clock,
+): Occurrence | undefined {
   const { today } = clock;
   const { remind, cutOff, done } = routine;
   const ahead = addDays(today, remind?.daysBefore ?? 0);
@@ -187,7 +190,11 @@ export function upNext(routine: Routine, clock: Clock): Occurrence | undefined {
 }
 
 /** Whether the Cut-off for that day has passed. */
-export function isOver({ cutOff }: Routine, on: DateOnly, { today, minutes }: Clock): boolean {
+export function isOver(
+  { cutOff }: Pick<Routine, 'cutOff'>,
+  on: DateOnly,
+  { today, minutes }: Clock,
+): boolean {
   if (!cutOff || cutOff === 'never') return false;
   return on < today || (on === today && minutes >= minutesOf(cutOff));
 }
