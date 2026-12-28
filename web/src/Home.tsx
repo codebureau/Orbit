@@ -4,16 +4,30 @@ import type { Household, Item, Person } from '../../shared/src/api.ts';
 import { todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
+import { orbit } from '../../shared/src/orbit.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { attention } from '../../shared/src/supply.ts';
 import { UNREACHABLE } from './api.ts';
-import { ComingCard, type ComingItem, NeedingCard, type NeedingItem } from './Cards.tsx';
+import {
+  ComingCard,
+  type ComingItem,
+  NeedingCard,
+  type NeedingItem,
+  RestingCard,
+} from './Cards.tsx';
+import { Choices } from './Choices.tsx';
 import { ItemSheet } from './ItemSheet.tsx';
 import { ItemsSheet } from './ItemsSheet.tsx';
 import { Orbit } from './Orbit.tsx';
+import { OrbitView } from './OrbitView.tsx';
 import { ReportSheet } from './ReportSheet.tsx';
+import { load, save } from './saved.ts';
 import { Store, type View } from './store.ts';
 
+const VIEWS = [
+  { value: 'cards', label: 'Cards' },
+  { value: 'orbit', label: 'Orbit' },
+] as const;
 const NOTICE_MS = 8000;
 const DOUBLE_TAP_MS = 400;
 const MINUTE_MS = 60_000;
@@ -47,6 +61,11 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   const [open, setOpen] = useState<string>();
   const [reporting, setReporting] = useState(false);
   const [listing, setListing] = useState(false);
+  const [view, setView] = useState<'cards' | 'orbit'>(() =>
+    load('view') === 'orbit' ? 'orbit' : 'cards',
+  );
+  /** In the Orbit view, the Item whose card is showing. */
+  const [picked, setPicked] = useState<string>();
   /** The Item whose sheet is open. */
   const [about, setAbout] = useState<string>();
   const [notice, setNotice] = useState<Notice>();
@@ -94,12 +113,16 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   }
 
   function act(change: Doing | Doing[], next?: Notice, opened = open) {
-    moving(() => {
+    const update = () => {
       acted.current = true;
       for (const one of [change].flat()) store.do(one);
       setNotice(next);
       setOpen(opened);
-    });
+      setPicked([change].flat()[0]?.itemId);
+    };
+    // There, things glide to their new ring instead.
+    if (view === 'orbit') update();
+    else moving(update);
   }
 
   function report(itemId: string, name: string, isNew: boolean) {
@@ -296,6 +319,31 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     setAbout(itemId);
   }
 
+  function look(next: 'cards' | 'orbit') {
+    save('view', next);
+    setView(next);
+  }
+
+  const circling = view === 'orbit' && items && items.length > 0;
+  const sky = circling ? orbit(items, today) : { planets: [], more: 0 };
+  const chosen = items?.find((item) => item.id === picked) ?? sky.planets[0]?.item;
+
+  function cardFor(item: Item) {
+    const needs = needing.find(({ id }) => id === item.id);
+    if (needs) return card(needs);
+    const comes = coming.find(({ id }) => id === item.id);
+    if (comes) return comingCard(comes);
+    return (
+      <RestingCard
+        key={item.id}
+        item={item}
+        today={today}
+        onReport={() => reportItem(item)}
+        onSetUp={() => setAbout(item.id)}
+      />
+    );
+  }
+
   const shown = items?.find((item) => item.id === about);
   const allItems = (
     <button className="quiet all-items" type="button" onClick={() => setListing(true)}>
@@ -313,7 +361,32 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           </button>
         </div>
       )}
-      {items && needing.length + coming.length === 0 && (
+      {items && items.length > 0 && (
+        <div className="view">
+          <Choices label="See home as" options={VIEWS} chosen={view} onChoose={look} />
+        </div>
+      )}
+      {circling && (
+        <div className="cards">
+          <h1 ref={heading} tabIndex={-1}>
+            {needing.length + coming.length > 0 ? needsYou(soon.length) : 'All quiet'}
+          </h1>
+          {connection}
+          <OrbitView
+            planets={sky.planets}
+            today={today}
+            picked={chosen?.id}
+            onPick={(item) => {
+              setPicked(item.id);
+              setOpen(undefined);
+            }}
+          />
+          {chosen && cardFor(chosen)}
+          {sky.more > 0 && <p>And {sky.more} more in All Items.</p>}
+          {allItems}
+        </div>
+      )}
+      {items && !circling && needing.length + coming.length === 0 && (
         <div className="calm">
           <Orbit />
           <h1 ref={heading} tabIndex={-1}>
@@ -324,7 +397,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           {allItems}
         </div>
       )}
-      {needing.length + coming.length > 0 && (
+      {!circling && needing.length + coming.length > 0 && (
         <div className="cards">
           <h1 ref={heading} tabIndex={-1}>
             {needsYou(soon.length)}

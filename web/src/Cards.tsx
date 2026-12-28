@@ -3,7 +3,7 @@ import type { Item } from '../../shared/src/api.ts';
 import { daysFrom } from '../../shared/src/dates.ts';
 import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
-import { usually } from '../../shared/src/supply.ts';
+import { standing, usually } from '../../shared/src/supply.ts';
 import { Choices } from './Choices.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import { DUE_LABEL, LEFT_LABEL, leadQuestion, leftChoices } from './questions.ts';
@@ -256,5 +256,41 @@ export function ComingCard({
         )
       }
     />
+  );
+}
+
+interface RestingProps {
+  item: Item;
+  today: string;
+  onReport: () => void;
+  onSetUp: () => void;
+}
+
+/** Something that needs nothing now. Only the Orbit view shows one. */
+export function RestingCard({ item, today, onReport, onSetUp }: RestingProps) {
+  return (
+    <section className="card" aria-label={item.name}>
+      <h3>
+        {item.name}: {standing(item, today)}
+      </h3>
+      <div className="row">
+        <button
+          className="chip"
+          type="button"
+          aria-label={`Set up: ${item.name}`}
+          onClick={onSetUp}
+        >
+          Set up
+        </button>
+        <button
+          className="quiet"
+          type="button"
+          aria-label={`${item.kind === 'service' ? 'Needed soon' : 'Running low'}: ${item.name}`}
+          onClick={onReport}
+        >
+          {item.kind === 'service' ? 'Needed soon' : 'Running low'}
+        </button>
+      </div>
+    </section>
   );
 }
