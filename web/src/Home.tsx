@@ -355,7 +355,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   );
 
   function gotIt(item: NeedingItem) {
-    const { id: itemId, name, kind, low, supply } = item;
+    const { id: itemId, name, kind, low, supply, past = [] } = item;
     const text = kind === 'service' ? `Done: ${name}` : `Got ${name}`;
     if (low) {
       const lowId = low.id;
@@ -367,7 +367,14 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     }
     const orderId = crypto.randomUUID();
     act(
-      { kind: 'got', itemId, orderId, since: supply?.on ?? today, orders: supply?.orders ?? 0 },
+      {
+        kind: 'got',
+        itemId,
+        orderId,
+        since: supply?.on ?? today,
+        orders: supply?.orders ?? 0,
+        knew: past.map(({ id }) => id),
+      },
       { text, undo: () => act({ kind: 'undoGot', itemId, orderId, supply }) },
     );
   }

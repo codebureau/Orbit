@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { ApiError, Household, Person } from '../../shared/src/api.ts';
 import { isDate, todayIn } from '../../shared/src/dates.ts';
 import { arrivalDay, dealsWith } from '../../shared/src/onItsWay.ts';
-import { checkFact } from '../../shared/src/past.ts';
+import { checkFact, MOST_PAST } from '../../shared/src/past.ts';
 import { arrivedAbout } from '../../shared/src/supply.ts';
 import { acting, body } from './auth.ts';
 import { afterLast, ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
@@ -285,17 +285,31 @@ export function registerOrders(
   /**
    * Got something nobody had reported, so there is no report to close. It leaves alone an order
    * someone else has On its way. `since` and `orders` are the Supply the phone knew of: if some has
-   * been got after that, this is the same one.
+   * been got after that, this is the same one. Never one the phone `knew`, whose date may have been
+   * corrected since.
    */
   app.post<{
     Params: { itemId: string };
-    Body: { id: string; since: string; orders: number; ago: number };
+    Body: { id: string; since: string; orders: number; knew?: string[]; ago: number };
   }>(
     `${base}/items/:itemId/got`,
-    { schema: body({ id, since: { type: 'string' }, orders: { type: 'integer' }, ago }) },
+    {
+      schema: {
+        body: {
+          ...body({ id, since: {}, orders: {}, ago }).body,
+          properties: {
+            id,
+            since: { type: 'string' },
+            orders: { type: 'integer' },
+            knew: { type: 'array', items: id, maxItems: MOST_PAST },
+            ago,
+          },
+        },
+      },
+    },
     (request, reply) => {
       const by = acting(request);
-      const { id: given, since, orders, ago: seconds } = request.body;
+      const { id: given, since, orders, knew = [], ago: seconds } = request.body;
       if (!isDate(since)) return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
       const at = before(seconds);
       const itemId = meaning(request, request.params.itemId);
@@ -321,9 +335,10 @@ export function registerOrders(
             `SELECT id FROM item_order WHERE item_id = ?1 AND undone_at IS NULL
                AND arrived_at IS NOT NULL AND (coalesce(arrived_on, arrived_about) > ?2
                  OR (coalesce(arrived_on, arrived_about) = ?2 AND arrived_at > ?3))
+               AND id NOT IN (SELECT value FROM json_each(?4))
              ORDER BY arrived_at DESC LIMIT 1`,
           )
-          .get(itemId, since, checked);
+          .get(itemId, since, checked, JSON.stringify(knew.map((one) => meaning(request, one))));
         if (other) {
           sameAs(given, by.household, String(other.id));
           return true;
