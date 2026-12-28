@@ -53,12 +53,13 @@ function addDevice(db: Db, personId: string, now: Date): string {
 }
 
 /** Replaces any earlier unused code for this Person. */
-export function createDeviceCode(db: Db, personId: string, now: Date) {
+export function createDeviceCode(db: Db, personId: string, now: Date, askedBy?: string) {
   const code = newCode();
   const expiresAt = new Date(now.getTime() + CODE_MINUTES * 60_000).toISOString();
   db.prepare(
-    'INSERT OR REPLACE INTO device_code (person_id, code_hash, expires_at) VALUES (?, ?, ?)',
-  ).run(personId, hashCode(code), expiresAt);
+    `INSERT OR REPLACE INTO device_code (person_id, code_hash, expires_at, device_id)
+     VALUES (?, ?, ?, ?)`,
+  ).run(personId, hashCode(code), expiresAt, askedBy ?? null);
   return { code, expiresAt };
 }
 

@@ -44,14 +44,25 @@ async function call<T>(url: string, method = 'GET', body?: object, personId?: st
 }
 
 export const getSession = () => call<Session>('/api/session');
-export const newDeviceCode = () => call<DeviceCode>('/api/device-codes', 'POST');
-export const listDevices = () => call<Device[]>('/api/devices');
-export const removeDevice = (id: string) => call<Device[]>(`/api/devices/${id}`, 'DELETE');
-export const getPush = () => call<PushState>('/api/push');
-export const savePush = (to: { endpoint: string; p256dh: string; auth: string }) =>
-  call<void>('/api/push', 'PUT', to);
-export const removePush = () => call<void>('/api/push', 'DELETE');
-export const testPush = () => call<{ seconds: number }>('/api/push/test', 'POST');
+
+// These say whose page is asking. The server refuses if someone else has since signed in here.
+export const newDeviceCode = (personId: string) =>
+  call<DeviceCode>('/api/device-codes', 'POST', undefined, personId);
+export const listDevices = (personId: string) =>
+  call<Device[]>('/api/devices', 'GET', undefined, personId);
+export const removeDevice = (personId: string, id: string) =>
+  call<Device[]>(`/api/devices/${id}`, 'DELETE', undefined, personId);
+export const getPush = (personId: string) =>
+  call<PushState>('/api/push', 'GET', undefined, personId);
+export const savePush = (
+  personId: string,
+  to: { endpoint: string; p256dh: string; auth: string },
+) => call<void>('/api/push', 'PUT', to, personId);
+export const removePush = (personId: string) =>
+  call<void>('/api/push', 'DELETE', undefined, personId);
+export const testPush = (personId: string) =>
+  call<{ seconds: number }>('/api/push/test', 'POST', undefined, personId);
+
 export const signIn = (code: string) => call<void>('/api/devices', 'POST', { code });
 export const setUp = (details: { code: string; personName: string; householdName: string }) =>
   call<void>('/api/setup', 'POST', {

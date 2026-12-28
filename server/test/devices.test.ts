@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Device } from '../../shared/src/api.ts';
 import { buildApp } from '../src/app.ts';
 import { type Db, openDb } from '../src/db.ts';
@@ -112,6 +112,45 @@ test('a removed device cannot sign in again with a code it asked for', async () 
   const { code } = (await call('POST', '/api/device-codes', lost)).json();
   await call('DELETE', `/api/devices/${await other()}`);
   expect(redeemDeviceCode(db, code, clock)).toBeUndefined();
+});
+
+test('a code asked for on the device in hand still works after removing another', async () => {
+  add();
+  const { code } = (await call('POST', '/api/device-codes')).json();
+  await call('DELETE', `/api/devices/${await other()}`);
+  expect(redeemDeviceCode(db, code, clock)).toBeDefined();
+});
+
+test('a device that has had reminders can be removed', async () => {
+  add();
+  const id = (await other()) ?? '';
+  db.exec(`INSERT INTO reminder (id, person_id, household_id, kind, due_at, expires_at)
+    SELECT 'r', person_id, household_id, 'summary', '2026-03-01', '2026-03-02' FROM household_person`);
+  db.prepare('INSERT INTO reminder_device VALUES (?, ?, ?)').run('r', id, '2026-03-01');
+  expect((await call('DELETE', `/api/devices/${id}`)).statusCode).toBe(200);
+});
+
+test('a name is kept if the device stops saying what it is', async () => {
+  await list();
+  await call('GET', '/api/session', phone, 'Something new');
+  clock = new Date('2026-03-03T09:00:00Z');
+  await call('GET', '/api/session', phone, 'Something new');
+  expect(db.prepare('SELECT name FROM device').get()?.name).toBe('Chrome on Android');
+});
+
+test('a clock that was ahead is put right the next time it is used', async () => {
+  clock = new Date('2027-03-02T09:00:00Z');
+  await list();
+  clock = new Date('2026-03-02T09:00:00Z');
+  expect((await list())[0]?.lastUsedAt).toBe('2026-03-02T09:00:00.000Z');
+});
+
+test('Orbit still opens when nothing can be written', async () => {
+  const complain = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  db.exec('PRAGMA query_only = 1');
+  expect((await call('GET', '/api/session')).json()).toMatchObject({ state: 'signed_in' });
+  expect(complain).toHaveBeenCalled();
+  complain.mockRestore();
 });
 
 test('the device in use cannot be removed by mistake', async () => {

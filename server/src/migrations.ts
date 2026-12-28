@@ -129,4 +129,8 @@ export const migrations: readonly string[] = [
   ALTER TABLE device ADD COLUMN name TEXT;
   ALTER TABLE device ADD COLUMN last_used_at TEXT;
   `,
+  // 6: which device asked for a code, so removing that device cancels it. Null if the server made it.
+  `
+  ALTER TABLE device_code ADD COLUMN device_id TEXT REFERENCES device (id);
+  `,
 ];

@@ -32,16 +32,50 @@ test('a signed-in device adds another, which stays signed in', async ({ page, br
   await page.reload();
   await page.getByRole('button', { name: 'Alex' }).click();
   const mine = page.getByRole('region', { name: 'Your devices' });
-  await expect(mine.getByText('This device')).toBeVisible();
+  await expect(mine.getByText('This device', { exact: true })).toBeVisible();
   await expect(mine.getByText('Last used today')).toBeVisible();
   await mine.getByRole('button', { name: 'Remove Chrome on Android' }).click();
   await page.screenshot({ path: info.outputPath('devices.png'), fullPage: true });
+  await expect(mine.getByRole('button', { name: 'Sign it out' })).toBeFocused();
   await mine.getByRole('button', { name: 'Keep it' }).click();
+  await expect(mine.getByRole('button', { name: 'Remove Chrome on Android' })).toBeFocused();
   await mine.getByRole('button', { name: 'Remove Chrome on Android' }).click();
+  // The answer is lost, but it worked.
+  await page.route('**/api/devices/*', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
   await mine.getByRole('button', { name: 'Sign it out' }).click();
   await expect(mine.getByRole('status')).toContainText('signed out');
   await expect(mine.getByRole('button')).toHaveCount(0);
+  await expect(mine.getByRole('heading')).toBeFocused();
   await phone.reload();
   await expect(phone.getByRole('heading', { name: 'Sign in this device' })).toBeVisible();
   await other.close();
+
+  // A page left open from before someone else signed in shows nothing of theirs.
+  await page.route('**/api/session', (route) =>
+    route.fulfill({
+      json: { state: 'signed_in', person: { id: 'sam', name: 'Sam' }, households: [] },
+    }),
+  );
+  await page.reload();
+  await page.getByRole('button', { name: 'Sam' }).click();
+  await expect(mine.getByRole('status')).toContainText('signed out');
+  await expect(mine.getByText('This device', { exact: true })).toHaveCount(0);
+
+  // Narrow, with large text.
+  await page.unroute('**/api/session');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.reload();
+  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+  await page.getByRole('button', { name: 'Alex' }).click();
+  await expect(mine.getByText('This device', { exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('narrow.png'), animations: 'disabled' });
+  const wide = await page.evaluate(() =>
+    [...document.querySelectorAll('main, dialog, dialog *')]
+      .filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline')
+      .map((e) => `${e.tagName} ${e.className} ${e.scrollWidth}>${e.clientWidth}`),
+  );
+  expect(wide).toEqual([]);
 });

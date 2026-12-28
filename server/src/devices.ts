@@ -33,10 +33,16 @@ const NOTE_EVERY_MS = 60 * 60 * 1000;
 /** Notes that a device is being used, at most once an hour so that reading rarely writes. */
 export function noteUse(db: Db, deviceId: string, userAgent: string | undefined, now: Date): void {
   const recently = new Date(now.getTime() - NOTE_EVERY_MS).toISOString();
-  db.prepare(
-    `UPDATE device SET last_used_at = ?1, name = coalesce(?2, name)
-     WHERE id = ?3 AND (last_used_at IS NULL OR last_used_at <= ?4 OR name IS NOT coalesce(?2, name))`,
-  ).run(now.toISOString(), deviceName(userAgent) ?? null, deviceId, recently);
+  try {
+    db.prepare(
+      `UPDATE device SET last_used_at = ?1, name = coalesce(?2, name)
+     WHERE id = ?3 AND (last_used_at IS NULL OR last_used_at <= ?4 OR last_used_at > ?1
+       OR name IS NOT coalesce(?2, name))`,
+    ).run(now.toISOString(), deviceName(userAgent) ?? null, deviceId, recently);
+  } catch (error) {
+    // Not worth stopping someone from seeing what they came for.
+    console.warn(`A device's use was not noted: ${(error as Error).message}`);
+  }
 }
 
 function devicesOf(db: Db, personId: string, current: string): Device[] {
@@ -63,11 +69,11 @@ function removeDevice(db: Db, personId: string, deviceId: string): boolean {
   return transaction(db, () => {
     const own = db.prepare('SELECT 1 FROM device WHERE id = ? AND person_id = ?');
     if (!own.get(deviceId, personId)) return false;
+    // It may have asked for a code to sign in again with. One asked for elsewhere still works.
+    db.prepare('DELETE FROM device_code WHERE device_id = ?').run(deviceId);
     db.prepare('DELETE FROM reminder_device WHERE device_id = ?').run(deviceId);
     db.prepare('DELETE FROM push_device WHERE device_id = ?').run(deviceId);
     db.prepare('DELETE FROM device WHERE id = ?').run(deviceId);
-    // It may have asked for a code to sign in again with.
-    db.prepare('DELETE FROM device_code WHERE person_id = ?').run(personId);
     return true;
   });
 }
