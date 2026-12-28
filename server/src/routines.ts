@@ -1,9 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ApiError } from '../../shared/src/api.ts';
 import { MOST_PORTION_HALVES } from '../../shared/src/counting.ts';
-import { isDate, todayIn } from '../../shared/src/dates.ts';
+import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
-import { isPattern, isTime } from '../../shared/src/routines.ts';
+import { FURTHEST_MOVE_DAYS, isPattern, isTime } from '../../shared/src/routines.ts';
 import { acting, body, text } from './auth.ts';
 import { ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
@@ -284,6 +284,47 @@ export function registerRoutines(
            cut_off_set_at = max(coalesce(cut_off_set_at, ''), ?)
          WHERE id = ? AND (cut_off_set_at IS NULL OR cut_off_set_at <= ?)`,
       ).run(value, acting(request).person.id, at.toISOString(), routineId ?? '', orJustAfter(at));
+      return answer(request, reply, routineId !== undefined);
+    },
+  );
+
+  /** Moves or swaps one occurrence. The latest anyone said counts. */
+  app.put<{
+    Params: { routineId: string; on: string };
+    Body: { to: string; parts: string[] | null; ago: number };
+  }>(
+    `${base}/routines/:routineId/once/:on`,
+    {
+      schema: body({
+        to: { type: 'string' },
+        parts: { type: 'array', nullable: true, minItems: 1, maxItems: 20, items: id },
+        ago,
+      }),
+    },
+    (request, reply) => {
+      const { on } = request.params;
+      const { to, parts } = request.body;
+      if (!isDate(on) || !isDate(to) || Math.abs(daysFrom(on, to)) > FURTHEST_MOVE_DAYS) {
+        return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
+      }
+      const routineId = current(request);
+      if (routineId) {
+        const at = before(request.body.ago);
+        db.prepare(
+          `INSERT INTO routine_once (routine_id, on_date, to_date, parts, set_at, set_by)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT DO UPDATE SET to_date = excluded.to_date, parts = excluded.parts,
+             set_by = excluded.set_by, set_at = max(set_at, excluded.set_at) WHERE set_at <= ?`,
+        ).run(
+          routineId,
+          on,
+          to,
+          parts && JSON.stringify(parts),
+          at.toISOString(),
+          acting(request).person.id,
+          orJustAfter(at),
+        );
+      }
       return answer(request, reply, routineId !== undefined);
     },
   );

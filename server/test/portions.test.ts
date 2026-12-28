@@ -300,3 +300,32 @@ test('only whole halves, of an Item in the same Household, can be used', async (
   await send('POST', `/items/${theirs}/count`, { id: randomUUID(), halves: 2, ago: 0 }, 404);
   await send('POST', `/items/${tablets}/count`, { id: randomUUID(), halves: -1, ago: 0 }, 400);
 });
+
+test('moving one occurrence moves when its Portions are used', async () => {
+  await count(12);
+  await now();
+  const instead = { to: '2026-02-09', parts: null };
+  await both(
+    { kind: 'once', routineId: routine, once: { on: '2026-02-05', ...instead } },
+    'PUT',
+    `/routines/${routine}/once/2026-02-05`,
+    { ...instead, ago: 0 },
+  );
+  on('2026-02-09');
+  expect(await now()).toBe(12);
+  expect(phone.items[0]?.uses?.[0]?.once).toHaveLength(1);
+  on('2026-02-10');
+  expect(await now()).toBe(9);
+  on('2026-02-20');
+  expect(await now()).toBe(6);
+  // The phone alone, from a move that brings running short closer.
+  const last = { on: '2026-04-02', to: '2026-03-30', parts: null };
+  const change = {
+    kind: 'once',
+    routineId: routine,
+    once: last,
+    id: 'x',
+    at: clock.getTime(),
+  } as const;
+  expect(applyTo(phone, change, zone).items.map(runsOutOn)).toEqual(['2026-03-30']);
+});

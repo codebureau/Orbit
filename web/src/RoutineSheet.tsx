@@ -3,21 +3,26 @@ import type { Item } from '../../shared/src/api.ts';
 import { amount, type Portion } from '../../shared/src/counting.ts';
 import { type Clock, dayName } from '../../shared/src/dates.ts';
 import {
+  dueNow,
   everyName,
   isPattern,
   LONGEST_EVERY,
   nextDay,
+  type Once,
   type Part,
+  partNames,
   type Remind,
   type Routine,
   routinePlan,
   timeName,
   type Unit,
+  upNext,
 } from '../../shared/src/routines.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
 import { Choices } from './Choices.tsx';
 import { type Counting, countSteps, PortionAsk, unitStep, WordAsk } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
+import { OnceAsk } from './OnceAsk.tsx';
 import { type Step, Steps } from './Steps.tsx';
 
 type Pattern = Pick<Part, 'every' | 'unit'>;
@@ -27,6 +32,7 @@ type Doing =
   | { kind: 'removePart'; partId: string }
   | { kind: 'remind'; remind: Remind }
   | { kind: 'cutOff'; value: string }
+  | { kind: 'once'; once: Once }
   | { kind: 'setPortion'; version: string; portion: NewPortion }
   | { kind: 'removePortion'; portionId: string };
 type NewPortion = Omit<Portion, 'from' | 'until'>;
@@ -125,11 +131,12 @@ export function RoutineSheet({
 
 function stepsFor(
   routine: Routine,
-  { today }: Clock,
+  clock: Clock,
   turns: boolean | undefined,
   setTurns: (turns: boolean) => void,
   say: (change: Doing) => void,
 ): Step[] {
+  const { today } = clock;
   const parts = routine.parts.filter(({ until }) => !until);
   const named = parts[0] ? parts[0].name !== null : turns;
   const save = (part: NewPart) => say({ kind: 'setPart', version: crypto.randomUUID(), part });
@@ -184,6 +191,22 @@ function stepsFor(
     });
   }
   if (parts.length === 0) return steps;
+  const next = dueNow(routine, clock) ?? upNext(routine, clock);
+  if (next) {
+    steps.push({
+      id: 'once',
+      fact: 'Next time',
+      known: sentence([dayName(next.on, today), partNames(next.parts)].filter(Boolean).join(', ')),
+      ask: (
+        <OnceAsk
+          routine={routine}
+          occurrence={next}
+          today={today}
+          onOnce={(once) => say({ kind: 'once', once })}
+        />
+      ),
+    });
+  }
   return [
     ...steps,
     {

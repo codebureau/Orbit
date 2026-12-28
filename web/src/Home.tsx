@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { Household, Item, Person } from '../../shared/src/api.ts';
-import { clockIn } from '../../shared/src/dates.ts';
+import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
 import { orbit } from '../../shared/src/orbit.ts';
-import { adviseRoutine, dueNow, type Occurrence, type Routine } from '../../shared/src/routines.ts';
+import {
+  adviseRoutine,
+  dueNow,
+  type Occurrence,
+  type Once,
+  type Routine,
+} from '../../shared/src/routines.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { attention } from '../../shared/src/supply.ts';
 import { UNREACHABLE } from './api.ts';
@@ -161,6 +167,22 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       { kind: 'done', routineId, doneId, on },
       { text: `Done: ${name}`, undo: () => act({ kind: 'undoDone', routineId, doneId, on }) },
       '',
+    );
+  }
+
+  /** Says what became of it, because its card may have gone. */
+  function changeOnce(routine: Routine, once: Once) {
+    const { id: routineId, name } = routine;
+    const before = routine.once?.find(({ on }) => on === once.on);
+    const now = before ?? { on: once.on, to: once.on, parts: null };
+    const moved = once.to !== now.to;
+    act(
+      { kind: 'once', routineId, once },
+      {
+        text: moved ? `${name}: ${dayName(once.to, today)}, just this time` : `Changed: ${name}`,
+        undo: () => act({ kind: 'once', routineId, once: now }),
+      },
+      moved ? '' : routineId,
     );
   }
 
@@ -387,7 +409,10 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
         problem !== undefined && waiting.some((c) => 'routineId' in c && c.routineId === routine.id)
       }
       onSetUp={() => setAboutRoutine(routine)}
+      occurrence={occurrence}
+      today={today}
       onDone={() => done(routine, occurrence)}
+      onOnce={(once) => changeOnce(routine, once)}
     />
   ));
   const needed = soon.length + due.length;

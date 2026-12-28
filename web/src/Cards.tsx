@@ -2,12 +2,13 @@ import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from
 import type { Item } from '../../shared/src/api.ts';
 import { daysFrom } from '../../shared/src/dates.ts';
 import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
-import type { Doing, Routine } from '../../shared/src/routines.ts';
+import type { Doing, Occurrence, Once, Routine } from '../../shared/src/routines.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { standing, usually } from '../../shared/src/supply.ts';
 import { Choices } from './Choices.tsx';
 import { CountAsk } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
+import { OnceAsk } from './OnceAsk.tsx';
 import { DUE_LABEL, LEFT_LABEL, leadQuestion, leftChoices } from './questions.ts';
 
 const LASTS = [
@@ -269,18 +270,33 @@ export function ComingCard({
 interface RoutineProps extends Pick<CardProps, 'open' | 'unsent' | 'onToggle' | 'onSetUp'> {
   routine: Routine;
   doing: Doing;
+  occurrence: Occurrence;
+  today: string;
   onDone: () => void;
+  onOnce: (once: Once) => void;
 }
 
 /** A Routine that is for doing now. */
-export function RoutineCard({ routine, doing, onDone, ...common }: RoutineProps) {
+export function RoutineCard({
+  routine,
+  doing,
+  occurrence,
+  today,
+  onDone,
+  onOnce,
+  ...common
+}: RoutineProps) {
   return (
     <Card
       id={routine.id}
       name={routine.name}
       {...doing}
       {...common}
-      questions={null}
+      questions={
+        common.open && (
+          <OnceAsk routine={routine} occurrence={occurrence} today={today} onOnce={onOnce} />
+        )
+      }
       actions={
         <button
           className="primary"

@@ -59,6 +59,28 @@ test('parts that take turns are set up one question at a time, then done with on
   await expect(sheet(page).getByRole('button', { name: /Bins/ })).toContainText('General waste');
 });
 
+test('one occurrence can be moved and swapped, just that time', async ({ page }, info) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await sheet(page).getByRole('button', { name: /Bins/ }).click();
+  const next = sheet(page).getByRole('button', { name: /^Next time/ });
+  await next.click();
+  await pick(page, 'Recycling');
+  // Not due that week, so this adds it.
+  await expect(next).toContainText('general waste and recycling');
+  await next.click();
+  await sheet(page).getByLabel('Another day').fill(day(9));
+  await page.screenshot({ path: info.outputPath('once.png'), animations: 'disabled' });
+  await pick(page, 'Save');
+  await expect(sheet(page).getByRole('status')).toContainText('general waste');
+  await page.reload();
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await sheet(page).getByRole('button', { name: /Bins/ }).click();
+  await next.click();
+  await pick(page, 'Back to usual');
+  await expect(next).not.toContainText('recycling');
+});
+
 test('a wrong day can be put right, and a part removed', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Everything' }).click();
@@ -117,4 +139,15 @@ test('a Routine can be removed, and that can be undone', async ({ page }) => {
   await expect(card(page, 'Water plants')).toBeHidden();
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(card(page, 'Water plants')).toBeVisible();
+  // And moved from its card.
+  const water = card(page, 'Water plants');
+  if (await water.getByLabel('Another day').isHidden()) {
+    await water.getByRole('button', { name: 'Change' }).click();
+  }
+  await water.getByLabel('Another day').fill(day(2));
+  await water.getByRole('button', { name: 'Save' }).click();
+  await expect(water).toBeHidden();
+  await expect(page.getByText('just this time')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(water).toBeVisible();
 });

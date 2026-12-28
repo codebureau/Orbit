@@ -8,6 +8,8 @@ const STAYS_DAYS = 3;
 /** The Daily summary, in minutes after midnight. */
 export const SUMMARY_AT = 8 * 60;
 /** Far enough ahead to find the next of anything. */
+/** Further than this isn't the same occurrence. */
+export const FURTHEST_MOVE_DAYS = 60;
 export const LONGEST_GAP_DAYS = 800;
 
 export type Unit = 'day' | 'week' | 'month';
@@ -37,6 +39,18 @@ export interface Routine {
   done: DateOnly[];
   /** What it uses each time. Missing if this phone last heard from an older Orbit. */
   portions?: Portion[];
+  /** Occurrences moved or swapped, just that time. */
+  once?: Once[];
+}
+
+/** One occurrence that is different from the pattern, which carries on as before. */
+export interface Once {
+  /** The day it was to be. */
+  on: DateOnly;
+  /** The day it is instead, which can be the same. */
+  to: DateOnly;
+  /** The parts due instead, by id. Null for those the pattern says. */
+  parts: string[] | null;
 }
 
 export interface Remind {
@@ -48,6 +62,8 @@ export interface Remind {
 export interface Occurrence {
   on: DateOnly;
   parts: Part[];
+  /** The day the pattern says, if it has been moved. */
+  was?: DateOnly;
 }
 
 /** A date with no time, so clocks changing never moves it. The 31st is the last day of a short month. */
@@ -78,17 +94,52 @@ function daysOf(part: Part, from: DateOnly, to: DateOnly): DateOnly[] {
 
 /** Every time it comes round from one day to another, both included, soonest first. */
 export function occurrences(
-  { parts }: Pick<Routine, 'parts'>,
+  { parts, once = [] }: Pick<Routine, 'parts' | 'once'>,
   from: DateOnly,
   to: DateOnly,
 ): Occurrence[] {
+  const usual = byPattern(parts, from, to).filter(({ on }) => !once.some((one) => one.on === on));
+  const changed = once
+    .filter((one) => one.to >= from && one.to <= to)
+    .flatMap((one) =>
+      // Nothing, if the pattern has since changed so that it no longer comes round then.
+      byPattern(parts, one.on, one.on).map(
+        (occurrence): Occurrence => ({
+          on: one.to,
+          parts: instead(parts, one) ?? occurrence.parts,
+          ...(one.to !== one.on && { was: one.on }),
+        }),
+      ),
+    );
+  const all = new Map<DateOnly, Occurrence>();
+  for (const next of [...usual, ...changed]) {
+    const there = all.get(next.on);
+    // Moved to a day that has its own: both are done together.
+    all.set(next.on, there ? { ...there, parts: both(there.parts, next.parts) } : next);
+  }
+  return [...all.values()].sort((a, b) => a.on.localeCompare(b.on));
+}
+
+const both = (some: Part[], others: Part[]) => [
+  ...some,
+  ...others.filter(({ id }) => !some.some((part) => part.id === id)),
+];
+
+function byPattern(parts: Part[], from: DateOnly, to: DateOnly): Occurrence[] {
   const due = new Map<DateOnly, Part[]>();
   for (const part of parts) {
     for (const day of daysOf(part, from, to)) due.set(day, [...(due.get(day) ?? []), part]);
   }
-  return [...due]
-    .map(([on, those]) => ({ on, parts: those }))
-    .sort((a, b) => a.on.localeCompare(b.on));
+  return [...due].map(([on, those]) => ({ on, parts: those }));
+}
+
+/** The parts chosen for one time, if there still are any. */
+function instead(parts: Part[], { on, parts: chosen }: Once): Part[] | undefined {
+  const those = parts.filter(
+    ({ id, until }) => chosen?.includes(id) && (until === null || until > on),
+  );
+  const latest = those.filter(({ id }, at) => !those.slice(at + 1).some((part) => part.id === id));
+  return latest.length > 0 ? latest : undefined;
 }
 
 /** The next day any of these come round. */
@@ -151,7 +202,7 @@ export interface Doing {
 /** What to tell someone about one that is for doing now. */
 export function adviseRoutine(
   routine: Routine,
-  { on, parts }: Occurrence,
+  { on, parts, was }: Occurrence,
   today: DateOnly,
   items: Pick<Item, 'id' | 'unit'>[] = [],
 ): Doing {
@@ -160,6 +211,7 @@ export function adviseRoutine(
   const headline =
     on < today ? `${what ? `${what}, ` : ''}was due ${day}` : `${what} ${day}`.trim();
   const { cutOff } = routine;
+  const moved = was && `Moved from ${dayName(was, today)}, just this time.`;
   const amounts = portionNames(routine, on, items);
   const until =
     cutOff && cutOff !== 'never'
@@ -167,7 +219,7 @@ export function adviseRoutine(
       : '';
   return {
     headline,
-    detail: [amounts && `${sentence(amounts)}.`, until].filter(Boolean).join(' '),
+    detail: [amounts && `${sentence(amounts)}.`, until, moved].filter(Boolean).join(' '),
   };
 }
 

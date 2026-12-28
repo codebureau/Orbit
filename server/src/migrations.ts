@@ -289,4 +289,18 @@ export const migrations: readonly string[] = [
   -- Set if someone said how many there were, rather than for how long.
   ALTER TABLE supply_check ADD COLUMN halves INTEGER;
   `,
+  // 15: one occurrence moved to another day, or with other parts due
+  `
+  CREATE TABLE routine_once (
+    routine_id TEXT NOT NULL REFERENCES routine (id),
+    -- The day the pattern says.
+    on_date TEXT NOT NULL,
+    to_date TEXT NOT NULL,
+    -- A JSON list of part ids, or null for those the pattern says.
+    parts TEXT,
+    set_at TEXT NOT NULL,
+    set_by TEXT NOT NULL REFERENCES person (id),
+    PRIMARY KEY (routine_id, on_date)
+  ) STRICT, WITHOUT ROWID;
+  `,
 ];

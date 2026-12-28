@@ -44,7 +44,7 @@ const at = (today: string, time = '09:00') => {
   const [hours = 0, minutes = 0] = time.split(':').map(Number);
   return { today, minutes: hours * 60 + minutes };
 };
-const days = (routine: Pick<Routine, 'parts'>, from: string, to: string) =>
+const days = (routine: Pick<Routine, 'parts' | 'once'>, from: string, to: string) =>
   occurrences(routine, from, to).map(({ on, parts }) => [on, ...parts.map(({ name }) => name)]);
 
 test('each part comes round at its own frequency, across a clock change', () => {
@@ -192,4 +192,55 @@ test('it says so if the reminder would come too late to matter', () => {
   expect(plan('09:59')).toContain('bring it up on Thursday at 9:59am');
   expect(plan(null)).toContain('bring it up on Thursday');
   expect(plan('19:00', 1)).toContain('bring it up on Wednesday at 7pm');
+});
+
+test('one occurrence can be moved, and the pattern carries on', () => {
+  const moved: Routine = { ...bins, once: [{ on: '2026-03-12', to: '2026-03-13', parts: null }] };
+  expect(days(moved, '2026-03-05', '2026-03-26')).toEqual([
+    ['2026-03-05', 'general waste'],
+    ['2026-03-13', 'general waste', 'recycling'],
+    ['2026-03-19', 'general waste'],
+    ['2026-03-26', 'general waste', 'recycling'],
+  ]);
+  // Whichever side of the days asked about it was moved from or to.
+  expect(days(moved, '2026-03-13', '2026-03-13')).toHaveLength(1);
+  expect(days(moved, '2026-03-12', '2026-03-12')).toEqual([]);
+  expect(dueNow(moved, at('2026-03-11', '19:00'))).toBeUndefined();
+  const due = dueNow(moved, at('2026-03-12', '19:00'));
+  expect(due).toMatchObject({ on: '2026-03-13', was: '2026-03-12' });
+  if (!due) return;
+  expect(adviseRoutine(moved, due, '2026-03-12').detail).toBe(
+    'Until about 10am tomorrow. Moved from today, just this time.',
+  );
+});
+
+test('the parts due can be swapped for one time, even for one that has not started', () => {
+  const once = (parts: string[], to = '2026-03-05') => ({
+    ...bins,
+    once: [{ on: '2026-03-05', to, parts }],
+  });
+  expect(days(once(['recycling']), '2026-03-05', '2026-03-12')).toEqual([
+    ['2026-03-05', 'recycling'],
+    ['2026-03-12', 'general waste', 'recycling'],
+  ]);
+  // A part removed since leaves what the pattern says.
+  expect(days(once(['gone']), '2026-03-05', '2026-03-05')).toEqual([
+    ['2026-03-05', 'general waste'],
+  ]);
+  const [waste, recycling] = bins.parts as [Part, Part];
+  const ended = { ...once(['recycling']), parts: [waste, { ...recycling, until: '2026-03-02' }] };
+  expect(days(ended, '2026-03-05', '2026-03-05')).toEqual([['2026-03-05', 'general waste']]);
+  // Moved to a day that has its own, they are done together.
+  expect(days(once(['recycling'], '2026-03-12'), '2026-03-05', '2026-03-12')).toEqual([
+    ['2026-03-12', 'general waste', 'recycling'],
+  ]);
+});
+
+test('a move is forgotten if the pattern no longer comes round that day', () => {
+  const once = [{ on: '2026-03-12', to: '2026-03-13', parts: null }];
+  const parts = [part('general waste', { startsOn: '2026-03-03' })];
+  expect(days({ parts, once }, '2026-03-10', '2026-03-17')).toEqual([
+    ['2026-03-10', 'general waste'],
+    ['2026-03-17', 'general waste'],
+  ]);
 });

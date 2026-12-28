@@ -4,7 +4,7 @@ import { type Portion, usesOf } from './counting.ts';
 import { todayIn } from './dates.ts';
 import { sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
-import type { Part, Remind, Routine } from './routines.ts';
+import type { Once, Part, Remind, Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
 import { afterCounting, afterGetting, afterSaying, arrivedAbout } from './supply.ts';
 
@@ -27,6 +27,8 @@ export type RoutineChange = Kept & { routineId: string } & (
     | { kind: 'removePortion'; portionId: string }
     | { kind: 'remind'; remind: Remind }
     | { kind: 'cutOff'; value: string }
+    /** Moves or swaps one occurrence. To put it back: the day it was, and null. */
+    | { kind: 'once'; once: Once }
     | { kind: 'done'; doneId: string; on: string }
     | { kind: 'undoDone'; doneId: string; on: string }
     | { kind: 'removeRoutine' }
@@ -115,6 +117,7 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
           cutOff: null,
           done: [],
           portions: [],
+          once: [],
         },
       ];
     case 'setPart':
@@ -136,6 +139,12 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
       return edit(() => ({ remind: change.remind }));
     case 'cutOff':
       return edit(() => ({ cutOff: change.value }));
+    case 'once':
+      return edit(({ once = [] }) => ({
+        once: [...once.filter(({ on }) => on !== change.once.on), change.once].sort((a, b) =>
+          a.on.localeCompare(b.on),
+        ),
+      }));
     case 'done':
       return edit(({ done }) => ({ done: [...new Set([...done, change.on])].sort() }));
     case 'undoDone':

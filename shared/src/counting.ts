@@ -1,5 +1,5 @@
 import { addDays, type DateOnly, dayName } from './dates.ts';
-import { LONGEST_GAP_DAYS, occurrences, type Part, type Routine } from './routines.ts';
+import { LONGEST_GAP_DAYS, type Once, occurrences, type Part, type Routine } from './routines.ts';
 
 // Supply of something a Routine uses. Kept in halves, so half a tablet is exact (ADR-0003).
 
@@ -18,6 +18,7 @@ export interface Portion {
 /** What one Routine takes from an Item, and when. */
 export interface Use {
   parts: Part[];
+  once?: Once[];
   portions: Pick<Portion, 'halves' | 'from' | 'until'>[];
   done: DateOnly[];
 }
@@ -33,9 +34,9 @@ export const MOST_HALVES = 2 * 9999;
 export const MOST_PORTION_HALVES = 2 * 99;
 
 export const usesOf = (routines: Routine[], itemId: string): Use[] =>
-  routines.flatMap(({ parts, done, portions = [] }) => {
+  routines.flatMap(({ parts, once, done, portions = [] }) => {
     const own = portions.filter((portion) => portion.itemId === itemId);
-    return own.length > 0 ? [{ parts, done, portions: own }] : [];
+    return own.length > 0 ? [{ parts, once, done, portions: own }] : [];
   });
 
 const applies = ({ from, until }: Use['portions'][number], day: DateOnly) =>

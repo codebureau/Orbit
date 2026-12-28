@@ -93,8 +93,9 @@ function planRoutines(
 function lastSetUp(db: Db, routineId: string): string {
   const row = db
     .prepare(
-      `SELECT max(coalesce(remind_set_at, ''), coalesce(
-         (SELECT max(set_at) FROM routine_part WHERE routine_id = routine.id), '')) AS at
+      `SELECT max(coalesce(remind_set_at, ''),
+         coalesce((SELECT max(set_at) FROM routine_part WHERE routine_id = routine.id), ''),
+         coalesce((SELECT max(set_at) FROM routine_once WHERE routine_id = routine.id), '')) AS at
        FROM routine WHERE id = ?`,
     )
     .get(routineId);

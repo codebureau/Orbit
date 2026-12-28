@@ -116,6 +116,10 @@ function sendRoutineChange(send: Sending, change: RoutineChange, ago: number) {
       return send('PUT', `${routine}/reminder`, { ...change.remind, ago });
     case 'cutOff':
       return send('PUT', `${routine}/cut-off`, { value: change.value, ago });
+    case 'once': {
+      const { on, ...instead } = change.once;
+      return send('PUT', `${routine}/once/${on}`, { ...instead, ago });
+    }
     case 'done':
       return send('POST', `${routine}/done`, { id: change.doneId, on: change.on, ago });
     case 'undoDone':

@@ -1,7 +1,7 @@
 import type { Household } from '../../shared/src/api.ts';
 import type { Portion } from '../../shared/src/counting.ts';
 import { addDays, todayIn } from '../../shared/src/dates.ts';
-import type { Part, Routine } from '../../shared/src/routines.ts';
+import type { Once, Part, Routine } from '../../shared/src/routines.ts';
 import type { Db } from './db.ts';
 
 /** Anything older no longer shows on the home screen. */
@@ -29,6 +29,11 @@ export function routinesOf(
        ORDER BY rowid`,
     )
     .all(householdId, since);
+  const once = db
+    .prepare(
+      `SELECT * FROM routine_once WHERE ${own} AND max(on_date, to_date) >= ? ORDER BY on_date`,
+    )
+    .all(householdId, since);
   const done = db
     .prepare(
       `SELECT DISTINCT routine_id, on_date FROM routine_done
@@ -45,6 +50,7 @@ export function routinesOf(
       id: String(row.id),
       name: String(row.name),
       parts: parts.filter((part) => part.routine_id === row.id).map(partOf),
+      once: once.filter((one) => one.routine_id === row.id).map(onceOf),
       portions: portions.filter((portion) => portion.routine_id === row.id).map(portionOf),
       remind:
         row.remind_days_before === null
@@ -68,6 +74,12 @@ export const partOf = (row: Row): Part => ({
   unit: row.unit as Part['unit'],
   startsOn: String(row.starts_on),
   until: text(row.until_on),
+});
+
+export const onceOf = (row: Row): Once => ({
+  on: String(row.on_date),
+  to: String(row.to_date),
+  parts: row.parts === null ? null : JSON.parse(String(row.parts)),
 });
 
 export const portionOf = (row: Row): Portion => ({

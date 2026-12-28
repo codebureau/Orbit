@@ -240,3 +240,34 @@ test('the phone works out the same as the server', async () => {
   });
   await both({ kind: 'removeRoutine' }, 'PUT', `/routines/${bins}/removed`, { ago: 0 });
 });
+
+test('one occurrence can be moved or swapped, and a late change doesn’t replace a newer one', async () => {
+  let phone: Everything = (await send('GET', '/items')).json();
+  const once = async (to: string, parts: string[] | null, ago = 0) => {
+    const instead = { to, parts, ago };
+    const routine = await after('PUT', `/routines/${bins}/once/2026-03-05`, instead);
+    if (ago === 0) {
+      const change = { kind: 'once', once: { on: '2026-03-05', to, parts } } as const;
+      phone = applyTo(phone, { ...change, id: 'c', at: clock.getTime(), routineId: bins }, zone);
+      expect(phone.routines).toEqual([routine]);
+    }
+    return routine.once;
+  };
+  await once('2026-03-06', null);
+  later(1);
+  await once('2026-03-07', [waste]);
+  expect(await once('2026-03-04', null, 3600)).toEqual([
+    { on: '2026-03-05', to: '2026-03-07', parts: [waste] },
+  ]);
+  await once('2026-03-05', null);
+  for (const [on, to, parts] of [
+    ['2026-03-05', '2026-06-05', null],
+    ['2026-03-05', 'tomorrow', null],
+    ['yesterday', '2026-03-05', null],
+    ['2026-03-05', '2026-03-05', []],
+    ['2026-03-05', '2026-03-05', ['not an id']],
+  ]) {
+    const reply = await send('PUT', `/routines/${bins}/once/${on}`, { to, parts, ago: 0 });
+    expect(reply.statusCode).toBe(400);
+  }
+});

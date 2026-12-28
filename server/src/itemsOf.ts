@@ -4,7 +4,7 @@ import { type DateOnly, todayIn } from '../../shared/src/dates.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { arrivedAbout, type SupplyEvent, supplyFrom } from '../../shared/src/supply.ts';
 import type { Db } from './db.ts';
-import { type Home, partOf, portionOf, routinesOf } from './routinesOf.ts';
+import { type Home, onceOf, partOf, portionOf, routinesOf } from './routinesOf.ts';
 
 export function everythingOf(db: Db, household: Home, now: Date): Everything {
   const routines = routinesOf(db, household, now);
@@ -98,14 +98,16 @@ export function itemsOf(
 
 interface Taker {
   parts: Use['parts'];
+  once: Use['once'];
   portions: Use['portions'];
   done: { on: DateOnly; at: string }[];
 }
 
 /** With only what had been done by then, if that is asked. */
 const usesBy = (takers: Taker[], by?: string): Use[] =>
-  takers.map(({ parts, portions, done }) => ({
+  takers.map(({ parts, once, portions, done }) => ({
     parts,
+    once,
     portions,
     done: done.filter(({ at }) => !by || at <= by).map(({ on }) => on),
   }));
@@ -128,10 +130,11 @@ function everyUse(db: Db, { id: householdId, timeZone }: Home): Map<string, Take
     const done = rows('routine_done', routine.id)
       .filter(({ undone_at }) => undone_at === null)
       .map((one) => ({ on: String(one.on_date), at: String(one.done_at) }));
+    const once = rows('routine_once', routine.id).map(onceOf);
     const portions = rows('routine_portion', routine.id).map(portionOf);
     for (const itemId of new Set(portions.map((portion) => portion.itemId))) {
       const own = portions.filter((portion) => portion.itemId === itemId);
-      takers.set(itemId, [...(takers.get(itemId) ?? []), { parts, portions: own, done }]);
+      takers.set(itemId, [...(takers.get(itemId) ?? []), { parts, once, portions: own, done }]);
     }
   }
   return takers;

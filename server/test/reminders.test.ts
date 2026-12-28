@@ -691,3 +691,21 @@ test('the evening before and the Cut-off are right when the clocks change that n
   expect(await clear('2026-04-05T09:59:00+10:00')).toBe(0);
   expect(await clear('2026-04-05T10:00:00+10:00')).toBe(1);
 });
+
+test('moving one occurrence moves its reminder, and clears one already showing', async () => {
+  await turnOn('phone');
+  await binsOut();
+  await at('2026-03-04', '19:00');
+  await call('PUT', own('/once/2026-03-05'), { to: '2026-03-06', parts: null, ago: 0 });
+  expect(await at('2026-03-04', '19:05')).toEqual(['phone: Bins: no longer due']);
+  expect(await at('2026-03-05', '19:00')).toEqual(['phone: Bins: general waste tomorrow']);
+  expect(sent.at(-1)?.push.body).toBe(
+    'Until about 10am tomorrow. Moved from today, just this time.',
+  );
+  // Moved to tomorrow after tonight's time, by someone who has just seen it.
+  await at('2026-03-06', '10:00');
+  await call('PUT', own('/once/2026-03-12'), { to: '2026-03-08', parts: null, ago: 0 });
+  clock = sydney('2026-03-07', '19:30');
+  await call('PUT', own('/once/2026-03-12'), { to: '2026-03-08', parts: null, ago: 0 });
+  expect(await at('2026-03-07', '19:31')).toEqual([]);
+});
