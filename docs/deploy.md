@@ -3,8 +3,8 @@
 Orbit runs as one container on an always-on computer at home. You put releases on it from your own
 computer with `deploy\deploy`, over SSH. Why it works this way: [ADR-0005](adr/0005-releases-are-built-on-the-home-server.md).
 
-The commands below are for Windows, in Orbit's folder. Elsewhere, write `deploy/deploy` and
-`scripts/review`. To leave the folder name out, add `deploy` and `scripts` to your `PATH`, but not if
+The commands below are for Windows, in Orbit's folder. Elsewhere, use
+`node scripts/deploy.ts` and `node scripts/review.ts`. To leave the folder name out, add `deploy` and `scripts` to your `PATH`, but not if
 another project's `deploy` and `review` are already on it.
 
 ## Before the first time
