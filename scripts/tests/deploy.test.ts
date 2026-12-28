@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -320,11 +328,16 @@ test('the daily copy brings the newest the server has, once a day, and never mak
     // One that has gone bad here is brought again, and what a cut-short run left is cleared.
     writeFileSync(join(here, newest), 'bad');
     writeFileSync(join(here, `${older}.part`), '');
+    utimesSync(join(here, `${older}.part`), at(1), at(1));
+    // Another run may be writing this one now.
+    const busy = `${older.replace('T07', 'T08')}.part`;
+    writeFileSync(join(here, busy), '');
     writeFileSync(join(here, 'film.part'), '');
     const mended = copying();
     mended.deployer.copyIfDue(here, at(3, 8));
     expect(readFileSync(join(here, newest)).length).toBeGreaterThan(3);
-    expect(readdirSync(here).sort()).toEqual(['film.part', newest]);
+    expect(readdirSync(here).sort()).toEqual(['film.part', busy, newest].sort());
+    expect(() => copying().deployer.copyIfDue(here, new Date(0))).toThrow(/Check the clock here/);
     expect(() => server({ ' ls ': () => ok('') }).deployer.copyIfDue(here, at(3, 8))).toThrow(
       /no backups/,
     );
@@ -365,6 +378,9 @@ test('stopping copies works when the server has gone', () => {
   });
   expect(gone.deployer.noteCopied('stopped')).toBe(false);
   expect(gone.said.join()).toContain('Could not reach the server.');
+  const off = server({ 'copied.ts': () => fail('service "orbit" is not running') });
+  expect(off.deployer.noteCopied('stopped')).toBe(false);
+  expect(off.said.join()).toContain('is not running');
 });
 
 test('an older release refuses what the daily task asks for, rather than backing up', () => {

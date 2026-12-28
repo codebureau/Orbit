@@ -49,4 +49,7 @@ export const startDaily = (script: string, task = TASK) =>
     ORBIT_COMMAND: DAILY,
   });
 
-export const stopDaily = (task = TASK) => powershell(REMOVE, { ORBIT_TASK: task });
+export function stopDaily(task = TASK): void {
+  if (process.platform === 'win32') powershell(REMOVE, { ORBIT_TASK: task });
+  else console.log('Take it out of cron as well.');
+}

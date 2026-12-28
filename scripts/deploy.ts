@@ -19,6 +19,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -43,7 +44,8 @@ const MADE = /^Backed up to (orbit-[\w-]+-schema(\d+)\.sqlite)$/m;
 /** Copies kept here: about a month of daily ones, then the last of each month for good. */
 const KEEP_COPIES = 30;
 const PART = '.part';
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 const HEALTH =
   "fetch('http://127.0.0.1:8460/health').then(r=>r.text()).then(console.log,e=>{console.error(e.message);process.exit(1)})";
 
@@ -274,7 +276,13 @@ export class Deployer {
     const list = this.#compose('exec', '-T', 'orbit', 'ls', '/data/backups');
     const names = this.#must('Finding the newest backup', list).split(/\s+/);
     const newest = newestFirst(names).find(notAhead);
-    if (!newest) throw new Problem('The server has no backups.');
+    if (!newest) {
+      throw new Problem(
+        newestFirst(names).length > 0
+          ? 'Every backup on the server is dated later than now. Check the clock here, and the one on the server.'
+          : 'The server has no backups.',
+      );
+    }
     if (this.#isHere(newest, folder)) this.say(`The server has nothing newer than ${newest} yet.`);
     else this.#bring(newest, folder);
     // Even if it was here already, so that Orbit knows copies still work.
@@ -296,10 +304,12 @@ export class Deployer {
 
   /** Only so that Orbit can say if copies stop. The copy itself is safe either way. */
   noteCopied(name: string, ...how: 'by-hand'[]): boolean {
-    let why = 'It needs a newer release on the server.';
+    let why: string;
     try {
       const note = ['exec', '-T', 'orbit', 'node', 'server/src/copied.ts', name, ...how];
-      if (this.host(this.#compose(...note)).code === 0) return true;
+      const { code, err } = this.host(this.#compose(...note));
+      if (code === 0) return true;
+      why = `Its server needs to be running v0.6.0 or later.\n${err}`.trim();
     } catch (error) {
       why = (error as Error).message;
     }
@@ -318,9 +328,11 @@ export class Deployer {
     const copy = Buffer.from(lines.join(''), 'base64');
     // Named only once it is all here and good, so a bad copy never looks like a whole one.
     const part = join(folder, `${name}${PART}`);
-    // Any left by a run that was cut short.
+    // Any left by a run that was cut short. A newer one may be another run's, still being written.
     for (const old of readdirSync(folder)) {
-      if (old.endsWith(PART) && madeAt(old.slice(0, -PART.length))) rmSync(join(folder, old));
+      const path = join(folder, old);
+      if (!old.endsWith(PART) || !madeAt(old.slice(0, -PART.length))) continue;
+      if (Date.now() - statSync(path).mtimeMs > HOUR_MS) rmSync(path, { force: true });
     }
     try {
       writeFileSync(part, copy);
