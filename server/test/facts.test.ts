@@ -284,3 +284,29 @@ test('what was done as a service stays so, and a phone’s wrong clock can’t k
   await say('soonAsked', '2027-02-04');
   expect((await item()).soonAsked).toBe('2026-02-04');
 });
+
+test.each([
+  ['later', '2026-02-05'],
+  ['earlier', '2026-02-03'],
+  ['a day nobody is sure of', null],
+])('Got it is kept after an arrival is corrected to %s with no connection', async (_, day) => {
+  await send('PUT', `/items/${litter}/lead-time`, { days: 5, ago: 0 });
+  const first = await order();
+  on('2026-02-08');
+  await arrive(first, 4); // It came on the 4th.
+  const phone = await send('GET', '/items');
+  // Both done on the phone before either is sent.
+  const fix = { kind: 'dates', arrivedOn: day } as const;
+  const kept = { id: 'x', at: clock.getTime() };
+  const shown = applyTo(phone, { ...kept, kind: 'fix', fixId: 'y', about: first, fix }, zone);
+  const { supply } = shown.items[0] ?? {};
+  await put(first, fix);
+  const id = randomUUID();
+  const { items } = await send('POST', `/items/${litter}/got`, {
+    id,
+    since: supply?.on,
+    orders: supply?.orders,
+    ago: 0,
+  });
+  expect(items[0]?.past?.map((one) => one.id)).toEqual([id, first]);
+});
