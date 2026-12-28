@@ -104,6 +104,12 @@ async function theWorker(page: Page) {
           earlier,
         },
       ),
+    breakLookup: (how: 'hangs' | 'fails') =>
+      worker.evaluate((how) => {
+        const { registration } = globalThis as unknown as Worker;
+        registration.getNotifications = () =>
+          how === 'hangs' ? new Promise(() => {}) : Promise.reject(new Error('Not supported'));
+      }, how),
     shown: () => worker.evaluate(() => (globalThis as unknown as Worker).shown),
     /** Presses Remind me later, with the server answering like this, or never for 0. */
     later: (status: number) =>
@@ -188,6 +194,16 @@ test('only the same reminder sent twice is quiet', async ({ page }) => {
   await expect.poll(async () => (await shown())[0]?.renotify).toBe(false);
   await push('Tea: order today', 'summary home', 'today', 'yesterday');
   await expect.poll(async () => (await shown())[1]?.renotify).toBe(true);
+});
+
+test('a browser that cannot say what is showing still shows it', async ({ page }) => {
+  const { push, shown, breakLookup } = await theWorker(page);
+  await breakLookup('hangs');
+  await push('Tea: order today', 'summary home', 'today');
+  await expect.poll(async () => (await shown()).length).toBe(1);
+  await breakLookup('fails');
+  await push('Tea: order today', 'summary home', 'today');
+  await expect.poll(async () => (await shown()).length).toBe(2);
 });
 
 test('Remind me later tells the server, and comes straight back if it cannot', async ({ page }) => {
