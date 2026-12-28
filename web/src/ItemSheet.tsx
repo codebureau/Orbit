@@ -24,7 +24,7 @@ import { type Step, Steps } from './Steps.tsx';
 
 const KINDS = [
   { value: 'buy', label: 'Something I buy' },
-  { value: 'service', label: 'Something that needs doing every so often' },
+  { value: 'service', label: 'Something to do now and then' },
   { value: 'oneOff', label: 'Something to do once' },
 ] as const;
 const UNITS = [

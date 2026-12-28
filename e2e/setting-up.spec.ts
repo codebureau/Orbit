@@ -108,7 +108,7 @@ test('something that needs doing is booked for a day, then done', async ({ page 
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await sheet(page).getByLabel('Something to keep track of').fill('Window clean');
   await sheet(page).getByRole('button', { name: 'Add' }).click();
-  await pick(page, 'Something that needs doing');
+  await pick(page, 'Something to do now and then');
   await pick(page, 'Something else');
   await sheet(page).getByLabel('About how many?').fill('12');
   await pick(page, 'Save');
