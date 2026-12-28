@@ -145,6 +145,24 @@ export class Deployer {
   }
 
   setUp(): void {
+    this.#getReady();
+    this.#checkPort();
+  }
+
+  /** Other apps may run on the server. Skipped if Orbit itself is what is using the port. */
+  #checkPort(): void {
+    const { publishPort } = this.target;
+    if (this.#health()) return;
+    const { out } = this.host(['ss', '-ltnH'], { anywhere: true });
+    const inUse = out.split('\n').some((line) => line.split(/\s+/)[3]?.endsWith(`:${publishPort}`));
+    if (inUse) {
+      throw new Problem(
+        `Something else on the server uses port ${publishPort}. Set another ORBIT_PUBLISH_PORT.`,
+      );
+    }
+  }
+
+  #getReady(): void {
     for (const tool of [
       ['git', '--version'],
       ['docker', 'compose', 'version'],

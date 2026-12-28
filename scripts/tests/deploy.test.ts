@@ -86,6 +86,19 @@ test('setting up fills an empty folder, and says how to make one it is not allow
   expect(() => refused.deployer.setUp()).toThrow(/sudo install -d -o "\$USER" \/srv\/orbit/);
 });
 
+test('setting up refuses a port another app uses, but not one Orbit already has', () => {
+  const listening = (port: number) => () =>
+    ok(`LISTEN 0 4096 127.0.0.1:18460 0.0.0.0:*\nLISTEN 0 4096 0.0.0.0:${port} 0.0.0.0:*`);
+  const setUp = (port: number, running: boolean) =>
+    server({
+      'ss -ltnH': listening(port),
+      ...(running ? {} : { '/health': () => fail('no such service') }),
+    }).deployer.setUp();
+  expect(() => setUp(8460, false)).toThrow(/ORBIT_PUBLISH_PORT/);
+  setUp(8843, false);
+  setUp(8460, true);
+});
+
 test('only a release can be deployed', async () => {
   const { deployer, ran } = server();
   for (const wrong of ['', 'main', 'v1.2', '--upload-pack=x', 'v1.2.3 ; ls']) {
