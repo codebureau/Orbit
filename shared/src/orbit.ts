@@ -45,10 +45,21 @@ function ringOf(item: Item, today: DateOnly): Ring {
   return days < 7 ? 1 : 2;
 }
 
-/** Everything circling home, the most urgent first, placed so names don't cover each other. */
-export function orbit(items: Item[], today: DateOnly): { planets: Planet[]; more: number } {
+/**
+ * Everything circling home, the most urgent first, placed so names don't cover each other. `keep` is
+ * the Item someone is looking at, which is shown however full its ring is.
+ */
+export function orbit(
+  items: Item[],
+  today: DateOnly,
+  keep?: string,
+): { planets: Planet[]; more: number } {
   const all = items
-    .map((item) => ({ item, ring: ringOf(item, today), day: when(item, today) ?? '9999' }))
+    .map((item) => ({
+      item,
+      ring: ringOf(item, today),
+      day: when(item, today) ?? (item.order ? '9998' : '9999'),
+    }))
     .sort((a, b) => a.ring - b.ring || a.day.localeCompare(b.day));
   const planets: Planet[] = [];
   const fixed: Box[] = [
@@ -60,7 +71,10 @@ export function orbit(items: Item[], today: DateOnly): { planets: Planet[]; more
   ];
   const taken = [...fixed];
   for (const ring of [0, 1, 2] as const) {
-    const here = all.filter((one) => one.ring === ring).slice(0, MOST[ring]);
+    const every = all.filter((one) => one.ring === ring);
+    const here = every.slice(0, MOST[ring]);
+    const left = every.slice(MOST[ring]).find(({ item }) => item.id === keep);
+    if (left) here.splice(-1, 1, left);
     let best: { cost: number; places: Place[] } | undefined;
     for (let turn = 0; turn < TURNS && here.length > 0; turn += 1) {
       const places = here.map((_, index) => at(ring, (index + turn / TURNS) / here.length));

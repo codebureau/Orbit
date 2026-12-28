@@ -67,6 +67,14 @@ test('the most urgent come first, and what does not fit is counted', () => {
   expect(more).toBe(1);
   const quiet = Array.from({ length: 10 }, (_, i) => item(`${i}`));
   expect(orbit(quiet, today)).toMatchObject({ more: 5 });
+  const names = (keep?: string) =>
+    orbit(quiet, today, keep).planets.map((planet) => planet.item.name);
+  expect(names()).toEqual(['0', '1', '2', '3', '4']);
+  // Except the one someone is looking at, which never vanishes.
+  expect(names('8')).toEqual(['0', '1', '2', '3', '8']);
+  expect(names('1')).toEqual(names());
+  const coming = item('coming', { ...ordered(null), leadDays: null });
+  expect(orbit([...quiet, coming], today).planets[0]?.item.name).toBe('coming');
   expect(orbit([], today)).toEqual({ planets: [], more: 0 });
 });
 

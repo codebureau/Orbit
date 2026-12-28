@@ -309,7 +309,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   }
 
   const circling = view === 'orbit' && items && items.length > 0;
-  const sky = circling ? orbit(items, today) : { planets: [], more: 0 };
+  const sky = circling ? orbit(items, today, picked) : { planets: [], more: 0 };
   const chosen = items?.find((item) => item.id === picked) ?? sky.planets[0]?.item;
   // Kept even if something more urgent turns up, so a card never changes under someone's thumb.
   if (circling && chosen && chosen.id !== picked) setPicked(chosen.id);
