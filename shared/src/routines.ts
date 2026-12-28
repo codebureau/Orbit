@@ -23,6 +23,8 @@ export interface Part {
   every: number;
   unit: Unit;
   startsOn: DateOnly;
+  /** The first day it applies, if the Routine was away until then. */
+  from?: DateOnly;
   /** The first day it no longer applies, because the pattern was changed. */
   until: DateOnly | null;
 }
@@ -88,7 +90,8 @@ function daysOf(part: Part, from: DateOnly, to: DateOnly): DateOnly[] {
   const shortest = part.every * { day: 1, week: 7, month: 31 }[part.unit];
   let turn = Math.max(0, Math.floor(daysFrom(part.startsOn, from) / shortest));
   for (let day = dayOf(part, turn); day <= to; day = dayOf(part, turn)) {
-    if (day >= from && (!part.until || day < part.until)) days.push(day);
+    const applies = day >= (part.from ?? '') && (!part.until || day < part.until);
+    if (day >= from && applies) days.push(day);
     turn += 1;
   }
   return days;

@@ -253,7 +253,7 @@ function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
     const [day, at] = [String(low.noticed_on), String(low.reported_at)];
     const got = String(low.got_at);
     add(low.item_id, { day, at, kind: 'left', days: Number(low.lasts_days), dealtWith: got });
-    if (low.by_order) continue;
+    if (low.by_order || low.not_got) continue;
     add(low.item_id, { day: dayOf(got), at: got, kind: 'got' });
   }
   for (const order of rows(
@@ -277,7 +277,7 @@ function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
     add(order.item_id, { day, at, kind: 'got' });
   }
   for (const check of rows(
-    'SELECT supply_check.* FROM supply_check JOIN item ON item.id = item_id WHERE 1 = 1',
+    'SELECT supply_check.* FROM supply_check JOIN item ON item.id = item_id WHERE undone_at IS NULL',
   )) {
     const [day, at] = [String(check.said_on), String(check.said_at)];
     add(

@@ -261,7 +261,7 @@ export function registerOrders(
             : String(
                 db
                   .prepare(
-                    "SELECT coalesce(max(said_at), '9999') AS at FROM supply_check WHERE item_id = ?",
+                    "SELECT coalesce(max(said_at), '9999') AS at FROM supply_check WHERE item_id = ? AND undone_at IS NULL",
                   )
                   .get(itemId)?.at,
               );

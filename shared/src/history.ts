@@ -29,6 +29,8 @@ export type Happened = { id: string; of: Subject; day: DateOnly } & (
       /** Null when nobody was sure. */
       arrivedOn: DateOnly | null;
       arrivedBy: string | null;
+      /** Who last put its days right. */
+      fixedBy: string | null;
       /** Bought there and then, so ordering it was never a step. */
       got: boolean;
     }
@@ -62,12 +64,15 @@ export function historyWords(one: Happened, today: DateOnly): { what: string; de
         ),
       };
     case 'order': {
-      if (one.got) return { what: service ? 'Done' : 'Got it', detail: `Said by ${one.by}.` };
+      const fixed = one.fixedBy && `Corrected by ${one.fixedBy}.`;
+      if (one.got) {
+        return { what: service ? 'Done' : 'Got it', detail: join(`Said by ${one.by}.`, fixed) };
+      }
       const ordered = `${service ? 'Booked' : 'Ordered'} ${on(one.orderedOn)} by ${one.by}`;
       if (!one.arrived) {
         return {
           what: service ? 'Booked' : 'Ordered',
-          detail: `By ${one.by}.${service ? '' : ' On its way.'}`,
+          detail: join(`By ${one.by}.`, !service && 'On its way.', fixed),
         };
       }
       const said = one.arrivedBy !== one.by && `Said by ${one.arrivedBy}.`;
@@ -76,13 +81,16 @@ export function historyWords(one: Happened, today: DateOnly): { what: string; de
           what: service
             ? 'Done, on a day nobody was sure of'
             : 'Arrived, on a day nobody was sure of',
-          detail: join(`${ordered}.`, said),
+          detail: join(`${ordered}.`, said, fixed),
         };
       }
       const took = daysFrom(one.orderedOn, one.arrivedOn);
       const later =
         took === 0 ? 'the same day' : took === 1 ? 'a day before' : `${took} days before`;
-      return { what: service ? 'Done' : 'Arrived', detail: join(`${ordered}, ${later}.`, said) };
+      return {
+        what: service ? 'Done' : 'Arrived',
+        detail: join(`${ordered}, ${later}.`, said, fixed),
+      };
     }
     case 'left':
       return service

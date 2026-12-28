@@ -145,6 +145,11 @@ function sendRoutineChange(send: Sending, change: RoutineChange, ago: number) {
 export function sendChange(asking: Asking, change: Change): Promise<Everything> {
   const send: Sending = (method, path, body) => ask(asking, path, method, body);
   const ago = since(change.at);
+  if ('fixId' in change) {
+    const path = `/fixes/${change.fixId}`;
+    if (change.kind === 'undoFix') return send('DELETE', path, { ago });
+    return send('PUT', path, { about: change.about, fix: change.fix, ago });
+  }
   if ('routineId' in change) return sendRoutineChange(send, change, ago);
   const { itemId } = change;
   switch (change.kind) {
@@ -220,6 +225,7 @@ export function explain(error: unknown): string {
   if (reason === 'signed_out') return 'This device is signed out. Reload to sign in.';
   if (reason === 'not_found') return 'That changed on another device. This is the latest.';
   if (reason === 'notifications_off') return 'Notifications are off. Turn them on again.';
+  if (reason === 'name_used') return 'Something else already has that name.';
   if (reason === 'no_name') return 'That needs a name.';
   return 'Something went wrong. Try again.';
 }

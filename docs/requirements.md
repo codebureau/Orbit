@@ -68,6 +68,15 @@ built around that moment.
   never missed. One still waiting to be done isn't history yet.
 - The Household's history is what people did, including what was removed. It needs a connection.
 
+### Corrections
+
+- What has happened can be put right where it is shown: the days of an order, something that didn't
+  happen, a Routine's day that was or wasn't done, a name. The estimates follow. Each can be undone.
+- A correction says who made it. Undoing one never replaces something newer.
+- Something removed can be brought back. A Routine used nothing, and wasn't due, while it was away.
+- If the order that dealt with Running low didn't happen, the Item is Running low again, unless
+  something newer is known.
+
 ### Capture without a connection
 
 Anything recorded offline is saved on the phone and sent later. Sending twice never records twice.

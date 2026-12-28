@@ -15,6 +15,7 @@ const order = (changes: Partial<Order> = {}): Order => ({
   arrived: true,
   arrivedOn: '2026-03-11',
   arrivedBy: 'Alex',
+  fixedBy: null,
   got: false,
   ...changes,
 });

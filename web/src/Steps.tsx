@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Sheet } from './Sheet.tsx';
 
 /** Something that can be said about an Item or a Routine. `known` is missing until it has been. */
@@ -16,6 +16,8 @@ interface Props {
   /** `answered` is to be called with each answer, so the next question can follow. */
   steps: (answered: () => void) => Step[];
   onHistory: () => void;
+  /** Answers with what is wrong with the name, if anything. */
+  onRename: (name: string) => string | undefined;
   onRemove: () => void;
   onClose: () => void;
 }
@@ -24,13 +26,38 @@ interface Props {
  * Setting something up, one question at a time. Each answer is kept as it is given, so it can be left
  * at any point, and what it means shows at the top.
  */
-export function Steps({ title, plan, steps: stepsFor, onHistory, onRemove, onClose }: Props) {
+export function Steps({
+  title,
+  plan,
+  steps: stepsFor,
+  onHistory,
+  onRename,
+  onRemove,
+  onClose,
+}: Props) {
   const [skipped, setSkipped] = useState<string[]>([]);
   const [changing, setChanging] = useState<string>();
   const top = useRef<HTMLParagraphElement>(null);
   const question = useRef<HTMLDivElement>(null);
 
-  const steps = stepsFor(() => setChanging(undefined));
+  const steps: Step[] = [
+    ...stepsFor(() => setChanging(undefined)),
+    {
+      id: 'name',
+      fact: 'Called',
+      known: title,
+      ask: (
+        <NameAsk
+          name={title}
+          onName={(name) => {
+            const problem = onRename(name);
+            if (!problem) setChanging(undefined);
+            return problem;
+          }}
+        />
+      ),
+    },
+  ];
   const step =
     steps.find(({ id }) => id === changing) ??
     steps.find(({ id, known }) => !known && !skipped.includes(id));
@@ -82,5 +109,27 @@ export function Steps({ title, plan, steps: stepsFor, onHistory, onRemove, onClo
         Remove
       </button>
     </Sheet>
+  );
+}
+
+function NameAsk({ name, onName }: { name: string; onName: (name: string) => string | undefined }) {
+  const [problem, setProblem] = useState<string>();
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setProblem(onName(String(new FormData(event.currentTarget).get('name') ?? '')));
+  }
+  return (
+    <form className="add" onSubmit={submit}>
+      <label className="field">
+        What should it be called?
+        <input name="name" required maxLength={60} autoComplete="off" defaultValue={name} />
+      </label>
+      <p className="problem" role="alert">
+        {problem}
+      </p>
+      <button className="primary" type="submit">
+        Save
+      </button>
+    </form>
   );
 }

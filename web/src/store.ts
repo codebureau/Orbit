@@ -125,7 +125,8 @@ export class Store {
         if (!refused || !error.final || !next) break;
         // It can never succeed, usually because someone else got there first.
         latest = false;
-        const about = 'itemId' in next ? next.itemId : next.routineId;
+        const about =
+          'fixId' in next ? next.about : 'itemId' in next ? next.itemId : next.routineId;
         const { items = [], routines } = this.#view;
         const name = [...items, ...routines].find(({ id }) => id === about)?.name;
         this.onRefused(name ? `${name}: ${explain(error)}` : explain(error));

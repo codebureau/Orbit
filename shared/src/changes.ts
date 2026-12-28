@@ -1,8 +1,8 @@
 import type { Answers, Question } from './answers.ts';
 import type { Everything, Item } from './api.ts';
 import { changesFrom, countOn, inUse, type Portion, usesOf } from './counting.ts';
-import { todayIn } from './dates.ts';
-import { sameName } from './names.ts';
+import { type DateOnly, todayIn } from './dates.ts';
+import { cleanName, sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
 import type { Once, Part, Remind, Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
@@ -15,7 +15,23 @@ interface Kept {
 }
 
 /** Something a Person did, kept on their phone until the server has it. */
-export type Change = ItemChange | RoutineChange;
+export type Change = ItemChange | RoutineChange | FixChange;
+
+/** Puts right something recorded wrongly. `about` is the id of what was recorded. */
+export type FixChange = Kept & { fixId: string; about: string } & (
+    | { kind: 'fix'; fix: Fix }
+    | { kind: 'undoFix' }
+  );
+export type Fix =
+  /** An order's. `arrivedOn` null: nobody is sure, or it hasn't. */
+  | { kind: 'dates'; orderedOn: DateOnly; arrivedOn: DateOnly | null }
+  /** It never happened. `left` is anything said about how much there was. */
+  | { kind: 'notSo'; what: 'low' | 'order' | 'left' }
+  /** A Routine was not done that day, whoever said so. */
+  | { kind: 'notDone'; on: DateOnly }
+  /** An Item or a Routine. */
+  | { kind: 'rename'; name: string }
+  | { kind: 'bringBack' };
 
 export type RoutineChange = Kept & { routineId: string } & (
     | { kind: 'addRoutine'; name: string }
@@ -75,6 +91,7 @@ export type ItemChange = Kept & { itemId: string } & (
 
 /** Everything as it should look once `change` is sent. */
 export function applyTo(all: Everything, change: Change, timeZone: string): Everything {
+  if ('fixId' in change) return change.kind === 'fix' ? applyFix(all, change) : all;
   if ('itemId' in change) {
     const items = applyChange(all.items, change, timeZone);
     // One brought back may have been taken from differently since.
@@ -84,6 +101,30 @@ export function applyTo(all: Everything, change: Change, timeZone: string): Ever
   if (change.kind !== 'removeRoutine') return next;
   const gone = all.routines.filter(({ id }) => id === change.routineId);
   return { ...next, items: next.items.map((item) => afterRemoving(item, gone, change, timeZone)) };
+}
+
+/** What the phone can tell by itself. The rest, such as an older order, shows once it is sent. */
+function applyFix({ items, routines }: Everything, { about, fix }: FixChange & { kind: 'fix' }) {
+  const named = <T extends { id: string; name: string }>(all: T[]) => {
+    const name = fix.kind === 'rename' && cleanName(fix.name);
+    const used = name && all.some((one) => one.id !== about && sameName(one.name, name));
+    return name && !used ? all.map((one) => (one.id === about ? { ...one, name } : one)) : all;
+  };
+  return joined({
+    items: named(items).map((item): Item => {
+      const { low, order } = item;
+      if (order?.id === about) {
+        if (fix.kind === 'dates') return { ...item, order: { ...order, orderedOn: fix.orderedOn } };
+        if (fix.kind === 'notSo') return { ...item, order: null };
+      }
+      return low?.id === about && fix.kind === 'notSo' ? { ...item, low: null } : item;
+    }),
+    routines: named(routines).map((routine) =>
+      routine.id === about && fix.kind === 'notDone'
+        ? { ...routine, done: routine.done.filter((on) => on !== fix.on) }
+        : routine,
+    ),
+  });
 }
 
 /** Each Item with what the Routines take from it. */
@@ -102,6 +143,12 @@ function afterRemoving(item: Item, gone: Routine[], { at }: Kept, timeZone: stri
   // Anything else that uses it still has its own to take since then.
   const on = inUse(item.uses ?? []) ? count.on : left.on;
   return { ...item, supply: { ...item.supply, count: { on, halves: left.halves } } };
+}
+
+/** A Routine that was away for a while still was, however its pattern is changed. */
+function away(parts: Part[], partId: string): Pick<Part, 'from'> {
+  const from = parts.find((part) => part.id === partId && !part.until)?.from;
+  return from ? { from } : {};
 }
 
 function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string): Routine[] {
@@ -137,7 +184,10 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
       ];
     case 'setPart':
       return edit(({ parts }) => ({
-        parts: [...ending(parts, change.part.id), { ...change.part, until: null }],
+        parts: [
+          ...ending(parts, change.part.id),
+          { ...change.part, ...away(parts, change.part.id), until: null },
+        ],
       }));
     case 'removePart':
       return edit(({ parts }) => ({ parts: ending(parts, change.partId) }));

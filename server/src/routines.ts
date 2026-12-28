@@ -170,8 +170,9 @@ export function registerRoutines(
         if (tooLate('part', version, routineId, partId, at)) return;
         end('part', routineId, partId, at, todayIn(household.timeZone, at), person.id);
         db.prepare(
-          `INSERT INTO routine_part (version, routine_id, part_id, name, every, unit, starts_on, set_at, set_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO routine_part (version, routine_id, part_id, name, every, unit, starts_on, set_at, set_by, from_on)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
+             (SELECT max(from_on) FROM routine_part WHERE routine_id = ?2 AND part_id = ?3))`,
         ).run(
           version,
           routineId,

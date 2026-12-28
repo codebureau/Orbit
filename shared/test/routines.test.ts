@@ -282,3 +282,11 @@ test('a move is forgotten if the pattern no longer comes round that day', () => 
     ['2026-03-17', 'general waste'],
   ]);
 });
+
+test('a part that was away is not due before it came back, and keeps its days', () => {
+  const back = { parts: [part(null, { every: 2, from: '2026-03-10' })] };
+  expect(days(back, '2026-03-01', '2026-04-10')).toEqual([
+    ['2026-03-19', null],
+    ['2026-04-02', null],
+  ]);
+});

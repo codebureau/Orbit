@@ -128,11 +128,23 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       setNotice(next);
       setOpen(opened);
       const [first] = [change].flat();
-      if (first) setPicked('itemId' in first ? first.itemId : first.routineId);
+      if (first && 'itemId' in first) setPicked(first.itemId);
+      if (first && 'routineId' in first) setPicked(first.routineId);
     };
     // There, things glide to their new ring instead.
     if (view === 'orbit') update();
     else moving(update);
+  }
+
+  /** Answers with what is wrong with the name, if anything. */
+  function rename(about: string, others: { id: string; name: string }[], given: string) {
+    const name = cleanName(given);
+    if (!name) return 'That needs a name.';
+    if (others.some((other) => other.id !== about && sameName(other.name, name))) {
+      return 'Something else already has that name.';
+    }
+    store.do({ kind: 'fix', fixId: crypto.randomUUID(), about, fix: { kind: 'rename', name } });
+    return undefined;
   }
 
   function report(itemId: string, name: string, isNew: boolean) {
@@ -576,6 +588,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             setAbout(undefined);
             setAboutRoutine({ id: routineId, name: shown.name });
           }}
+          onRename={(name) => rename(shown.id, items ?? [], name)}
           onHistory={() => {
             setAbout(undefined);
             setHistory({ of: shown });
@@ -602,6 +615,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           onDo={(change) => store.do({ ...change, routineId: shownRoutine.id })}
           onItem={(itemId, change) => store.do({ ...change, itemId })}
           onNewItem={newItem}
+          onRename={(name) => rename(shownRoutine.id, routines, name)}
           onHistory={() => {
             setAboutRoutine(undefined);
             setHistory({ of: shownRoutine });
@@ -626,6 +640,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           of={history.of}
           today={today}
           version={items}
+          isUsed={({ kind, name }) =>
+            (kind === 'routine' ? routines : (items ?? [])).some((one) => sameName(one.name, name))
+          }
+          onDo={(change) => store.do(change)}
           onClose={() => setHistory(undefined)}
         />
       )}

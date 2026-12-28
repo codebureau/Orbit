@@ -73,6 +73,7 @@ export const partOf = (row: Row): Part => ({
   every: Number(row.every),
   unit: row.unit as Part['unit'],
   startsOn: String(row.starts_on),
+  ...(row.from_on !== null && { from: String(row.from_on) }),
   until: text(row.until_on),
 });
 

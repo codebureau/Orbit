@@ -46,6 +46,7 @@ interface Props {
   /** Something to buy that Orbit doesn't know yet. Answers with its id. */
   onNewItem: (name: string) => string;
   onHistory: () => void;
+  onRename: (name: string) => string | undefined;
   onRemove: () => void;
   onClose: () => void;
 }
@@ -86,6 +87,7 @@ export function RoutineSheet({
   onItem,
   onNewItem,
   onHistory,
+  onRename,
   onRemove,
   onClose,
 }: Props) {
@@ -140,6 +142,7 @@ export function RoutineSheet({
         ];
       }}
       onHistory={onHistory}
+      onRename={onRename}
       onRemove={onRemove}
       onClose={onClose}
     />

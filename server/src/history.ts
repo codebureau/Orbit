@@ -107,7 +107,7 @@ export function historyOf(
   )) {
     const base = about(row);
     if (!base) continue;
-    const got = row.got_at !== null && !row.by_order;
+    const got = row.got_at !== null && !row.by_order && !row.not_got;
     found.push({
       ...base,
       kind: 'low',
@@ -120,7 +120,10 @@ export function historyOf(
   }
 
   for (const row of rows(
-    `SELECT item_order.*, orderer.name AS by_name, arriver.name AS arrived_name
+    `SELECT item_order.*, orderer.name AS by_name, arriver.name AS arrived_name,
+       (SELECT person.name FROM fix JOIN person ON person.id = fixed_by
+        WHERE about = item_order.id AND kind = 'dates' AND fix.undone_at IS NULL
+        ORDER BY fixed_at DESC, fix.rowid DESC LIMIT 1) AS fixed_name
      FROM item_order JOIN item ON item.id = item_id
      JOIN person AS orderer ON orderer.id = ordered_by
      LEFT JOIN person AS arriver ON arriver.id = arrived_by
@@ -140,6 +143,7 @@ export function historyOf(
       arrived,
       arrivedOn,
       arrivedBy: text(row.arrived_name),
+      fixedBy: text(row.fixed_name),
       got:
         arrivedOn === orderedOn &&
         row.arrived_by === row.ordered_by &&
@@ -149,7 +153,8 @@ export function historyOf(
 
   for (const row of rows(
     `SELECT supply_check.*, person.name AS by_name FROM supply_check
-     JOIN item ON item.id = item_id JOIN person ON person.id = said_by WHERE household_id = ?`,
+     JOIN item ON item.id = item_id JOIN person ON person.id = said_by
+     WHERE household_id = ? AND undone_at IS NULL`,
   )) {
     const base = about(row);
     if (!base) continue;

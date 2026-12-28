@@ -6,12 +6,14 @@ interface Props {
   label: string;
   /** The earliest day that makes sense. */
   from: string;
+  /** The latest, if it is in the past. */
+  to?: string;
   chosen?: string | null;
   onChoose: (day: string) => void;
 }
 
 /** A question answered with a day, using the phone's own calendar. */
-export function DayAsk({ label, from, chosen, onChoose }: Props) {
+export function DayAsk({ label, from, to, chosen, onChoose }: Props) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const day = String(new FormData(event.currentTarget).get('day') ?? '');
@@ -27,7 +29,7 @@ export function DayAsk({ label, from, chosen, onChoose }: Props) {
           type="date"
           required
           min={from}
-          max={addDays(from, LONGEST_ORDER_DAYS)}
+          max={to ?? addDays(from, LONGEST_ORDER_DAYS)}
           defaultValue={chosen && chosen >= from ? chosen : ''}
         />
       </label>

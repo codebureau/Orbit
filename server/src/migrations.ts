@@ -307,4 +307,26 @@ export const migrations: readonly string[] = [
   `
   ALTER TABLE reminder_device ADD COLUMN told_parts TEXT;
   `,
+  // 17: putting right something recorded wrongly
+  `
+  CREATE TABLE fix (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL REFERENCES household (id),
+    -- What was corrected: an order, a report, an Item and so on.
+    about TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    -- A JSON list of the rows changed, each as it was and as it was left.
+    edits TEXT NOT NULL,
+    fixed_at TEXT NOT NULL,
+    fixed_by TEXT NOT NULL REFERENCES person (id),
+    undone_at TEXT
+  ) STRICT;
+  CREATE INDEX fix_about ON fix (about);
+  ALTER TABLE supply_check ADD COLUMN undone_at TEXT;
+  ALTER TABLE supply_check ADD COLUMN undone_by TEXT REFERENCES person (id);
+  -- 1 if what dealt with it turned out not to have happened, so how it ended is not known.
+  ALTER TABLE running_low ADD COLUMN not_got INTEGER NOT NULL DEFAULT 0;
+  -- The first day it applies, if that is later than its pattern alone says.
+  ALTER TABLE routine_part ADD COLUMN from_on TEXT;
+  `,
 ];

@@ -400,6 +400,7 @@ button {
 }
 
 .notice p {
+  color: inherit;
   flex: 1 1 9rem;
   display: -webkit-box;
   overflow: hidden;
@@ -493,6 +494,12 @@ button {
   padding-inline-start: 1.125rem;
   border-inline-start: 2.5px solid var(--ring);
   overflow-wrap: anywhere;
+}
+
+.put-right {
+  display: grid;
+  justify-items: start;
+  gap: 0.875rem;
 }
 
 /* Something known, that can be tapped to change it. */
