@@ -8,6 +8,7 @@ import { arrivedAbout } from '../../shared/src/supply.ts';
 import { acting, body, text } from './auth.ts';
 import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
+import { FINISHED, wouldClash } from './finished.ts';
 
 type Value = string | number | null;
 type Values = Record<string, Value>;
@@ -95,7 +96,10 @@ export function registerFixes(
 
   const nameUsed = (table: string, householdId: string, name: string, except: string) =>
     db
-      .prepare(`SELECT id, name FROM ${table} WHERE household_id = ? AND removed_at IS NULL`)
+      .prepare(
+        `SELECT id, name FROM ${table} WHERE household_id = ? AND removed_at IS NULL
+           ${table === 'item' ? `AND NOT ${FINISHED}` : ''}`,
+      )
       .all(householdId)
       .some((other) => other.id !== except && sameName(String(other.name), name));
 
@@ -265,6 +269,10 @@ export function registerFixes(
         if (!row) return undefined;
         if (newer(row.arrived_at ?? null) || newer(row.got_at ?? null)) return null;
         const already = row.undone_at !== null;
+        // A One-off that wasn't done after all comes back.
+        if (fix.what !== 'left' && wouldClash(db, String(row.item_id), household.id)) {
+          throw new Refusal('name_used');
+        }
         const edits = [edit(table, about, undone)];
         const low = row.low_id ? get('running_low', String(row.low_id)) : undefined;
         // If someone else said they got it, that stands.

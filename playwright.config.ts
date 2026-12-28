@@ -34,6 +34,7 @@ export default defineConfig({
         'compact.spec.ts',
         'notes.spec.ts',
         'panels.spec.ts',
+        'one-offs.spec.ts',
         'notifications.spec.ts',
       ],
       dependencies: ['setup'],
@@ -117,6 +118,12 @@ export default defineConfig({
       name: 'panels',
       testMatch: 'panels.spec.ts',
       dependencies: ['notes'],
+      use: { storageState: 'test-results/.signed-in.json' },
+    },
+    {
+      name: 'one-offs',
+      testMatch: 'one-offs.spec.ts',
+      dependencies: ['panels'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
     {

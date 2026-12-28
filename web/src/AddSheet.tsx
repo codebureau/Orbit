@@ -19,7 +19,9 @@ export function AddSheet({ onName, onClose }: Props) {
       <form className="add" onSubmit={submit}>
         <label className="field">
           Something to keep track of
-          <span className="hint">You buy it, it needs doing, or it’s done on set days.</span>
+          <span className="hint">
+            You buy it, it needs doing, once or often, or it’s done on set days.
+          </span>
           <input name="name" required maxLength={60} autoComplete="off" data-first />
         </label>
         <button className="primary" type="submit">

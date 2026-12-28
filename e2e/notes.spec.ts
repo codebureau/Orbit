@@ -57,7 +57,7 @@ test('a note written with no connection is kept, and leaving it empty takes it a
   page,
 }) => {
   await add(page, 'Boiler check');
-  await sheet(page).getByRole('button', { name: 'Something that needs doing' }).click();
+  await sheet(page).getByRole('button', { name: 'Something to do now and then' }).click();
   await wait(page);
   await page.route('**/api/households/**', (route) => route.abort());
   await write(page, 'Not the cactus');

@@ -28,6 +28,10 @@ _Avoid_: Comment, description, memo
 An Item that needs doing rather than buying, such as a window clean. It is Booked and Done instead of Ordered and Arrived.
 _Avoid_: Job, task, appointment
 
+**One-off**:
+A Service that needs doing only once, such as fixing the gate latch. It may have a day it is Needed by, or wait until there is time. Once Done it is no longer kept track of, though what happened is.
+_Avoid_: Task, to-do, job, chore
+
 **Lead time**:
 How long an Item usually takes to arrive or be available once acted on: shipping time for a purchase, booking wait for a service.
 _Avoid_: Delivery time, shipping time

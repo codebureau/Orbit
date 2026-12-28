@@ -2,7 +2,7 @@ import type { Everything, Item } from './api.ts';
 import { type Clock, type DateOnly, daysFrom } from './dates.ts';
 import { expectedOn } from './onItsWay.ts';
 import { dueNow, type Routine, upNext } from './routines.ts';
-import { attention, runsOutOn } from './supply.ts';
+import { attention, isOneOff, oneOffBy, runsOutOn } from './supply.ts';
 
 /** How close to home something is. The rings are Today, This week and Later. */
 export type Ring = 0 | 1 | 2;
@@ -39,7 +39,8 @@ export type Planet = Thing & {
 function when(item: Item, today: DateOnly): DateOnly | undefined {
   if (item.order) return expectedOn({ order: item.order, leadDays: item.leadDays });
   const advice = attention(item, today);
-  return advice ? (advice.actBy ?? advice.neededBy) : (runsOutOn(item) ?? undefined);
+  if (advice) return advice.actBy ?? advice.neededBy;
+  return (isOneOff(item) ? oneOffBy(item) : runsOutOn(item)) ?? undefined;
 }
 
 function ringOf(item: Item, today: DateOnly): Ring {

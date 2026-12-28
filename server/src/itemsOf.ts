@@ -13,6 +13,7 @@ import type { Away } from '../../shared/src/routines.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { arrivedAbout, type SupplyEvent, supplyFrom } from '../../shared/src/supply.ts';
 import type { Db } from './db.ts';
+import { FINISHED } from './finished.ts';
 import { awayOf, type Home, onceOf, partOf, portionOf, routinesOf } from './routinesOf.ts';
 
 export function everythingOf(db: Db, household: Home, now: Date): Everything {
@@ -78,7 +79,7 @@ export function itemsOf(
          ON low.item_id = item.id AND low.got_at IS NULL AND low.undone_at IS NULL
        LEFT JOIN item_order ON item_order.item_id = item.id
          AND item_order.arrived_at IS NULL AND item_order.undone_at IS NULL
-       WHERE item.household_id = ? AND item.removed_at IS NULL
+       WHERE item.household_id = ? AND item.removed_at IS NULL AND NOT ${FINISHED}
        ORDER BY item.name COLLATE NOCASE, item.id`,
     )
     .all(householdId)
@@ -94,6 +95,8 @@ export function itemsOf(
         soon,
         soonAsked,
         leadKept,
+        oneOff,
+        by,
         note,
       } = JSON.parse(String(row.answers));
       return {
@@ -129,6 +132,8 @@ export function itemsOf(
         ...(soon && { soon }),
         ...(soonAsked && { soonAsked }),
         ...(leadKept && { leadKept }),
+        ...(oneOff && { oneOff }),
+        ...(by && { by }),
         ...(note && { note }),
         ...(past.has(id) && { past: past.get(id) }),
       };

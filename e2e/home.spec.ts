@@ -29,9 +29,10 @@ test('it says so when backups have stopped, and says nothing at home while they 
   let late = true;
   await page.route('**/api/session', async (route) => {
     const response = await route.fetch();
+    const session = await response.json();
     const at = new Date(Date.now() - (late ? 5 : 0) * 24 * 60 * 60 * 1000).toISOString();
     const backup = { at, late, copy: { at, late } };
-    await route.fulfill({ response, json: { ...(await response.json()), backup } });
+    await route.fulfill({ response, json: { ...session, backup } });
   });
   await page.goto('/');
   const said = page.getByText(

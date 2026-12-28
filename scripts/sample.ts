@@ -89,6 +89,22 @@ for (const [id, value] of [
   await send('PUT', `${home}/items/${id}/answers/note`, { value, ago: 0 });
 }
 
+/** To be done once: one by a day, and one whenever there is time. */
+for (const [name, by] of [
+  ['Fix the gate latch', inDays(4)],
+  ['Oil the shed door', 'any'],
+] as const) {
+  const id = randomUUID();
+  await send('POST', `${home}/tracked`, { id, name, ago: 0 });
+  for (const [question, value] of [
+    ['kind', 'service'],
+    ['oneOff', 1],
+    ['by', by],
+  ] as const) {
+    await send('PUT', `${home}/items/${id}/answers/${question}`, { value, ago: 0 });
+  }
+}
+
 /** Ordered every couple of months, so Orbit has something to suggest. Newest first. */
 async function regular(name: string, orders: [took: number, supplier: string, timing: string][]) {
   const id = randomUUID();
@@ -118,11 +134,11 @@ await regular('Hand soap', [
 
 /** Whatever day it is, collected tomorrow and for the last two weeks. */
 const bins = randomUUID();
-const inDays = (days: number) => {
+function inDays(days: number) {
   const day = new Date();
   day.setDate(day.getDate() + days);
   return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
-};
+}
 await send('POST', `${home}/routines`, { id: bins, name: 'Bins', ago: 0 });
 for (const [name, every, startsOn] of [
   ['general waste', 1, inDays(-13)],

@@ -12,7 +12,7 @@ import {
   timeName,
 } from './routines.ts';
 import { type Advice, inShort, sentence } from './runningLow.ts';
-import { attention } from './supply.ts';
+import { attention, isOneOff } from './supply.ts';
 
 /** `routine`: at a Routine's own time, which someone chose. */
 export type ReminderKind = 'summary' | 'nudge' | 'routine';
@@ -33,12 +33,14 @@ export interface Message {
   canOrder?: { itemId: string; label: string };
   /** The one Routine it is about, and the day that Done would be for. */
   canDo?: { routineId: string; on: DateOnly };
+  /** The one-off it is about, if doing it is all there is to do. */
+  canFinish?: { itemId: string; on: DateOnly };
 }
 
 interface Line {
   name: string;
   /** What can be tapped, if this is the only one. */
-  button: Pick<Message, 'canOrder' | 'canDo'>;
+  button: Pick<Message, 'canOrder' | 'canDo' | 'canFinish'>;
   advice: Pick<Advice, 'headline' | 'detail'>;
   day: DateOnly;
 }
@@ -76,7 +78,7 @@ export function summary(
   );
   const lines = items
     .flatMap((item): Line[] => {
-      const button = canOrder(item);
+      const button = canOrder(item, today);
       if (item.order) {
         const waiting = onItsWay({ ...item, order: item.order }, today);
         const ask = asking.has(item.order.id) && waiting.late;
@@ -116,13 +118,17 @@ export function nudge(item: Item, today: DateOnly, askedFor = false): Message | 
   if (!advice?.actBy) return undefined;
   const left = daysFrom(today, advice.actBy);
   if (askedFor && left < 0) {
-    return { title: `${item.name}: ${advice.headline}`, body: advice.detail, ...canOrder(item) };
+    return {
+      title: `${item.name}: ${advice.headline}`,
+      body: advice.detail,
+      ...canOrder(item, today),
+    };
   }
   if (left !== 0) return undefined;
   return {
     title: `Last day for ${item.name}`,
     body: `${sentence(advice.headline)}. ${advice.detail}`,
-    ...canOrder(item),
+    ...canOrder(item, today),
   };
 }
 
@@ -198,7 +204,9 @@ export function noLongerNeeded(routine: Routine, on: DateOnly, clock: Clock): Me
 export const notDue = (name: string): Message => ({ title: `${name}: no longer due`, body: '' });
 
 /** Not for something bought locally, or already On its way. */
-const canOrder = (item: Item) =>
-  item.order || item.leadDays === 0
-    ? {}
-    : { canOrder: { itemId: item.id, label: item.kind === 'service' ? 'Booked' : 'Ordered' } };
+function canOrder(item: Item, today: DateOnly): Pick<Message, 'canOrder' | 'canFinish'> {
+  if (item.order) return {};
+  if (isOneOff(item) && !item.leadDays) return { canFinish: { itemId: item.id, on: today } };
+  if (item.leadDays === 0) return {};
+  return { canOrder: { itemId: item.id, label: item.kind === 'service' ? 'Booked' : 'Ordered' } };
+}

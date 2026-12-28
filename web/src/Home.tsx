@@ -16,7 +16,7 @@ import {
 } from '../../shared/src/routines.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { deliveryWords, leadChanges } from '../../shared/src/suggest.ts';
-import { attention } from '../../shared/src/supply.ts';
+import { attention, isOneOff, isWhenever } from '../../shared/src/supply.ts';
 import { AddSheet } from './AddSheet.tsx';
 import { UNREACHABLE } from './api.ts';
 import { Backup } from './Backup.tsx';
@@ -25,6 +25,7 @@ import {
   type ComingItem,
   NeedingCard,
   type NeedingItem,
+  OneOffCard,
   RestingCard,
   RestingRoutineCard,
   RoutineCard,
@@ -49,6 +50,8 @@ const VIEWS = [
 ] as const;
 const NOTICE_MS = 8000;
 const MINUTE_MS = 60_000;
+/** More than this would bury what is below them. */
+const MOST_WHENEVER = 3;
 
 type Doing = Parameters<Store['do']>[0];
 interface Notice {
@@ -175,6 +178,33 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     return undefined;
   }
 
+  /** A One-off that has been done goes, and stays only in what has happened. */
+  function finish(itemId: string, daysAgo: number | null) {
+    const item = items?.find(({ id }) => id === itemId);
+    if (!item) return;
+    const { name, order, low, supply, past = [] } = item;
+    const text = `Done: ${name}`;
+    if (order) {
+      const orderId = order.id;
+      act(
+        { kind: 'arrived', itemId, orderId, daysAgo },
+        {
+          text,
+          undo: () => act({ kind: 'undoArrived', itemId, orderId, order, low, supply, item }),
+        },
+        '',
+      );
+      return;
+    }
+    const orderId = crypto.randomUUID();
+    const knew = past.map(({ id }) => id);
+    act(
+      { kind: 'got', itemId, orderId, since: today, orders: 0, knew },
+      { text, undo: () => act({ kind: 'undoGot', itemId, orderId, supply, item }) },
+      '',
+    );
+  }
+
   function report(itemId: string, name: string, isNew: boolean) {
     const lowId = crypto.randomUUID();
     setReporting(false);
@@ -194,7 +224,11 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   /** Someone typing the name of an Item they already have means that Item. */
   function reportNamed(name: string) {
     const known = items?.find((item) => sameName(item.name, name));
-    if (known?.low || known?.order) {
+    // It can't run low, but when it needs doing by can be changed.
+    if (known && isOneOff(known)) {
+      setReporting(false);
+      setAbout(known);
+    } else if (known?.low || known?.order) {
       setReporting(false);
       setOpen(known.id);
       setPicked(known.id);
@@ -241,6 +275,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     .sort((a, b) => urgency(a.advice).localeCompare(urgency(b.advice)));
   const soon = needing.filter((item) => item.advice.soon);
   const later = needing.filter((item) => !item.advice.soon);
+  const whenever = (items ?? []).filter(isWhenever);
 
   const coming = (items ?? [])
     .flatMap((item): ComingItem[] =>
@@ -320,7 +355,9 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   function arrived(
     { id: itemId, name, kind, order, low, supply }: ComingItem,
     daysAgo: number | null,
+    once: boolean,
   ) {
+    if (once) return finish(itemId, daysAgo);
     setCameLast(itemId);
     act(
       { kind: 'arrived', itemId, orderId: order.id, daysAgo },
@@ -338,7 +375,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       item={item}
       today={today}
       {...common(item)}
-      onArrived={(daysAgo) => arrived(item, daysAgo)}
+      onArrived={(daysAgo) => arrived(item, daysAgo, isOneOff(item))}
       onExpected={(on) =>
         act({ kind: 'expected', itemId: item.id, orderId: item.order.id, on }, undefined, '')
       }
@@ -385,21 +422,51 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     );
   }
 
-  const card = (item: NeedingItem) => (
-    <NeedingCard
+  const oneOffCard = (item: Item, advice?: Advice, plain = false) => (
+    <OneOffCard
       key={item.id}
       item={item}
+      advice={advice}
+      plain={plain}
       today={today}
       {...common(item)}
-      onOrdered={() => ordered(item)}
-      onLasts={(days) =>
-        item.low && act({ kind: 'lasts', itemId: item.id, lowId: item.low.id, days })
-      }
-      onLeft={(days) => act({ kind: 'left', itemId: item.id, checkId: crypto.randomUUID(), days })}
-      onCount={(change) => act({ ...change, itemId: item.id })}
-      onGotIt={() => gotIt(item)}
+      onBy={(value) => act({ kind: 'answer', itemId: item.id, question: 'by', value })}
+      onBooked={() => ordered(item)}
+      onDone={() => finish(item.id, 0)}
     />
   );
+
+  /** Those with no day are at hand, but a few are enough. */
+  const whenThereIsTime = whenever.length > 0 && (
+    <>
+      <h2>When you have time</h2>
+      {whenever.slice(0, MOST_WHENEVER).map((item) => oneOffCard(item, undefined, true))}
+      {whenever.length > MOST_WHENEVER && (
+        <p>And {whenever.length - MOST_WHENEVER} more in Everything.</p>
+      )}
+    </>
+  );
+
+  const card = (item: NeedingItem) =>
+    isOneOff(item) ? (
+      oneOffCard(item, item.advice)
+    ) : (
+      <NeedingCard
+        key={item.id}
+        item={item}
+        today={today}
+        {...common(item)}
+        onOrdered={() => ordered(item)}
+        onLasts={(days) =>
+          item.low && act({ kind: 'lasts', itemId: item.id, lowId: item.low.id, days })
+        }
+        onLeft={(days) =>
+          act({ kind: 'left', itemId: item.id, checkId: crypto.randomUUID(), days })
+        }
+        onCount={(change) => act({ ...change, itemId: item.id })}
+        onGotIt={() => gotIt(item)}
+      />
+    );
 
   function changeCompact(next: boolean) {
     save('compact', next);
@@ -462,6 +529,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     if (needs) return card(needs);
     const comes = coming.find(({ id }) => id === item.id);
     if (comes) return comingCard(comes);
+    if (isOneOff(item)) return oneOffCard(item);
     return (
       <RestingCard
         key={item.id}
@@ -603,6 +671,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           <p>Nothing needs you right now.</p>
           {connection}
           {oneAsk(items)}
+          {whenThereIsTime && <div className="cards">{whenThereIsTime}</div>}
           {allItems}
         </div>
       )}
@@ -621,6 +690,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           {booked.map(comingCard)}
           {later.length > 0 && <h2>Coming up</h2>}
           {later.map(card)}
+          {whenThereIsTime}
           {allItems}
         </div>
       )}
@@ -763,7 +833,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       {adding && <AddSheet onName={track} onClose={() => setAdding(false)} />}
       {reporting && (
         <ReportSheet
-          items={(items ?? []).filter((item) => !item.low && !item.order)}
+          items={(items ?? []).filter((item) => !item.low && !item.order && !isOneOff(item))}
           onPick={reportItem}
           onName={reportNamed}
           onClose={() => setReporting(false)}

@@ -4,11 +4,12 @@ import type { Item } from '../../shared/src/api.ts';
 import { dayName, daysFrom } from '../../shared/src/dates.ts';
 import { duration, sentence } from '../../shared/src/runningLow.ts';
 import { leadChanges } from '../../shared/src/suggest.ts';
-import { plan, runsOutOn, soonDays } from '../../shared/src/supply.ts';
+import { isOneOff, oneOffBy, plan, runsOutOn, soonDays } from '../../shared/src/supply.ts';
 import { Choices } from './Choices.tsx';
 import { type Counting, countSteps, unitStep } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import { noteStep } from './Note.tsx';
+import { ByAsk } from './OneOff.tsx';
 import {
   DUE_LABEL,
   EVERY,
@@ -23,7 +24,8 @@ import { type Step, Steps } from './Steps.tsx';
 
 const KINDS = [
   { value: 'buy', label: 'Something I buy' },
-  { value: 'service', label: 'Something that needs doing' },
+  { value: 'service', label: 'Something to do now and then' },
+  { value: 'oneOff', label: 'Something to do once' },
 ] as const;
 const UNITS = [
   { value: 7, label: 'Weeks' },
@@ -100,13 +102,15 @@ function stepsFor(
 ): Step[] {
   const { kind, orderLasts, leadDays, pack, packs } = item;
   const until = runsOutOn(item);
+  const once = isOneOff(item);
+  const what = once ? 'oneOff' : kind;
   /** Missing if this phone last heard from an older Orbit. */
   const known = (value: number | null | undefined, words: (value: number) => string) =>
     (value ?? null) === null ? undefined : sentence(words(Number(value)));
   const kindStep: Step = {
     id: 'kind',
     fact: 'This is',
-    known: kind ? KINDS.find(({ value }) => value === kind)?.label : undefined,
+    known: what ? KINDS.find(({ value }) => value === what)?.label : undefined,
     ask: (
       <Choices
         label="What is it?"
@@ -116,14 +120,57 @@ function stepsFor(
             ? KINDS
             : [...KINDS, { value: 'routine' as const, label: 'Something done on set days' }]
         }
-        chosen={kind}
-        onChoose={(value) =>
-          value === 'routine' ? onRoutine() : say({ kind: 'answer', question: 'kind', value })
-        }
+        chosen={what}
+        onChoose={(value) => {
+          if (value === 'routine') return onRoutine();
+          const oneOff = value === 'oneOff';
+          say(
+            { kind: 'answer', question: 'kind', value: oneOff ? 'service' : value },
+            ...(oneOff || item.oneOff
+              ? [
+                  {
+                    kind: 'answer' as const,
+                    question: 'oneOff' as const,
+                    value: oneOff ? (1 as const) : null,
+                  },
+                  // Its day was for that once. Asked again if it is ever done once again.
+                  ...(oneOff
+                    ? []
+                    : [{ kind: 'answer' as const, question: 'by' as const, value: null }]),
+                ]
+              : []),
+          );
+        }}
       />
     ),
   };
   const lead = leadQuestion(kind);
+  const ahead: Step = {
+    id: 'lead',
+    fact: leadDays === 0 ? 'You do it' : 'You book it ahead by about',
+    known: known(leadDays, (days) => (days === 0 ? 'yourself' : duration(days))),
+    ask: <Choices {...lead} chosen={leadDays} onChoose={(days) => say({ kind: 'lead', days })} />,
+  };
+  if (once) {
+    const by = oneOffBy(item);
+    return [
+      kindStep,
+      {
+        id: 'by',
+        fact: by ? 'It needs doing by' : 'It needs doing',
+        known: by ? sentence(dayName(by, today)) : item.by ? 'When you have time' : undefined,
+        ask: (
+          <ByAsk
+            today={today}
+            chosen={by ?? item.by ?? null}
+            onChoose={(value) => say({ kind: 'answer', question: 'by', value })}
+          />
+        ),
+      },
+      // With no day to be ready for, how far ahead isn't worth asking.
+      ...(by || leadDays !== null ? [ahead] : []),
+    ];
+  }
   if (kind === 'service') {
     return [
       kindStep,
@@ -163,14 +210,7 @@ function stepsFor(
               ),
             },
           ]),
-      {
-        id: 'lead',
-        fact: leadDays === 0 ? 'You do it' : 'You book it ahead by about',
-        known: known(leadDays, (days) => (days === 0 ? 'yourself' : duration(days))),
-        ask: (
-          <Choices {...lead} chosen={leadDays} onChoose={(days) => say({ kind: 'lead', days })} />
-        ),
-      },
+      ahead,
     ];
   }
   // A Routine uses it, so there is no need to guess how long it lasts.
