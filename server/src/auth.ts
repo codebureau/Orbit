@@ -200,7 +200,7 @@ export function registerAuth(app: FastifyInstance, { db, now, setupCode }: AuthO
 
   app.post('/api/device-codes', async (request): Promise<DeviceCode> => {
     if (!request.person) throw new Error('unreachable: this route needs a Person');
-    return createDeviceCode(db, request.person.id, now());
+    return createDeviceCode(db, request.person.id, now(), request.deviceId);
   });
 
   app.post<{ Body: { code: string } }>(

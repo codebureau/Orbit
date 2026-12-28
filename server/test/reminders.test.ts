@@ -300,6 +300,12 @@ test('a test arrives after there has been time to lock the phone', async () => {
   expect(sent).toEqual([]);
   await vi.advanceTimersByTimeAsync(1);
   expect(sent.map(({ push }) => push.tag)).toEqual(['test']);
+  // Not if they have been turned off meanwhile.
+  await call('POST', '/api/push/test');
+  await call('DELETE', '/api/push');
+  await vi.advanceTimersByTimeAsync(TEST_DELAY_MS);
+  expect(sent).toHaveLength(1);
+  await turnOn('phone');
   outcome = () => 'gone';
   await call('POST', '/api/push/test');
   await vi.advanceTimersByTimeAsync(TEST_DELAY_MS);

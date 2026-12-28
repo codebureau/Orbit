@@ -22,7 +22,7 @@ export function PersonSheet({ person, households, current, onChoose, onClose }: 
   async function addDevice() {
     setProblem('');
     try {
-      setAdded(await newDeviceCode());
+      setAdded(await newDeviceCode(person.id));
     } catch (error) {
       setProblem(explain(error));
     }
@@ -44,8 +44,8 @@ export function PersonSheet({ person, households, current, onChoose, onClose }: 
       ) : (
         <p>{current?.name}</p>
       )}
-      <Notifications />
-      <Devices />
+      <Notifications personId={person.id} />
+      <Devices personId={person.id} />
       {added && (
         <div className="new-code" role="status">
           <p>Open Orbit on the other device and type this code.</p>

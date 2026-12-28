@@ -60,6 +60,7 @@ export function registerPush(app: FastifyInstance, { db, now, send }: Options): 
     const push = { title: 'Orbit can reach this phone', body: 'This was a test.', tag: 'test' };
     const { deviceId } = request;
     setTimeout(async () => {
+      if (!mine(request)) return; // Turned off or removed since.
       if ((await send(to, push, 60)) === 'gone') forgetPhone(db, deviceId, endpoint);
     }, TEST_DELAY_MS).unref();
     reply.code(202).send({ seconds: TEST_DELAY_MS / 1000 });

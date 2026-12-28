@@ -3,7 +3,7 @@ import { explain, testPush } from './api.ts';
 import { pushBlocked, pushIsOn, turnOffPush, turnOnPush } from './push.ts';
 
 /** Notifications for this device: on or off, with a way to try them. */
-export function Notifications() {
+export function Notifications({ personId }: { personId: string }) {
   const [blocked, setBlocked] = useState(pushBlocked);
   const [on, setOn] = useState<boolean>();
   const [busy, setBusy] = useState(false);
@@ -11,8 +11,8 @@ export function Notifications() {
 
   const look = useCallback(() => {
     setSaid('');
-    pushIsOn().then(setOn, (error) => setSaid(explain(error)));
-  }, []);
+    pushIsOn(personId).then(setOn, (error) => setSaid(explain(error)));
+  }, [personId]);
   useEffect(() => {
     if (!blocked) look();
   }, [blocked, look]);
@@ -30,18 +30,18 @@ export function Notifications() {
 
   const turnOn = () =>
     run(async () => {
-      if (await turnOnPush()) setOn(true);
+      if (await turnOnPush(personId)) setOn(true);
       else if (pushBlocked()) setBlocked(pushBlocked());
       else setSaid('Your browser needs you to allow them first. Turn on to be asked again.');
     });
   const turnOff = () =>
     run(async () => {
-      await turnOffPush();
+      await turnOffPush(personId);
       setOn(false);
     });
   const test = () =>
     run(async () => {
-      const { seconds } = await testPush();
+      const { seconds } = await testPush(personId);
       setSaid(`Lock your phone now. A test will arrive in about ${seconds} seconds.`);
     });
 

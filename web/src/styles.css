@@ -358,6 +358,8 @@ button {
 
 .panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 0.5rem;
   justify-items: start;
   padding: 1.125rem;
@@ -381,6 +383,11 @@ button {
   justify-content: space-between;
   gap: 0.25rem 0.75rem;
   width: 100%;
+}
+
+.device > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .device p {

@@ -16,10 +16,10 @@ async function current(): Promise<PushSubscription | null> {
   return worker ? worker.pushManager.getSubscription() : null;
 }
 
-function save(subscription: PushSubscription): Promise<void> {
+function save(personId: string, subscription: PushSubscription): Promise<void> {
   const { endpoint, keys } = subscription.toJSON();
   if (!endpoint || !keys?.p256dh || !keys.auth) throw new Error('An incomplete subscription');
-  return savePush({ endpoint, p256dh: keys.p256dh, auth: keys.auth });
+  return savePush(personId, { endpoint, p256dh: keys.p256dh, auth: keys.auth });
 }
 
 /** The server's key changes if its database is lost, and one made for the old key no longer works. */
@@ -29,40 +29,41 @@ function isFor(subscription: PushSubscription, publicKey: string): boolean {
   return text.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '') === publicKey;
 }
 
-export async function pushIsOn(): Promise<boolean> {
+export async function pushIsOn(personId: string): Promise<boolean> {
   const subscription = await current();
   if (!subscription) return false;
-  const { endpoint, publicKey } = await getPush();
+  const { endpoint, publicKey } = await getPush(personId);
   return endpoint === subscription.endpoint && isFor(subscription, publicKey);
 }
 
-async function subscribe(publicKey: string): Promise<void> {
+async function subscribe(personId: string, publicKey: string): Promise<void> {
   const worker = await navigator.serviceWorker.ready;
   await (await worker.pushManager.getSubscription())?.unsubscribe();
   await save(
+    personId,
     await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey }),
   );
 }
 
 /** Must be called from a tap, because the browser asks for permission. False if refused. */
-export async function turnOnPush(): Promise<boolean> {
+export async function turnOnPush(personId: string): Promise<boolean> {
   if ((await Notification.requestPermission()) !== 'granted') return false;
-  await subscribe((await getPush()).publicKey);
+  await subscribe(personId, (await getPush(personId)).publicKey);
   return true;
 }
 
 /** If the server can't be told, it finds out the next time it sends. */
-export async function turnOffPush(): Promise<void> {
+export async function turnOffPush(personId: string): Promise<void> {
   await (await current())?.unsubscribe();
-  await removePush().catch(() => undefined);
+  await removePush(personId).catch(() => undefined);
 }
 
 /** The browser can change a device's address by itself, so check each time Orbit opens. */
-export async function keepPush(): Promise<void> {
+export async function keepPush(personId: string): Promise<void> {
   if (pushBlocked()) return;
   const subscription = await current();
   if (!subscription) return;
-  const { endpoint, publicKey } = await getPush();
-  if (!isFor(subscription, publicKey)) await subscribe(publicKey);
-  else if (endpoint !== subscription.endpoint) await save(subscription);
+  const { endpoint, publicKey } = await getPush(personId);
+  if (!isFor(subscription, publicKey)) await subscribe(personId, publicKey);
+  else if (endpoint !== subscription.endpoint) await save(personId, subscription);
 }

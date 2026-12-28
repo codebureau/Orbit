@@ -27,6 +27,7 @@ export function App() {
   const refresh = useCallback(async () => {
     const latest = await getSession();
     save('session', latest.state === 'signed_in' ? latest : undefined);
+    if (latest.state !== 'signed_in') setSheetOpen(false);
     setSession(latest);
   }, []);
 
@@ -45,7 +46,7 @@ export function App() {
 
   const personId = session?.state === 'signed_in' ? session.person.id : undefined;
   useEffect(() => {
-    if (personId) keepPush().catch(() => undefined);
+    if (personId) keepPush(personId).catch(() => undefined);
   }, [personId]);
 
   if (!session) {
