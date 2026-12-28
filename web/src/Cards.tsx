@@ -1,11 +1,20 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
-import { daysFrom } from '../../shared/src/dates.ts';
+import { type Clock, daysFrom } from '../../shared/src/dates.ts';
 import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
+import {
+  type Doing,
+  type Occurrence,
+  type Once,
+  type Routine,
+  routineStanding,
+} from '../../shared/src/routines.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { standing, usually } from '../../shared/src/supply.ts';
 import { Choices } from './Choices.tsx';
+import { CountAsk } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
+import { OnceAsk } from './OnceAsk.tsx';
 import { DUE_LABEL, LEFT_LABEL, leadQuestion, leftChoices } from './questions.ts';
 
 const LASTS = [
@@ -91,6 +100,8 @@ interface NeedingProps extends Common {
   onLasts: (days: number) => void;
   /** What there is will last this long, so the estimate was wrong. */
   onLeft: (days: number) => void;
+  /** The same, for something a Routine uses. */
+  onCount: ComponentProps<typeof CountAsk>['onCount'];
   onOrdered: () => void;
   onGotIt: () => void;
 }
@@ -100,6 +111,7 @@ export function NeedingCard({
   today,
   onLasts,
   onLeft,
+  onCount,
   onLead,
   onOrdered,
   onGotIt,
@@ -108,6 +120,7 @@ export function NeedingCard({
   const { open } = common;
   const local = item.leadDays === 0;
   const service = item.kind === 'service';
+  const counts = !service && Boolean(item.uses?.length);
   const [ordered, gotIt] = service ? ['Booked', 'Done'] : ['Ordered', 'Got it'];
   return (
     <Card
@@ -138,7 +151,8 @@ export function NeedingCard({
               onChoose={(day) => onLeft(daysFrom(today, day))}
             />
           )}
-          {open && !item.low && !service && (
+          {open && counts && <CountAsk item={item} onCount={onCount} />}
+          {open && !item.low && !service && !counts && (
             <Choices
               label={LEFT_LABEL}
               options={item.orderLasts ? leftChoices(item.orderLasts) : LASTS}
@@ -256,6 +270,79 @@ export function ComingCard({
         )
       }
     />
+  );
+}
+
+interface RoutineProps extends Pick<CardProps, 'open' | 'unsent' | 'onToggle' | 'onSetUp'> {
+  routine: Routine;
+  doing: Doing;
+  occurrence: Occurrence;
+  today: string;
+  onDone: () => void;
+  onOnce: (once: Once) => void;
+}
+
+/** A Routine that is for doing now. */
+export function RoutineCard({
+  routine,
+  doing,
+  occurrence,
+  today,
+  onDone,
+  onOnce,
+  ...common
+}: RoutineProps) {
+  return (
+    <Card
+      id={routine.id}
+      name={routine.name}
+      {...doing}
+      {...common}
+      questions={
+        common.open && (
+          <OnceAsk routine={routine} occurrence={occurrence} today={today} onOnce={onOnce} />
+        )
+      }
+      actions={
+        <button
+          className="primary"
+          type="button"
+          aria-label={`Done: ${routine.name}`}
+          onClick={onDone}
+        >
+          Done
+        </button>
+      }
+    />
+  );
+}
+
+/** One that isn't for doing yet. Only the Orbit view shows one. */
+export function RestingRoutineCard({
+  routine,
+  clock,
+  onSetUp,
+}: {
+  routine: Routine;
+  clock: Clock;
+  onSetUp: () => void;
+}) {
+  return (
+    <section className="card" aria-label={routine.name}>
+      <h3>
+        {routine.name}: {routineStanding(routine, clock)}
+      </h3>
+      <div className="row">
+        <button
+          className="chip"
+          type="button"
+          aria-label={`Set up: ${routine.name}`}
+          onClick={onSetUp}
+        >
+          Set up
+        </button>
+      </div>
+    </section>
   );
 }
 

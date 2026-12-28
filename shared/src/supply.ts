@@ -1,4 +1,16 @@
 import type { Item } from './api.ts';
+import {
+  type Count,
+  countedAs,
+  countOn,
+  inUse,
+  lasting,
+  leftName,
+  leftNow,
+  shortOn,
+  shortWords,
+  type Use,
+} from './counting.ts';
 import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
 import { adviseDue } from './due.ts';
 import { onItsWay } from './onItsWay.ts';
@@ -11,10 +23,27 @@ const SOON_DAYS = 7;
 /** What was left the last time Orbit learned something, plus any order that came in then. */
 export type Supply = NonNullable<Item['supply']>;
 
-type Known = Pick<Item, 'supply' | 'orderLasts' | 'kind'>;
+type Told = Pick<Item, 'orderLasts' | 'kind' | 'holds'> & Partial<Pick<Item, 'packs'>>;
+type Known = Told & Pick<Item, 'supply' | 'uses'>;
+
+/** Set once how many there are is known, and a Routine uses them. */
+function counted({ supply, uses = [] }: Pick<Item, 'supply' | 'uses'>) {
+  return supply?.count && inUse(uses) ? { count: supply.count, uses } : undefined;
+}
 
 /** When it is estimated to run out, if enough is known to say. */
-export function runsOutOn({ supply, orderLasts }: Omit<Known, 'kind'>): DateOnly | null {
+export function runsOutOn(
+  item: Pick<Item, 'supply' | 'orderLasts' | 'uses' | 'holds'> & Partial<Pick<Item, 'packs'>>,
+): DateOnly | null {
+  const { supply, orderLasts, holds, packs } = item;
+  const known = counted(item);
+  if (known) return shortOn(known.count, known.uses);
+  if (supply?.count) {
+    // No Routine uses it any more, so it lasts as long as that much of an order usually does.
+    if (!orderLasts || !holds) return null;
+    const { on, halves } = supply.count;
+    return addDays(on, Math.round((orderLasts * halves) / (2 * holds * (packs ?? 1))));
+  }
   if (!supply || (supply.orders > 0 && !orderLasts)) return null;
   return addDays(supply.on, supply.left + supply.orders * (orderLasts ?? 0));
 }
@@ -27,30 +56,64 @@ export function afterGetting(item: Known & Pick<Item, 'low'>, day: DateOnly): Su
   const { low } = item;
   if (item.kind === 'service') return { on: day, left: 0, orders: 1 };
   const until = low ? addDays(low.noticedOn, low.lastsDays) : runsOutOn(item);
-  return { on: day, left: until ? Math.max(0, daysFrom(day, until)) : 0, orders: 1 };
+  const left = until ? Math.max(0, daysFrom(day, until)) : 0;
+  return { on: day, left, orders: 1, ...withCount(countAfterGetting(item, day)) };
 }
+
+const withCount = (count: Count | undefined) => (count ? { count } : {});
+
+/** Only if how many there were, and how many came, are both known. */
+function countAfterGetting(item: Known & Pick<Item, 'low'>, day: DateOnly): Count | undefined {
+  const { low, supply, holds, packs, uses = [] } = item;
+  const before = low ? lasting(low.lastsDays, uses, low.noticedOn) : supply?.count;
+  if (!before || !holds || !inUse(uses)) return undefined;
+  const { on, halves } = countOn(before, uses, day);
+  return { on, halves: halves + 2 * holds * (packs ?? 1) };
+}
+
+/** After someone said how many days' worth there is. */
+export const afterSaying = (days: number, uses: Use[], day: DateOnly): Supply => ({
+  on: day,
+  left: days,
+  orders: 0,
+  ...withCount(lasting(days, uses, day)),
+});
+
+/** After someone said how many there are. */
+export const afterCounting = (halves: number, uses: Use[], day: DateOnly): Supply => ({
+  on: day,
+  left: 0,
+  orders: 0,
+  count: countedAs(halves, uses, day),
+});
 
 /** Something recorded that says how much there was. `at` settles the order within a day. */
 export type SupplyEvent = { day: DateOnly; at: string } & (
   | { kind: 'got' }
-  /** Someone said how many days were left, or that it was Running low. */
-  | { kind: 'left'; days: number }
+  /** Someone said how many days were left, or that it was Running low until `dealtWith`. */
+  | { kind: 'left'; days: number; dealtWith?: string }
+  | { kind: 'count'; halves: number }
 );
 
-/** `knownAt` gives the answers as they were at a time: a bigger pack now doesn't change past ones. */
+/**
+ * `knownAt` gives the answers as they were at a time: a bigger pack now doesn't change past ones.
+ * `usesAt` is what took from it as things stood then, so a later change doesn't either.
+ */
 export function supplyFrom(
   events: SupplyEvent[],
-  knownAt: (at: string) => Pick<Item, 'orderLasts' | 'kind'>,
+  knownAt: (at: string) => Told,
+  usesAt: (at: string) => Use[] = () => [],
 ): Supply | null {
   return [...events]
     .sort((a, b) => a.day.localeCompare(b.day) || a.at.localeCompare(b.at))
-    .reduce<Supply | null>(
-      (supply, event) =>
-        event.kind === 'left'
-          ? { on: event.day, left: event.days, orders: 0 }
-          : afterGetting({ ...knownAt(event.at), supply, low: null }, event.day),
-      null,
-    );
+    .reduce<Supply | null>((supply, event) => {
+      if (event.kind === 'left') {
+        return afterSaying(event.days, usesAt(event.dealtWith ?? event.at), event.day);
+      }
+      const uses = usesAt(event.at);
+      if (event.kind === 'count') return afterCounting(event.halves, uses, event.day);
+      return afterGetting({ ...knownAt(event.at), supply, uses, low: null }, event.day);
+    }, null);
 }
 
 /** When it arrived, or about when if nobody was sure. Only ever used for an estimate. */
@@ -87,7 +150,14 @@ function estimate(item: Item, today: DateOnly): Advice | undefined {
   const { on } = item.supply;
   const low = { noticedOn: on, lastsDays: daysFrom(on, until) };
   if (item.kind === 'service') return adviseDue(low, item.leadDays, today);
-  return advise(low, item.leadDays, today, true);
+  return advise(low, item.leadDays, today, whyShort(item, until, today) ?? true);
+}
+
+function whyShort(item: Item, until: DateOnly, today: DateOnly): string | undefined {
+  const known = counted(item);
+  if (!known) return undefined;
+  const left = leftNow(known.count, known.uses, today);
+  return `${sentence(shortWords(left, item.unit ?? null, until, today))}.`;
 }
 
 /** Where things stand, in a few words. */
@@ -95,6 +165,8 @@ export function standing(item: Item, today: DateOnly): string {
   if (item.order) return onItsWay({ ...item, order: item.order }, today).headline;
   const now = attention(item, today);
   if (now) return inShort(now);
+  const known = counted(item);
+  if (known) return leftName(leftNow(known.count, known.uses, today), item.unit);
   const until = runsOutOn(item);
   if (until && item.kind === 'service') return `due about ${dayName(until, today)}`;
   return until ? `should last until about ${dayName(until, today)}` : 'nothing needed';
@@ -106,7 +178,12 @@ export function plan(item: Item, today: DateOnly): string {
     return sentence(standing(item, today)).replace(/[^?]$/, '$&.');
   }
   const service = item.kind === 'service';
-  if (!item.orderLasts && !(service && item.supply)) {
+  const known = counted(item);
+  if (!known && item.uses?.length && !estimate(item, today)) {
+    return 'Say about how many are left, and Orbit can tell you when to order.';
+  }
+  if (known && !estimate(item, today)) return `${sentence(standing(item, today))}.`;
+  if (!known && !item.orderLasts && !(service && item.supply)) {
     if (service) return 'Say how often it needs doing, and Orbit can tell you when it is due.';
     return 'Say how long an order lasts, and Orbit can tell you when to order before you notice.';
   }
@@ -114,7 +191,9 @@ export function plan(item: Item, today: DateOnly): string {
   if (!advice && service) return 'Say when it is next due, and Orbit can bring it up in time.';
   if (!advice) return 'Say how much is left, and Orbit can tell you when to order.';
   const mention = addDays(advice.actBy ?? advice.neededBy, 1 - SOON_DAYS);
-  const until = `${service ? 'It is due' : 'It should last until'} about ${dayName(advice.neededBy, today)}`;
+  const until = known
+    ? `${sentence(standing(item, today))}, enough until ${dayName(advice.neededBy, today)}`
+    : `${service ? 'It is due' : 'It should last until'} about ${dayName(advice.neededBy, today)}`;
   return `${until}. Orbit will bring it up about ${dayName(mention, today)}.`;
 }
 

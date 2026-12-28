@@ -211,4 +211,100 @@ export const migrations: readonly string[] = [
   `
   ALTER TABLE item_order ADD COLUMN given_up INTEGER NOT NULL DEFAULT 0;
   `,
+  // 12: Routines
+  `
+  CREATE TABLE routine (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL REFERENCES household (id),
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    created_by TEXT NOT NULL REFERENCES person (id),
+    -- Null until someone says. remind_at is null for the Daily summary.
+    remind_days_before INTEGER,
+    remind_at TEXT,
+    remind_set_at TEXT,
+    remind_set_by TEXT REFERENCES person (id),
+    -- A time of day, or 'never'.
+    cut_off TEXT,
+    cut_off_set_at TEXT,
+    cut_off_set_by TEXT REFERENCES person (id),
+    removed_at TEXT,
+    removed_by TEXT REFERENCES person (id)
+  ) STRICT;
+  CREATE INDEX routine_household ON routine (household_id);
+  -- Its pattern. Changing one ends a row and adds another, so what came before stays as it was.
+  CREATE TABLE routine_part (
+    version TEXT PRIMARY KEY,
+    routine_id TEXT NOT NULL REFERENCES routine (id),
+    part_id TEXT NOT NULL,
+    name TEXT,
+    every INTEGER NOT NULL,
+    unit TEXT NOT NULL,
+    starts_on TEXT NOT NULL,
+    set_at TEXT NOT NULL,
+    set_by TEXT NOT NULL REFERENCES person (id),
+    -- The first day it no longer applies.
+    until_on TEXT,
+    ended_at TEXT,
+    ended_by TEXT REFERENCES person (id)
+  ) STRICT;
+  CREATE INDEX routine_part_routine ON routine_part (routine_id);
+  -- Each Person's own, so one undoing theirs leaves another's.
+  CREATE TABLE routine_done (
+    id TEXT PRIMARY KEY,
+    routine_id TEXT NOT NULL REFERENCES routine (id),
+    -- The day it was for.
+    on_date TEXT NOT NULL,
+    done_at TEXT NOT NULL,
+    done_by TEXT NOT NULL REFERENCES person (id),
+    undone_at TEXT
+  ) STRICT;
+  CREATE INDEX routine_done_routine ON routine_done (routine_id, on_date);
+  `,
+  // 13: reminders at a Routine's own time
+  `
+  ALTER TABLE reminder ADD COLUMN routine_id TEXT REFERENCES routine (id);
+  -- The day it is for.
+  ALTER TABLE reminder ADD COLUMN on_date TEXT;
+  -- When it was dismissed or replaced on that device, so it is not cleared from there later.
+  ALTER TABLE reminder_device ADD COLUMN gone_at TEXT;
+  `,
+  // 14: Portions, in halves. Changing one ends a row and adds another, like a Routine's pattern.
+  `
+  CREATE TABLE routine_portion (
+    version TEXT PRIMARY KEY,
+    routine_id TEXT NOT NULL REFERENCES routine (id),
+    portion_id TEXT NOT NULL,
+    name TEXT,
+    item_id TEXT NOT NULL REFERENCES item (id),
+    halves INTEGER NOT NULL,
+    from_on TEXT NOT NULL,
+    set_at TEXT NOT NULL,
+    set_by TEXT NOT NULL REFERENCES person (id),
+    until_on TEXT,
+    ended_at TEXT,
+    ended_by TEXT REFERENCES person (id)
+  ) STRICT;
+  CREATE INDEX routine_portion_routine ON routine_portion (routine_id);
+  -- Set if someone said how many there were, rather than for how long.
+  ALTER TABLE supply_check ADD COLUMN halves INTEGER;
+  `,
+  // 15: one occurrence moved to another day, or with other parts due
+  `
+  CREATE TABLE routine_once (
+    routine_id TEXT NOT NULL REFERENCES routine (id),
+    -- The day the pattern says.
+    on_date TEXT NOT NULL,
+    to_date TEXT NOT NULL,
+    -- A JSON list of part ids, or null for those the pattern says.
+    parts TEXT,
+    set_at TEXT NOT NULL,
+    set_by TEXT NOT NULL REFERENCES person (id),
+    PRIMARY KEY (routine_id, on_date)
+  ) STRICT, WITHOUT ROWID;
+  `,
+  // 16: which parts a phone was told are due, so a swap can put that right
+  `
+  ALTER TABLE reminder_device ADD COLUMN told_parts TEXT;
+  `,
 ];

@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Item } from '../src/api.ts';
-import { around, orbit, overlaps, RINGS, SKY } from '../src/orbit.ts';
+import { around, orbit as orbitOf, overlaps, RINGS, SKY } from '../src/orbit.ts';
+import type { Routine } from '../src/routines.ts';
 
 const today = '2026-03-02';
 const item = (name: string, changes: Partial<Item> = {}): Item => ({
@@ -17,12 +18,14 @@ const item = (name: string, changes: Partial<Item> = {}): Item => ({
   order: null,
   ...changes,
 });
+const orbit = (items: Item[], keep?: string, routines: Routine[] = [], minutes = 9 * 60) =>
+  orbitOf({ items, routines }, { today, minutes }, keep);
 const low = (lastsDays: number) => ({ low: { id: 'low', noticedOn: today, lastsDays } });
 const ordered = (expectedOn: string | null) => ({
   order: { id: 'order', orderedOn: today, expectedOn },
 });
 const rings = (...items: Item[]) =>
-  Object.fromEntries(orbit(items, today).planets.map(({ item, ring }) => [item.name, ring]));
+  Object.fromEntries(orbit(items).planets.map(({ name, ring }) => [name, ring]));
 
 test('things are closer as they become urgent', () => {
   expect(
@@ -61,21 +64,20 @@ test('something on its way is as close as the day it should come', () => {
 
 test('the most urgent come first, and what does not fit is counted', () => {
   const many = Array.from({ length: 6 }, (_, i) => item(`${i}`, low(i)));
-  const { planets, more } = orbit([...many].reverse(), today);
+  const { planets, more } = orbit([...many].reverse());
   // 0 to 3 days are for today, which has room for three.
-  expect(planets.map((planet) => planet.item.name)).toEqual(['0', '1', '2', '4', '5']);
+  expect(planets.map((planet) => planet.name)).toEqual(['0', '1', '2', '4', '5']);
   expect(more).toBe(1);
   const quiet = Array.from({ length: 10 }, (_, i) => item(`${i}`));
-  expect(orbit(quiet, today)).toMatchObject({ more: 5 });
-  const names = (keep?: string) =>
-    orbit(quiet, today, keep).planets.map((planet) => planet.item.name);
+  expect(orbit(quiet)).toMatchObject({ more: 5 });
+  const names = (keep?: string) => orbit(quiet, keep).planets.map((planet) => planet.name);
   expect(names()).toEqual(['0', '1', '2', '3', '4']);
   // Except the one someone is looking at, which never vanishes.
   expect(names('8')).toEqual(['0', '1', '2', '3', '8']);
   expect(names('1')).toEqual(names());
   const coming = item('coming', { ...ordered(null), leadDays: null });
-  expect(orbit([...quiet, coming], today).planets[0]?.item.name).toBe('coming');
-  expect(orbit([], today)).toEqual({ planets: [], more: 0 });
+  expect(orbit([...quiet, coming]).planets[0]?.name).toBe('coming');
+  expect(orbit([])).toEqual({ planets: [], more: 0 });
 });
 
 test('names stay on the screen, and an ordinary household’s never cover each other', () => {
@@ -87,9 +89,7 @@ test('names stay on the screen, and an ordinary household’s never cover each o
           ...Array.from({ length: week }, (_, i) => item(`week ${i}`, low(5))),
           ...Array.from({ length: far }, (_, i) => item(`far ${i}`)),
         ];
-        const boxes = orbit(items, today).planets.map((planet) =>
-          around(planet, RINGS[planet.ring].dot),
-        );
+        const boxes = orbit(items).planets.map((planet) => around(planet, RINGS[planet.ring].dot));
         for (const [index, one] of boxes.entries()) {
           const where = `${near} ${week} ${far}`;
           expect(one.left, where).toBeGreaterThanOrEqual(0);
@@ -102,4 +102,33 @@ test('names stay on the screen, and an ordinary household’s never cover each o
       }
     }
   }
+});
+
+test('a Routine comes closer as its day does, and is home from when it is first brought up', () => {
+  const routine = (startsOn: string, changes: Partial<Routine> = {}): Routine => ({
+    id: startsOn,
+    name: startsOn,
+    parts: [{ id: 'p', name: null, every: 4, unit: 'week', startsOn, until: null }],
+    remind: null,
+    cutOff: '10:00',
+    done: [],
+    ...changes,
+  });
+  const ring = (one: Routine, minutes?: number) =>
+    orbit([], undefined, [one], minutes).planets.map((planet) => planet.ring);
+  expect(ring(routine(today))).toEqual([0]);
+  expect(ring(routine(today), 10 * 60)).toEqual([2]); // Its Cut-off has passed, so the next.
+  expect(ring(routine(today, { done: [today] }))).toEqual([2]);
+  expect(ring(routine('2026-03-03'))).toEqual([1]);
+  expect(ring(routine('2026-03-03', { remind: { daysBefore: 1, at: '19:00' } }))).toEqual([0]);
+  expect(ring(routine('2026-03-08'))).toEqual([1]);
+  expect(ring(routine('2026-03-09'))).toEqual([2]);
+  expect(ring(routine(today, { parts: [] }))).toEqual([2]);
+  // Among the Items, in order.
+  const mixed = orbit([item('Tea', low(5))], undefined, [
+    routine('2026-03-03'),
+    routine('2026-03-05'),
+  ]);
+  expect(mixed.planets.map(({ name }) => name)).toEqual(['2026-03-03', 'Tea', '2026-03-05']);
+  expect(mixed.more).toBe(0);
 });

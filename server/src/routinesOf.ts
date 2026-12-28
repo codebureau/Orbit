@@ -1,0 +1,92 @@
+import type { Household } from '../../shared/src/api.ts';
+import type { Portion } from '../../shared/src/counting.ts';
+import { addDays, todayIn } from '../../shared/src/dates.ts';
+import type { Once, Part, Routine } from '../../shared/src/routines.ts';
+import type { Db } from './db.ts';
+
+/** Anything older no longer shows on the home screen. */
+const RECENT_DAYS = 14;
+
+export type Home = Pick<Household, 'id' | 'timeZone'>;
+
+export function routinesOf(
+  db: Db,
+  { id: householdId, timeZone }: Pick<Household, 'id' | 'timeZone'>,
+  now: Date,
+): Routine[] {
+  const since = addDays(todayIn(timeZone, now), -RECENT_DAYS);
+  const own =
+    'routine_id IN (SELECT id FROM routine WHERE household_id = ? AND removed_at IS NULL)';
+  const parts = db
+    .prepare(
+      `SELECT * FROM routine_part WHERE ${own} AND (until_on IS NULL OR (until_on > ? AND until_on > starts_on))
+       ORDER BY rowid`,
+    )
+    .all(householdId, since);
+  const portions = db
+    .prepare(
+      `SELECT * FROM routine_portion WHERE ${own} AND (until_on IS NULL OR (until_on > ? AND until_on > from_on))
+       ORDER BY rowid`,
+    )
+    .all(householdId, since);
+  const once = db
+    .prepare(
+      `SELECT * FROM routine_once WHERE ${own} AND max(on_date, to_date) >= ? ORDER BY on_date`,
+    )
+    .all(householdId, since);
+  const done = db
+    .prepare(
+      `SELECT DISTINCT routine_id, on_date FROM routine_done
+       WHERE ${own} AND undone_at IS NULL AND on_date >= ? ORDER BY on_date`,
+    )
+    .all(householdId, since);
+  return db
+    .prepare(
+      `SELECT * FROM routine WHERE household_id = ? AND removed_at IS NULL
+       ORDER BY name COLLATE NOCASE, id`,
+    )
+    .all(householdId)
+    .map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      parts: parts.filter((part) => part.routine_id === row.id).map(partOf),
+      once: once.filter((one) => one.routine_id === row.id).map(onceOf),
+      portions: portions.filter((portion) => portion.routine_id === row.id).map(portionOf),
+      remind:
+        row.remind_days_before === null
+          ? null
+          : {
+              daysBefore: Number(row.remind_days_before),
+              at: row.remind_at === null ? null : String(row.remind_at),
+            },
+      cutOff: row.cut_off === null ? null : String(row.cut_off),
+      done: done.filter((one) => one.routine_id === row.id).map((one) => String(one.on_date)),
+    }));
+}
+
+type Row = Record<string, unknown>;
+const text = (value: unknown) => (value === null ? null : String(value));
+
+export const partOf = (row: Row): Part => ({
+  id: String(row.part_id),
+  name: text(row.name),
+  every: Number(row.every),
+  unit: row.unit as Part['unit'],
+  startsOn: String(row.starts_on),
+  until: text(row.until_on),
+});
+
+export const onceOf = (row: Row): Once => ({
+  on: String(row.on_date),
+  to: String(row.to_date),
+  parts: row.parts === null ? null : JSON.parse(String(row.parts)),
+});
+
+export const portionOf = (row: Row): Portion => ({
+  id: String(row.portion_id),
+  name: text(row.name),
+  itemId: String(row.item_id),
+  halves: Number(row.halves),
+  from: String(row.from_on),
+  until: text(row.until_on),
+});

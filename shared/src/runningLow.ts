@@ -27,20 +27,24 @@ export const inShort = ({ headline, estimated }: Pick<Advice, 'headline' | 'esti
 
 /**
  * What to tell someone about an Item that is Running low. `leadDays` 0 means bought locally.
- * `estimated`: nobody has noticed. This is only what Orbit works out, and says so.
+ * `estimated`: nobody has noticed. This is only what Orbit works out, and says so, or says why.
  */
 export function advise(
   low: RunningLow,
   leadDays: number | null,
   today: DateOnly,
-  estimated = false,
+  estimate: boolean | string = false,
 ): Advice {
+  const estimated = estimate !== false;
+  const why = typeof estimate === 'string' ? estimate : undefined;
   const neededBy = addDays(low.noticedOn, low.lastsDays);
   const actBy = leadDays === null ? undefined : addDays(neededBy, -leadDays);
   const soon = daysFrom(today, actBy ?? neededBy) < 7;
-  const runsOut = estimated
-    ? `Estimated to run out ${about(neededBy, today)}.`
-    : `${sentence(willRunOut(neededBy, today))}.`;
+  const runsOut =
+    why ??
+    (estimated
+      ? `Estimated to run out ${about(neededBy, today)}.`
+      : `${sentence(willRunOut(neededBy, today))}.`);
   const say = (headline: string, detail: string): Advice => ({
     neededBy,
     actBy,
@@ -52,13 +56,14 @@ export function advise(
 
   if (daysFrom(today, neededBy) < 0) {
     const headline = estimated ? 'may have run out' : 'probably run out';
-    const expected = `${estimated ? 'Estimated' : 'Expected'} to run out ${dayName(neededBy, today)}.`;
+    const expected =
+      why ?? `${estimated ? 'Estimated' : 'Expected'} to run out ${dayName(neededBy, today)}.`;
     if (leadDays === 0) return say(headline, `${expected} Buy it today.`);
     return say(headline, `${expected} Buy it locally, or order today.`);
   }
   if (leadDays === null || actBy === undefined) {
     return estimated
-      ? say(`may run out ${about(neededBy, today)}`, 'That is an estimate.')
+      ? say(`may run out ${about(neededBy, today)}`, why ?? 'That is an estimate.')
       : say(willRunOut(neededBy, today), '');
   }
   if (leadDays === 0) return say(`buy ${by(actBy, today)}`, runsOut);

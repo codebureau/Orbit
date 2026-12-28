@@ -57,7 +57,8 @@ export function Notifications({ personId }: { personId: string }) {
       {!blocked && on === false && (
         <>
           <p>
-            A summary at 8am when something needs you, and a nudge at 6pm on the last day to act.
+            A summary at 8am when something needs you, a nudge at 6pm on the last day to act, and
+            any time you choose for a Routine.
           </p>
           <button className="chip" type="button" disabled={busy} onClick={turnOn}>
             Turn on
@@ -66,7 +67,10 @@ export function Notifications({ personId }: { personId: string }) {
       )}
       {!blocked && on && (
         <>
-          <p>On: a summary at 8am when something needs you, and a nudge at 6pm on the last day.</p>
+          <p>
+            On: a summary at 8am when something needs you, a nudge at 6pm on the last day, and any
+            time you choose for a Routine.
+          </p>
           <div className="row">
             <button className="chip" type="button" disabled={busy} onClick={test}>
               Send a test

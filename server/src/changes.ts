@@ -1,8 +1,8 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { ApiError, Household } from '../../shared/src/api.ts';
+import type { ApiError, Everything, Household, Item } from '../../shared/src/api.ts';
 import { acting } from './auth.ts';
 import type { Db } from './db.ts';
-import { itemsOf } from './itemsOf.ts';
+import { everythingOf, itemsOf } from './itemsOf.ts';
 
 // What every Change a phone sends has in common: it can be late, and it can be sent twice.
 
@@ -43,13 +43,21 @@ export function afterLast(db: Db, itemId: string, at: Date): string {
 }
 
 export function changesTo(db: Db, now: () => Date) {
+  /** A phone still running an app from before Routines understands only a list of Items. */
+  const answerFor = (request: FastifyRequest): Item[] | Everything => {
+    const { household } = acting(request);
+    if (request.headers['orbit-answer'] === 'everything') return everythingOf(db, household, now());
+    return itemsOf(db, household, now());
+  };
+
   return {
+    answerFor,
     before: (seconds: number) => new Date(now().getTime() - seconds * 1000),
 
     /** Ids come from the phone, so a request sent twice changes nothing the second time. */
     answer(request: FastifyRequest, reply: FastifyReply, found: boolean) {
       if (!found) return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
-      return reply.send(itemsOf(db, acting(request).household.id));
+      return reply.send(answerFor(request));
     },
 
     /** What an id from a phone refers to, if someone else had already done the same thing. */

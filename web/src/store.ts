@@ -1,11 +1,14 @@
-import type { Household, Item, Person } from '../../shared/src/api.ts';
-import { applyChange, type Change } from '../../shared/src/changes.ts';
-import { type Asking, explain, listItems, Refused, sendChange, Trouble } from './api.ts';
+import type { Everything, Household, Item, Person } from '../../shared/src/api.ts';
+import { applyTo, type Change } from '../../shared/src/changes.ts';
+import type { Routine } from '../../shared/src/routines.ts';
+import { type Asking, explain, getEverything, Refused, sendChange, Trouble } from './api.ts';
 import { load, save, watch } from './saved.ts';
 
 interface Saved {
   /** What the server last said. */
   items?: Item[];
+  /** Missing if it was kept by an Orbit from before Routines. */
+  routines?: Routine[];
   /** Done here but not yet confirmed by the server, oldest first. */
   waiting: Change[];
 }
@@ -13,6 +16,7 @@ interface Saved {
 export interface View {
   /** What the server last said, with everything waiting already applied. */
   items?: Item[];
+  routines: Routine[];
   waiting: Change[];
   /** Why the phone and server may differ: no answer, or an answer that something is wrong. */
   problem?: 'unreachable' | 'trouble';
@@ -103,13 +107,13 @@ export class Store {
       this.#read();
       const [next] = this.#saved.waiting;
       if (!next && latest) break;
-      let items: Item[] | undefined;
+      let answer: Everything | undefined;
       const slow = setTimeout(() => {
         this.#problem ??= 'unreachable';
         this.#tell();
       }, SLOW_MS);
       try {
-        items = next ? await sendChange(this.#asking, next) : await listItems(this.#asking);
+        answer = next ? await sendChange(this.#asking, next) : await getEverything(this.#asking);
         latest = true;
       } catch (error) {
         const refused = error instanceof Refused;
@@ -121,7 +125,9 @@ export class Store {
         if (!refused || !error.final || !next) break;
         // It can never succeed, usually because someone else got there first.
         latest = false;
-        const name = this.#view.items?.find((item) => item.id === next.itemId)?.name;
+        const about = 'itemId' in next ? next.itemId : next.routineId;
+        const { items = [], routines } = this.#view;
+        const name = [...items, ...routines].find(({ id }) => id === about)?.name;
         this.onRefused(name ? `${name}: ${explain(error)}` : explain(error));
       } finally {
         clearTimeout(slow);
@@ -129,7 +135,9 @@ export class Store {
       this.#problem = undefined;
       this.#read();
       this.#write({
-        items: items ?? this.#saved.items,
+        items: this.#saved.items,
+        routines: this.#saved.routines,
+        ...answer,
         waiting: this.#saved.waiting.filter((change) => change.id !== next?.id),
       });
     }
@@ -166,10 +174,12 @@ export class Store {
   }
 
   #look(): View {
-    const { items, waiting } = this.#saved;
+    const { items, routines = [], waiting } = this.#saved;
+    const { timeZone } = this.#household;
     return {
-      items:
-        items && waiting.reduce((all, c) => applyChange(all, c, this.#household.timeZone), items),
+      ...(items
+        ? waiting.reduce((all, c) => applyTo(all, c, timeZone), { items, routines })
+        : { items, routines }),
       waiting,
       problem: this.#problem,
     };

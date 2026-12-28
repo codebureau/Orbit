@@ -1,10 +1,11 @@
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { type Answers, LONGEST_ORDER_DAYS, PACK_LENGTH } from '../../shared/src/answers.ts';
 import type { Item } from '../../shared/src/api.ts';
 import { dayName, daysFrom } from '../../shared/src/dates.ts';
 import { duration, sentence } from '../../shared/src/runningLow.ts';
 import { plan, runsOutOn } from '../../shared/src/supply.ts';
 import { Choices } from './Choices.tsx';
+import { type Counting, countSteps, unitStep } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import {
   DUE_LABEL,
@@ -15,7 +16,7 @@ import {
   ORDER_LASTS,
   PACKS,
 } from './questions.ts';
-import { Sheet } from './Sheet.tsx';
+import { type Step, Steps } from './Steps.tsx';
 
 const KINDS = [
   { value: 'buy', label: 'Something I buy' },
@@ -29,90 +30,42 @@ const UNITS = [
 type Doing =
   | { [Q in keyof Answers]: { kind: 'answer'; question: Q; value: Answers[Q] } }[keyof Answers]
   | { kind: 'lead'; days: number }
-  | { kind: 'left'; checkId: string; days: number };
+  | { kind: 'left'; checkId: string; days: number }
+  | Counting;
 
 interface Props {
   item: Item;
   today: string;
   onDo: (change: Doing) => void;
+  /** It turns out to be a Routine, so it starts again as one. */
+  onRoutine: () => void;
   onRemove: () => void;
   onClose: () => void;
 }
 
-/** Something that can be said about an Item. `known` is missing until it has been. */
-interface Step {
-  id: string;
-  fact: string;
-  known?: string;
-  ask: ReactNode;
-}
-
-/**
- * Setting up an Item, one question at a time. Each answer is kept as it is given, so it can be left
- * at any point, and what it means shows at the top.
- */
-export function ItemSheet({ item, today, onDo, onRemove, onClose }: Props) {
-  const [skipped, setSkipped] = useState<string[]>([]);
-  const [changing, setChanging] = useState<string>();
-  const top = useRef<HTMLParagraphElement>(null);
-  const question = useRef<HTMLDivElement>(null);
-
-  const steps = stepsFor(item, today, (change) => {
-    setChanging(undefined);
-    onDo(change);
-  });
-  const step = changing
-    ? steps.find(({ id }) => id === changing)
-    : steps.find(({ id, known }) => !known && !skipped.includes(id));
-
-  // The button just used has gone, so carry on from the next question, or the top when done.
-  const at = step?.id;
-  const was = useRef(at);
-  useEffect(() => {
-    const next = question.current ?? top.current;
-    if (was.current !== at) {
-      next?.focus({ preventScroll: true });
-      next?.scrollIntoView({ block: 'start' });
-    }
-    was.current = at;
-  }, [at]);
-
+export function ItemSheet({ item, today, onDo, onRoutine, onRemove, onClose }: Props) {
   return (
-    <Sheet title={item.name} onClose={onClose}>
-      <p ref={top} role="status" tabIndex={-1}>
-        {plan(item, today)}
-      </p>
-      {step && (
-        <div className="panel" key={step.id} ref={question} tabIndex={-1}>
-          {step.ask}
-          <button
-            className="quiet"
-            type="button"
-            onClick={() => {
-              setChanging(undefined);
-              if (!changing) setSkipped([...skipped, step.id]);
-            }}
-          >
-            {changing ? 'Leave it as it is' : 'Skip'}
-          </button>
-        </div>
-      )}
-      {steps
-        .filter(({ id, known }) => id !== at && (known || skipped.includes(id)))
-        .map(({ id, fact, known }) => (
-          <button key={id} className="fact" type="button" onClick={() => setChanging(id)}>
-            <span>{fact}</span>
-            <strong>{known ?? 'Not said yet'}</strong>
-          </button>
-        ))}
-      <button className="quiet" type="button" onClick={onRemove}>
-        Stop keeping track of this
-      </button>
-    </Sheet>
+    <Steps
+      title={item.name}
+      plan={plan(item, today)}
+      steps={(answered) =>
+        stepsFor(item, today, onRoutine, (change) => {
+          answered();
+          onDo(change);
+        })
+      }
+      onRemove={onRemove}
+      onClose={onClose}
+    />
   );
 }
 
-function stepsFor(item: Item, today: string, say: (change: Doing) => void): Step[] {
+function stepsFor(
+  item: Item,
+  today: string,
+  onRoutine: () => void,
+  say: (change: Doing) => void,
+): Step[] {
   const { kind, orderLasts, leadDays, pack, packs } = item;
   const until = runsOutOn(item);
   /** Missing if this phone last heard from an older Orbit. */
@@ -125,9 +78,16 @@ function stepsFor(item: Item, today: string, say: (change: Doing) => void): Step
     ask: (
       <Choices
         label="What is it?"
-        options={KINDS}
+        options={
+          // Only while nothing is recorded about it, or that would be lost.
+          kind || item.supply || item.low || item.order
+            ? KINDS
+            : [...KINDS, { value: 'routine' as const, label: 'Something done on set days' }]
+        }
         chosen={kind}
-        onChoose={(value) => say({ kind: 'answer', question: 'kind', value })}
+        onChoose={(value) =>
+          value === 'routine' ? onRoutine() : say({ kind: 'answer', question: 'kind', value })
+        }
       />
     ),
   };
@@ -181,23 +141,27 @@ function stepsFor(item: Item, today: string, say: (change: Doing) => void): Step
       },
     ];
   }
+  // A Routine uses it, so there is no need to guess how long it lasts.
+  const used = Boolean(item.uses?.length);
+  const amounts: Step[] = used ? [unitStep(item, say), ...countSteps(item, today, say)] : [];
+  const lasts: Step = {
+    id: 'orderLasts',
+    fact: 'An order lasts about',
+    known: known(orderLasts, duration),
+    ask: (
+      <HowLong
+        label="How long does an order usually last?"
+        options={ORDER_LASTS}
+        chosen={orderLasts}
+        onChoose={(value) => say({ kind: 'answer', question: 'orderLasts', value })}
+      />
+    ),
+  };
   return [
     kindStep,
-    {
-      id: 'orderLasts',
-      fact: 'An order lasts about',
-      known: known(orderLasts, duration),
-      ask: (
-        <HowLong
-          label="How long does an order usually last?"
-          options={ORDER_LASTS}
-          chosen={orderLasts}
-          onChoose={(value) => say({ kind: 'answer', question: 'orderLasts', value })}
-        />
-      ),
-    },
+    ...(used ? amounts : [lasts]),
     // While it is Running low or On its way, that says more than this would.
-    ...(orderLasts && !item.low && !item.order
+    ...(!used && orderLasts && !item.low && !item.order
       ? [
           {
             id: 'left',

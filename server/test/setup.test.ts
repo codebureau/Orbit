@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { Item } from '../../shared/src/api.ts';
-import { applyChange, type Change } from '../../shared/src/changes.ts';
+import { applyChange, type ItemChange as Change } from '../../shared/src/changes.ts';
 import { buildApp } from '../src/app.ts';
 import { type Db, openDb } from '../src/db.ts';
 import { createDeviceCode, redeemDeviceCode, setUp } from '../src/people.ts';

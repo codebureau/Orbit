@@ -7,7 +7,7 @@ import { type Db, openDb } from '../src/db.ts';
 import { createDeviceCode, redeemDeviceCode, setUp } from '../src/people.ts';
 import { isPushService, type Outcome, type Push, pushKeys } from '../src/push.ts';
 import { TEST_DELAY_MS } from '../src/pushRoutes.ts';
-import { planReminders, sendReminders, startReminders } from '../src/reminders.ts';
+import { clearReminders, planReminders, sendReminders, startReminders } from '../src/reminders.ts';
 
 const keys = { p256dh: 'k'.repeat(87), auth: 'a'.repeat(22) };
 
@@ -87,6 +87,7 @@ async function at(day: string, time: string) {
   const before = sent.length;
   planReminders(db, clock);
   await sendReminders(db, () => clock, send);
+  await clearReminders(db, () => clock, send);
   return sent.slice(before).map(({ to, push }) => `${to}: ${push.title}`);
 }
 
@@ -476,4 +477,293 @@ test('a day moved after Orbit has asked about it is asked about again', async ()
   await move('2026-03-20');
   expect(await at('2026-03-21', '08:00')).toEqual([]);
   expect(await at('2026-03-22', '08:00')).toEqual(['phone: Tea: has it arrived?']);
+});
+
+const bins = randomUUID();
+const own = (path: string) => `/api/households/${home}/routines/${bins}${path}`;
+const remindAt = (time: string | null, daysBefore = 1) =>
+  call('PUT', own('/reminder'), { daysBefore, at: time, ago: 0 });
+const setPart = (startsOn: string, partId = 'waste-part-1') =>
+  call('PUT', own(`/parts/${partId}`), {
+    version: randomUUID(),
+    name: 'general waste',
+    every: 1,
+    unit: 'week',
+    startsOn,
+    ago: 0,
+  });
+/** Collected on Thursday 5 March, about 10am, with a reminder at 7pm the evening before. */
+async function binsOut(cutOff = '10:00') {
+  await call('POST', `/api/households/${home}/routines`, { id: bins, name: 'Bins', ago: 0 });
+  expect((await setPart('2026-03-05')).statusCode).toBe(200);
+  await remindAt('19:00');
+  await call('PUT', own('/cut-off'), { value: cutOff, ago: 0 });
+}
+/** Presses Done on the last one sent. */
+const press = ({ push } = sent.at(-1) as (typeof sent)[0], cookie = phone) =>
+  app.inject({
+    method: 'POST',
+    url: push.done?.url ?? '',
+    payload: { id: push.done?.id, on: push.done?.on, ago: 0 },
+    headers: { cookie, 'orbit-person': push.done?.personId },
+  });
+function addSam() {
+  db.exec("INSERT INTO person VALUES ('sam', 'Sam', '2026-03-02')");
+  db.prepare("INSERT INTO household_person VALUES (?, 'sam')").run(home);
+  return anotherDevice('sam');
+}
+
+test('a Routine’s own reminder comes at its time, and its Cut-off quietly takes it away', async () => {
+  await turnOn('phone');
+  await binsOut();
+  expect(await at('2026-03-04', '08:00')).toEqual([]);
+  expect(await at('2026-03-04', '18:59')).toEqual([]);
+  expect(await at('2026-03-04', '19:00')).toEqual(['phone: Bins: general waste tomorrow']);
+  expect(sent[0]).toMatchObject({
+    keep: 15 * 60 * 60,
+    push: { body: 'Until about 10am tomorrow.' },
+  });
+  expect(await at('2026-03-04', '19:01')).toEqual([]);
+  // Not in the summary as well.
+  expect(await at('2026-03-05', '08:00')).toEqual([]);
+  expect(await at('2026-03-05', '09:59')).toEqual([]);
+  expect(await at('2026-03-05', '10:00')).toEqual(['phone: Bins: about 10am has passed']);
+  expect(sent[1]?.push).toMatchObject({ over: true, tag: sent[0]?.push.tag });
+  expect(sent[1]?.push.reminderId).toBeUndefined();
+  expect(await at('2026-03-05', '10:01')).toEqual([]);
+  expect(await at('2026-03-11', '19:00')).toHaveLength(1);
+});
+
+test('Done on it records who did it, and takes it off everyone else’s phone', async () => {
+  const samPhone = addSam();
+  await turnOn('phone');
+  await turnOn('sam', samPhone);
+  await binsOut();
+  expect((await at('2026-03-04', '19:00')).sort()).toEqual([
+    'phone: Bins: general waste tomorrow',
+    'sam: Bins: general waste tomorrow',
+  ]);
+  const sams = sent.find(({ to }) => to === 'sam');
+  expect((await press(sams, samPhone)).statusCode).toBe(200);
+  expect((await press(sams, samPhone)).statusCode).toBe(200);
+  expect(
+    db
+      .prepare('SELECT on_date, done_by FROM routine_done')
+      .all()
+      .map((row) => ({ ...row })),
+  ).toEqual([{ on_date: '2026-03-05', done_by: 'sam' }]);
+  // The phone it was pressed on says it has gone from there.
+  await call('POST', `/api/reminders/${sams?.push.reminderId}/gone`, undefined, samPhone);
+  expect(await at('2026-03-04', '19:05')).toEqual(['phone: Bins: done']);
+  expect(await at('2026-03-05', '10:00')).toEqual([]);
+});
+
+test('one device cannot say another’s has gone', async () => {
+  const samPhone = addSam();
+  await turnOn('phone');
+  await binsOut();
+  await at('2026-03-04', '19:00');
+  await call('POST', `/api/reminders/${sent[0]?.push.reminderId}/gone`, undefined, samPhone);
+  expect(await at('2026-03-05', '10:00')).toHaveLength(1);
+});
+
+test('nothing comes if it is done already, even if that is undone later', async () => {
+  await turnOn('phone');
+  await binsOut();
+  const id = randomUUID();
+  await call('POST', own('/done'), { id, on: '2026-03-05', ago: 0 });
+  expect(await at('2026-03-04', '19:00')).toEqual([]);
+  await call('DELETE', `/api/households/${home}/routine-done/${id}`, { ago: 0 });
+  expect(await at('2026-03-04', '19:30')).toEqual([]);
+});
+
+test('one done before it could be sent never shows, not even to say so', async () => {
+  await turnOn('phone');
+  await binsOut();
+  outcome = () => 'failed';
+  await at('2026-03-04', '19:00');
+  await call('POST', own('/done'), { id: randomUUID(), on: '2026-03-05', ago: 0 });
+  outcome = () => 'sent';
+  expect(await at('2026-03-04', '19:01')).toEqual([]);
+  expect(await at('2026-03-05', '10:00')).toEqual([]);
+});
+
+test('a server that was off still sends it while it matters, but not after', async () => {
+  await turnOn('phone');
+  await binsOut();
+  expect(await at('2026-03-05', '07:00')).toEqual(['phone: Bins: general waste today']);
+  expect(sent[0]?.keep).toBe(3 * 60 * 60);
+  expect(await at('2026-03-12', '10:00')).toEqual([]);
+});
+
+test('one that could not be cleared is tried again, and a phone that has gone is forgotten', async () => {
+  await turnOn('phone');
+  await binsOut();
+  await at('2026-03-04', '19:00');
+  outcome = () => 'failed';
+  expect(await at('2026-03-05', '10:00')).toEqual([]);
+  outcome = () => 'sent';
+  expect(await at('2026-03-05', '10:01')).toHaveLength(1);
+  await at('2026-03-11', '19:00');
+  outcome = () => 'gone';
+  await at('2026-03-12', '10:00');
+  expect((await call('GET', '/api/push')).json().endpoint).toBeNull();
+});
+
+test('setting it up after its time does not set it off, but a new time that evening does', async () => {
+  await turnOn('phone');
+  clock = sydney('2026-03-04', '19:30');
+  await binsOut();
+  expect(await at('2026-03-04', '19:31')).toEqual([]);
+  await remindAt('21:00');
+  expect(await at('2026-03-04', '21:00')).toHaveLength(1);
+  expect(await at('2026-03-04', '21:30')).toEqual([]);
+  // Even when the first has been sent.
+  await remindAt('22:00');
+  expect(await at('2026-03-04', '22:00')).toHaveLength(1);
+});
+
+test('after a server has been off, what was put off still comes and what is over is still cleared', async () => {
+  await turnOn('phone');
+  await binsOut();
+  await at('2026-03-04', '19:00');
+  await putOff();
+  expect(await at('2026-03-05', '07:00')).toEqual(['phone: Bins: general waste today']);
+  expect(await at('2026-03-06', '09:00')).toEqual(['phone: Bins: about 10am has passed']);
+});
+
+test('Remind me later brings it back until its Cut-off, and says if that is too late', async () => {
+  await turnOn('phone');
+  await turnOn('tablet', anotherDevice(alex()));
+  await binsOut();
+  await at('2026-03-04', '19:00');
+  expect((await putOff()).statusCode).toBe(204);
+  expect(await at('2026-03-04', '20:59')).toEqual([]);
+  expect(await at('2026-03-04', '21:00')).toHaveLength(2);
+  clock = sydney('2026-03-05', '08:00');
+  expect((await putOff()).statusCode).toBe(409);
+  clock = sydney('2026-03-05', '07:59');
+  expect((await putOff()).statusCode).toBe(204);
+  // Each device has it cleared once, though it was sent there twice.
+  expect(await at('2026-03-05', '10:00')).toHaveLength(2);
+});
+
+test('removing or moving a Routine takes its reminder away', async () => {
+  await turnOn('phone');
+  await binsOut();
+  await at('2026-03-04', '19:00');
+  await setPart('2026-03-06');
+  expect(await at('2026-03-04', '19:05')).toEqual(['phone: Bins: no longer due']);
+  expect(await at('2026-03-05', '19:00')).toEqual(['phone: Bins: general waste tomorrow']);
+  await call('PUT', own('/removed'), { ago: 0 });
+  expect(await at('2026-03-05', '19:05')).toEqual(['phone: Bins: no longer due']);
+});
+
+test('changing it from the day before to the day itself still sends the new one', async () => {
+  await turnOn('phone');
+  await binsOut('never');
+  expect(await at('2026-03-04', '19:00')).toHaveLength(1);
+  await remindAt('19:00', 0);
+  expect(await at('2026-03-05', '19:00')).toEqual(['phone: Bins: general waste today']);
+});
+
+test('swapping the parts puts right what is showing, once', async () => {
+  await turnOn('phone');
+  await binsOut();
+  const recycling = { version: randomUUID(), name: 'recycling', every: 2, unit: 'week' };
+  await call('PUT', own('/parts/00000000-0000-4000-8000-000000000001'), {
+    ...recycling,
+    startsOn: '2026-03-12',
+    ago: 0,
+  });
+  await at('2026-03-04', '19:00');
+  const swap = { to: '2026-03-05', parts: ['00000000-0000-4000-8000-000000000001'], ago: 0 };
+  await call('PUT', own('/once/2026-03-05'), swap);
+  expect(await at('2026-03-04', '19:05')).toEqual(['phone: Bins: recycling tomorrow']);
+  const [first, second] = sent;
+  expect(second?.push).toMatchObject({
+    tag: first?.push.tag,
+    reminderId: first?.push.reminderId,
+    done: { on: '2026-03-05' },
+  });
+  expect(second?.keep).toBe(15 * 60 * 60 - 5 * 60);
+  expect(await at('2026-03-04', '19:06')).toEqual([]);
+  expect(await at('2026-03-05', '10:00')).toEqual(['phone: Bins: about 10am has passed']);
+});
+
+test('a Done undone straight away leaves the reminder there', async () => {
+  await turnOn('phone');
+  await binsOut();
+  await at('2026-03-04', '19:00');
+  const id = randomUUID();
+  clock = sydney('2026-03-04', '19:01');
+  await call('POST', own('/done'), { id, on: '2026-03-05', ago: 0 });
+  expect(await at('2026-03-04', '19:01')).toEqual([]);
+  await call('DELETE', `/api/households/${home}/routine-done/${id}`, { ago: 0 });
+  expect(await at('2026-03-04', '19:05')).toEqual([]);
+  expect(await at('2026-03-05', '10:00')).toHaveLength(1);
+});
+
+test('a summary can’t be put off until nothing in it matters', async () => {
+  await turnOn('phone');
+  await binsOut();
+  await remindAt(null, 0);
+  expect(await at('2026-03-05', '08:00')).toHaveLength(1);
+  clock = sydney('2026-03-05', '08:01');
+  expect((await putOff()).statusCode).toBe(409);
+  await low('Tea', 5);
+  await at('2026-03-12', '08:00');
+  await low('Dish soap', 7);
+  expect((await putOff()).statusCode).toBe(204);
+});
+
+test('without a time of its own it is in that day’s summary, once, with Done if it is alone', async () => {
+  await turnOn('phone');
+  await binsOut('never');
+  await remindAt(null, 0);
+  expect(await at('2026-03-04', '08:00')).toEqual([]);
+  expect(await at('2026-03-05', '08:00')).toEqual(['phone: Bins: general waste today']);
+  expect(sent[0]?.push.done?.on).toBe('2026-03-05');
+  expect((await press()).statusCode).toBe(200);
+  expect(await at('2026-03-06', '08:00')).toEqual([]);
+  await low('Tea', 7);
+  await at('2026-03-12', '08:00');
+  expect(sent.at(-1)?.push).toMatchObject({ title: 'Bins: general waste today' });
+});
+
+test('the evening before and the Cut-off are right when the clocks change that night', async () => {
+  await turnOn('phone');
+  await binsOut();
+  // Sydney's clocks go back at 3am on Sunday 5 April 2026, so there are 16 hours in between.
+  await setPart('2026-04-05');
+  clock = new Date('2026-04-04T19:00:00+11:00');
+  planReminders(db, clock);
+  await sendReminders(db, () => clock, send);
+  expect(sent.at(-1)?.keep).toBe(16 * 60 * 60);
+  const clear = async (time: string) => {
+    const before = sent.length;
+    clock = new Date(time);
+    await clearReminders(db, () => clock, send);
+    return sent.length - before;
+  };
+  expect(await clear('2026-04-05T09:59:00+10:00')).toBe(0);
+  expect(await clear('2026-04-05T10:00:00+10:00')).toBe(1);
+});
+
+test('moving one occurrence moves its reminder, and clears one already showing', async () => {
+  await turnOn('phone');
+  await binsOut();
+  await at('2026-03-04', '19:00');
+  await call('PUT', own('/once/2026-03-05'), { to: '2026-03-06', parts: null, ago: 0 });
+  expect(await at('2026-03-04', '19:05')).toEqual(['phone: Bins: no longer due']);
+  expect(await at('2026-03-05', '19:00')).toEqual(['phone: Bins: general waste tomorrow']);
+  expect(sent.at(-1)?.push.body).toBe(
+    'Until about 10am tomorrow. Moved from today, just this time.',
+  );
+  // Moved to tomorrow after tonight's time, by someone who has just seen it.
+  await at('2026-03-06', '10:00');
+  await call('PUT', own('/once/2026-03-12'), { to: '2026-03-08', parts: null, ago: 0 });
+  clock = sydney('2026-03-07', '19:30');
+  await call('PUT', own('/once/2026-03-12'), { to: '2026-03-08', parts: null, ago: 0 });
+  expect(await at('2026-03-07', '19:31')).toEqual([]);
 });

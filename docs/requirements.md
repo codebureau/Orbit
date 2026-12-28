@@ -57,7 +57,9 @@ built around that moment.
 - **Last-day nudge** at 6pm by default, on the Act by date, if not dealt with.
 - Then quiet: overdue shows in the app only.
 - Times are per Person and follow the Household's time zone, including daylight saving.
-- Ordered and Remind me later can be tapped on the notification.
+- A Routine is in that day's summary, or has a reminder at its own time if someone chose one. Once it is
+  done or its Cut-off passes, something silent takes that reminder's place (ADR-0007).
+- Ordered, Done and Remind me later can be tapped on the notification.
 
 ### Capture without a connection
 

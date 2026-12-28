@@ -1,20 +1,21 @@
-import type { Item } from '../../shared/src/api.ts';
+import type { Clock } from '../../shared/src/dates.ts';
 import { type Planet, RINGS, type Ring, SKY } from '../../shared/src/orbit.ts';
+import { dueNow, routineStanding } from '../../shared/src/routines.ts';
 import { attention, standing } from '../../shared/src/supply.ts';
 
 const NAMES: Record<Ring, string> = { 0: 'Today', 1: 'This week', 2: 'Later' };
 
 interface Props {
   planets: Planet[];
-  today: string;
+  clock: Clock;
   picked?: string;
-  onPick: (item: Item) => void;
+  onPick: (id: string) => void;
 }
 
 const part = (length: number, whole: number) => `${(100 * length) / whole}%`;
 
 /** Everything circling home, closer as it becomes urgent. Picking one shows its card below. */
-export function OrbitView({ planets, today, picked, onPick }: Props) {
+export function OrbitView({ planets, clock, picked, onPick }: Props) {
   return (
     <fieldset className="sky">
       <legend className="unseen">Everything circling home, the most urgent first</legend>
@@ -42,28 +43,35 @@ export function OrbitView({ planets, today, picked, onPick }: Props) {
           {NAMES[ring]}
         </span>
       ))}
-      {planets.map(({ item, ring, x, y }) => (
-        <button
-          key={item.id}
-          className={`circling ${look(item, today)}`}
-          type="button"
-          aria-pressed={item.id === picked}
-          aria-label={`${item.name}: ${standing(item, today)}`}
-          style={{
-            left: part(x, SKY.width),
-            top: part(y, SKY.height),
-            ['--dot' as string]: `${RINGS[ring].dot}px`,
-          }}
-          onClick={() => onPick(item)}
-        >
-          <span>{item.name}</span>
-        </button>
-      ))}
+      {planets.map((planet) => {
+        const { id, name, ring, x, y } = planet;
+        return (
+          <button
+            key={id}
+            className={`circling ${look(planet, clock)}`}
+            type="button"
+            aria-pressed={id === picked}
+            aria-label={`${name}: ${stands(planet, clock)}`}
+            style={{
+              left: part(x, SKY.width),
+              top: part(y, SKY.height),
+              ['--dot' as string]: `${RINGS[ring].dot}px`,
+            }}
+            onClick={() => onPick(id)}
+          >
+            <span>{name}</span>
+          </button>
+        );
+      })}
     </fieldset>
   );
 }
 
-function look(item: Item, today: string): string {
+const stands = ({ item, routine }: Planet, clock: Clock) =>
+  item ? standing(item, clock.today) : routineStanding(routine, clock);
+
+function look({ item, routine }: Planet, clock: Clock): string {
+  if (routine) return dueNow(routine, clock) ? 'needing' : 'resting';
   if (item.order) return 'coming';
-  return attention(item, today)?.soon ? 'needing' : 'resting';
+  return attention(item, clock.today)?.soon ? 'needing' : 'resting';
 }

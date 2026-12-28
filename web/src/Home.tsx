@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { Household, Item, Person } from '../../shared/src/api.ts';
-import { todayIn } from '../../shared/src/dates.ts';
+import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
 import { orbit } from '../../shared/src/orbit.ts';
+import {
+  adviseRoutine,
+  dueNow,
+  type Occurrence,
+  type Once,
+  type Routine,
+} from '../../shared/src/routines.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { attention } from '../../shared/src/supply.ts';
 import { UNREACHABLE } from './api.ts';
@@ -14,6 +21,8 @@ import {
   NeedingCard,
   type NeedingItem,
   RestingCard,
+  RestingRoutineCard,
+  RoutineCard,
 } from './Cards.tsx';
 import { Choices } from './Choices.tsx';
 import { ItemSheet } from './ItemSheet.tsx';
@@ -21,6 +30,7 @@ import { ItemsSheet } from './ItemsSheet.tsx';
 import { Loading, Orbit } from './Orbit.tsx';
 import { OrbitView } from './OrbitView.tsx';
 import { ReportSheet } from './ReportSheet.tsx';
+import { RoutineSheet } from './RoutineSheet.tsx';
 import { load, save } from './saved.ts';
 import { Store, type View } from './store.ts';
 import { ignoreSecondTap } from './taps.ts';
@@ -57,19 +67,21 @@ interface HomeProps {
 
 export function Home({ person, household, onSignedOut }: HomeProps) {
   const [store] = useState(() => new Store(person, household));
-  const { items, waiting, problem } = useSyncExternalStore(store.subscribe, store.view);
+  const { items, routines, waiting, problem } = useSyncExternalStore(store.subscribe, store.view);
   const [open, setOpen] = useState<string>();
   const [reporting, setReporting] = useState(false);
   const [listing, setListing] = useState(false);
   const [view, setView] = useState<'cards' | 'orbit'>(() =>
     load('view') === 'orbit' ? 'orbit' : 'cards',
   );
-  /** In the Orbit view, the Item whose card is showing. */
+  /** In the Orbit view, what has its card showing. */
   const [picked, setPicked] = useState<string>();
   /** The Item whose sheet is open. */
   const [about, setAbout] = useState<Pick<Item, 'id' | 'name'>>();
+  const [aboutRoutine, setAboutRoutine] = useState<Pick<Routine, 'id' | 'name'>>();
   const [notice, setNotice] = useState<Notice>();
-  const [today, setToday] = useState(() => todayIn(household.timeZone, new Date()));
+  const [clock, setClock] = useState(() => clockIn(household.timeZone, new Date()));
+  const { today } = clock;
   const heading = useRef<HTMLHeadingElement>(null);
   const acted = useRef(false);
 
@@ -79,13 +91,13 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     return store.start();
   }, [store, onSignedOut]);
 
-  // Midnight can pass while someone is looking, or while the phone sleeps.
+  // Midnight, or a Cut-off, can pass while someone is looking, or while the phone sleeps.
   useEffect(() => {
-    const tick = () => setToday(todayIn(household.timeZone, new Date()));
-    const clock = setInterval(tick, MINUTE_MS);
+    const tick = () => setClock(clockIn(household.timeZone, new Date()));
+    const timer = setInterval(tick, MINUTE_MS);
     document.addEventListener('visibilitychange', tick);
     return () => {
-      clearInterval(clock);
+      clearInterval(timer);
       document.removeEventListener('visibilitychange', tick);
     };
   }, [household.timeZone]);
@@ -95,7 +107,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   useEffect(() => {
     if (acted.current && document.activeElement === document.body) heading.current?.focus();
     acted.current = false;
-  }, [items]);
+  }, [items, routines]);
 
   useEffect(() => {
     if (!notice) return;
@@ -110,7 +122,8 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       for (const one of [change].flat()) store.do(one);
       setNotice(next);
       setOpen(opened);
-      setPicked([change].flat()[0]?.itemId);
+      const [first] = [change].flat();
+      if (first) setPicked('itemId' in first ? first.itemId : first.routineId);
     };
     // There, things glide to their new ring instead.
     if (view === 'orbit') update();
@@ -142,6 +155,37 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       setPicked(known.id);
     } else if (known) reportItem(known);
     else report(crypto.randomUUID(), cleanName(name), true);
+  }
+
+  const due = routines.flatMap((routine) => {
+    const occurrence = dueNow(routine, clock);
+    return occurrence ? [{ routine, occurrence }] : [];
+  });
+
+  function done({ id: routineId, name }: Routine, { on }: Occurrence) {
+    const doneId = crypto.randomUUID();
+    act(
+      { kind: 'done', routineId, doneId, on },
+      { text: `Done: ${name}`, undo: () => act({ kind: 'undoDone', routineId, doneId, on }) },
+      '',
+    );
+  }
+
+  /** Says what became of it, because its card may have gone. */
+  function changeOnce(routine: Routine, once: Once) {
+    const { id: routineId, name } = routine;
+    const before = routine.once?.find(({ on }) => on === once.on);
+    const now = before ?? { on: once.on, to: once.on, parts: null };
+    const moved = once.to !== now.to;
+    const how = once.to === once.on ? 'as usual' : 'just this time';
+    act(
+      { kind: 'once', routineId, once },
+      {
+        text: moved ? `${name}: ${dayName(once.to, today)}, ${how}` : `Changed: ${name}`,
+        undo: () => act({ kind: 'once', routineId, once: now }),
+      },
+      moved ? '' : routineId,
+    );
   }
 
   const needing = (items ?? [])
@@ -203,7 +247,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       setOpen(open === item.id ? undefined : item.id);
       setPicked(item.id);
     },
-    unsent: problem !== undefined && waiting.some((change) => change.itemId === item.id),
+    unsent: problem !== undefined && waiting.some((c) => 'itemId' in c && c.itemId === item.id),
     onLead: (days: number) => act({ kind: 'lead', itemId: item.id, days }),
     onSetUp: () => setAbout(item),
   });
@@ -290,6 +334,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
         item.low && act({ kind: 'lasts', itemId: item.id, lowId: item.low.id, days })
       }
       onLeft={(days) => act({ kind: 'left', itemId: item.id, checkId: crypto.randomUUID(), days })}
+      onCount={(change) => act({ ...change, itemId: item.id })}
       onGotIt={() => gotIt(item)}
     />
   );
@@ -298,9 +343,21 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   function track(name: string) {
     const known = items?.find((item) => sameName(item.name, name));
     const itemId = known?.id ?? crypto.randomUUID();
-    if (!known) store.do({ kind: 'track', itemId, name: cleanName(name) });
     setListing(false);
+    const routine = routines.find((one) => sameName(one.name, name));
+    if (routine && !known) return setAboutRoutine(routine);
+    if (!known) store.do({ kind: 'track', itemId, name: cleanName(name) });
     setAbout({ id: itemId, name: known?.name ?? cleanName(name) });
+  }
+
+  /** Something a Routine uses. */
+  function newItem(name: string): string {
+    const known = items?.find((item) => sameName(item.name, name));
+    if (known) return known.id;
+    const itemId = crypto.randomUUID();
+    store.do({ kind: 'track', itemId, name: cleanName(name) });
+    store.do({ kind: 'answer', itemId, question: 'kind', value: 'buy' });
+    return itemId;
   }
 
   function look(next: 'cards' | 'orbit') {
@@ -308,9 +365,10 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     setView(next);
   }
 
-  const circling = view === 'orbit' && items && items.length > 0;
-  const sky = circling ? orbit(items, today, picked) : { planets: [], more: 0 };
-  const chosen = items?.find((item) => item.id === picked) ?? sky.planets[0]?.item;
+  const anything = (items?.length ?? 0) + routines.length > 0;
+  const circling = view === 'orbit' && items && anything;
+  const sky = circling ? orbit({ items, routines }, clock, picked) : { planets: [], more: 0 };
+  const chosen = [...(items ?? []), ...routines].find(({ id }) => id === picked) ?? sky.planets[0];
   // Kept even if something more urgent turns up, so a card never changes under someone's thumb.
   if (circling && chosen && chosen.id !== picked) setPicked(chosen.id);
 
@@ -337,9 +395,58 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       items?.find((item) => sameName(item.name, about.name)));
   // Gone, so it mustn't open by itself if it ever comes back.
   if (about && items && !shown) setAbout(undefined);
+  const shownRoutine =
+    aboutRoutine &&
+    (routines.find(({ id }) => id === aboutRoutine.id) ??
+      routines.find(({ name }) => sameName(name, aboutRoutine.name)));
+  if (aboutRoutine && !shownRoutine) setAboutRoutine(undefined);
+
+  const routineCard = ({ routine, occurrence }: (typeof due)[number]) => (
+    <RoutineCard
+      key={routine.id}
+      routine={routine}
+      doing={adviseRoutine(routine, occurrence, today, items)}
+      open={open === routine.id}
+      onToggle={() => {
+        setOpen(open === routine.id ? undefined : routine.id);
+        setPicked(routine.id);
+      }}
+      unsent={
+        problem !== undefined && waiting.some((c) => 'routineId' in c && c.routineId === routine.id)
+      }
+      onSetUp={() => setAboutRoutine(routine)}
+      occurrence={occurrence}
+      today={today}
+      onDone={() => done(routine, occurrence)}
+      onOnce={(once) => changeOnce(routine, once)}
+    />
+  );
+
+  /** The card of whatever is picked in the Orbit view. */
+  function cardOf(id: string) {
+    const item = items?.find((one) => one.id === id);
+    if (item) return cardFor(item);
+    const now = due.find(({ routine }) => routine.id === id);
+    if (now) return routineCard(now);
+    const routine = routines.find((one) => one.id === id);
+    return (
+      routine && (
+        <RestingRoutineCard
+          key={id}
+          routine={routine}
+          clock={clock}
+          onSetUp={() => setAboutRoutine(routine)}
+        />
+      )
+    );
+  }
+
+  const needed = soon.length + due.length;
+  const quiet = needing.length + coming.length + due.length === 0;
+
   const allItems = (
     <button className="quiet all-items" type="button" onClick={() => setListing(true)}>
-      All Items
+      Everything
     </button>
   );
 
@@ -354,33 +461,33 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           </button>
         </div>
       )}
-      {items && items.length > 0 && (
+      {items && anything && (
         <div className="view">
           <Choices label="See home as" options={VIEWS} chosen={view} onChoose={look} />
-          {!circling && needing.length + coming.length > 0 && <Orbit small />}
+          {!circling && !quiet && <Orbit small />}
         </div>
       )}
       {circling && (
         <div className="cards">
           <h1 ref={heading} tabIndex={-1}>
-            {needing.length + coming.length > 0 ? needsYou(soon.length) : 'All quiet'}
+            {quiet ? 'All quiet' : needsYou(needed)}
           </h1>
           {connection}
           <OrbitView
             planets={sky.planets}
-            today={today}
+            clock={clock}
             picked={chosen?.id}
-            onPick={(item) => {
-              setPicked(item.id);
+            onPick={(id) => {
+              setPicked(id);
               setOpen(undefined);
             }}
           />
-          {chosen && cardFor(chosen)}
-          {sky.more > 0 && <p>And {sky.more} more in All Items.</p>}
+          {chosen && cardOf(chosen.id)}
+          {sky.more > 0 && <p>And {sky.more} more in Everything.</p>}
           {allItems}
         </div>
       )}
-      {items && !circling && needing.length + coming.length === 0 && (
+      {items && !circling && quiet && (
         <div className="calm">
           <Orbit />
           <h1 ref={heading} tabIndex={-1}>
@@ -391,12 +498,13 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           {allItems}
         </div>
       )}
-      {!circling && needing.length + coming.length > 0 && (
+      {items && !circling && !quiet && (
         <div className="cards">
           <h1 ref={heading} tabIndex={-1}>
-            {needsYou(soon.length)}
+            {needsYou(needed)}
           </h1>
           {connection}
+          {due.map(routineCard)}
           {soon.map(card)}
           {bought.length > 0 && <h2>On its way</h2>}
           {bought.map(comingCard)}
@@ -429,10 +537,15 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       {listing && (
         <ItemsSheet
           items={items ?? []}
-          today={today}
+          routines={routines}
+          clock={clock}
           onPick={(item) => {
             setListing(false);
             setAbout(item);
+          }}
+          onPickRoutine={(routine) => {
+            setListing(false);
+            setAboutRoutine(routine);
           }}
           onName={track}
           onClose={() => setListing(false)}
@@ -444,6 +557,13 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           item={shown}
           today={today}
           onDo={(change) => store.do({ ...change, itemId: shown.id })}
+          onRoutine={() => {
+            const routineId = crypto.randomUUID();
+            store.do({ kind: 'remove', itemId: shown.id });
+            store.do({ kind: 'addRoutine', routineId, name: shown.name });
+            setAbout(undefined);
+            setAboutRoutine({ id: routineId, name: shown.name });
+          }}
           onRemove={() => {
             setAbout(undefined);
             act(
@@ -455,6 +575,29 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
             );
           }}
           onClose={() => setAbout(undefined)}
+        />
+      )}
+      {shownRoutine && (
+        <RoutineSheet
+          key={shownRoutine.id}
+          routine={shownRoutine}
+          clock={clock}
+          items={items ?? []}
+          onDo={(change) => store.do({ ...change, routineId: shownRoutine.id })}
+          onItem={(itemId, change) => store.do({ ...change, itemId })}
+          onNewItem={newItem}
+          onRemove={() => {
+            setAboutRoutine(undefined);
+            const routineId = shownRoutine.id;
+            act(
+              { kind: 'removeRoutine', routineId },
+              {
+                text: `Removed: ${shownRoutine.name}`,
+                undo: () => act({ kind: 'undoRemoveRoutine', routineId, routine: shownRoutine }),
+              },
+            );
+          }}
+          onClose={() => setAboutRoutine(undefined)}
         />
       )}
       {reporting && (

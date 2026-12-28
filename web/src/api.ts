@@ -2,11 +2,11 @@ import type {
   ApiError,
   Device,
   DeviceCode,
-  Item,
+  Everything,
   PushState,
   Session,
 } from '../../shared/src/api.ts';
-import type { Change } from '../../shared/src/changes.ts';
+import type { Change, RoutineChange } from '../../shared/src/changes.ts';
 
 const GIVE_UP_MS = 10_000;
 
@@ -30,7 +30,7 @@ async function call<T>(url: string, method = 'GET', body?: object, personId?: st
     method,
     headers: {
       ...(body && { 'Content-Type': 'application/json' }),
-      ...(personId && { 'Orbit-Person': personId }),
+      ...(personId && { 'Orbit-Person': personId, 'Orbit-Answer': 'everything' }),
     },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(GIVE_UP_MS),
@@ -76,10 +76,14 @@ export interface Asking {
   householdId: string;
 }
 
-const items = (asking: Asking, path: string, method?: string, body?: object) =>
-  call<Item[]>(`/api/households/${asking.householdId}${path}`, method, body, asking.personId);
+async function ask(asking: Asking, path: string, method?: string, body?: object) {
+  const url = `/api/households/${asking.householdId}${path}`;
+  const answer = await call<Everything | Everything['items']>(url, method, body, asking.personId);
+  // A server from before Routines answers with only the Items.
+  return Array.isArray(answer) ? { items: answer, routines: [] } : answer;
+}
 
-export const listItems = (asking: Asking) => items(asking, '/items');
+export const getEverything = (asking: Asking) => ask(asking, '/items');
 
 const YEAR_SECONDS = 365 * 24 * 60 * 60;
 
@@ -89,10 +93,49 @@ function since(at: number): number {
   return seconds >= 0 && seconds <= YEAR_SECONDS ? seconds : 0;
 }
 
-/** Sends one change. Answers with all the Household's Items as they now are. */
-export function sendChange(asking: Asking, change: Change): Promise<Item[]> {
-  const send = (method: string, path: string, body?: object) => items(asking, path, method, body);
+type Sending = (method: string, path: string, body?: object) => Promise<Everything>;
+
+function sendRoutineChange(send: Sending, change: RoutineChange, ago: number) {
+  const routine = `/routines/${change.routineId}`;
+  switch (change.kind) {
+    case 'addRoutine':
+      return send('POST', '/routines', { id: change.routineId, name: change.name, ago });
+    case 'setPart': {
+      const { id, ...part } = change.part;
+      return send('PUT', `${routine}/parts/${id}`, { version: change.version, ...part, ago });
+    }
+    case 'removePart':
+      return send('DELETE', `${routine}/parts/${change.partId}`, { ago });
+    case 'setPortion': {
+      const { id, ...portion } = change.portion;
+      return send('PUT', `${routine}/portions/${id}`, { version: change.version, ...portion, ago });
+    }
+    case 'removePortion':
+      return send('DELETE', `${routine}/portions/${change.portionId}`, { ago });
+    case 'remind':
+      return send('PUT', `${routine}/reminder`, { ...change.remind, ago });
+    case 'cutOff':
+      return send('PUT', `${routine}/cut-off`, { value: change.value, ago });
+    case 'once': {
+      const { on, ...instead } = change.once;
+      return send('PUT', `${routine}/once/${on}`, { ...instead, ago });
+    }
+    case 'done':
+      return send('POST', `${routine}/done`, { id: change.doneId, on: change.on, ago });
+    case 'undoDone':
+      return send('DELETE', `/routine-done/${change.doneId}`, { ago });
+    case 'removeRoutine':
+      return send('PUT', `${routine}/removed`, { ago });
+    case 'undoRemoveRoutine':
+      return send('DELETE', `${routine}/removed`);
+  }
+}
+
+/** Sends one change. Answers with everything as it now is. */
+export function sendChange(asking: Asking, change: Change): Promise<Everything> {
+  const send: Sending = (method, path, body) => ask(asking, path, method, body);
   const ago = since(change.at);
+  if ('routineId' in change) return sendRoutineChange(send, change, ago);
   const { itemId } = change;
   switch (change.kind) {
     case 'add':
@@ -120,6 +163,12 @@ export function sendChange(asking: Asking, change: Change): Promise<Item[]> {
       return send('POST', `/items/${itemId}/supply`, {
         id: change.checkId,
         days: change.days,
+        ago,
+      });
+    case 'count':
+      return send('POST', `/items/${itemId}/count`, {
+        id: change.checkId,
+        halves: change.halves,
         ago,
       });
     case 'remove':

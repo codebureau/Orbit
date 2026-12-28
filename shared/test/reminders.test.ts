@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
 import type { Item } from '../src/api.ts';
+import { instantOf } from '../src/dates.ts';
 import { askArrived } from '../src/onItsWay.ts';
-import { dueNow, nudge, summary } from '../src/reminders.ts';
+import { dueNow, nudge, ownReminders, routinesInSummary, summary } from '../src/reminders.ts';
+import type { Routine } from '../src/routines.ts';
 
 const kinds = (zone: string, at: string) => dueNow(zone, new Date(at)).map(({ kind }) => kind);
 
@@ -140,4 +142,81 @@ test('it asks whether something late has arrived only in the summary meant to', 
   });
   // Someone has since said it takes longer.
   expect(summary([{ ...tea, leadDays: 14 }], '2026-03-07', false, asking)).toBeUndefined();
+});
+
+const bins: Routine = {
+  id: 'bins',
+  name: 'Bins',
+  parts: [
+    { id: 'w', name: 'general waste', every: 1, unit: 'week', startsOn: '2026-03-05', until: null },
+  ],
+  remind: null,
+  cutOff: '10:00',
+  done: [],
+};
+const thursday = '2026-03-05';
+
+test('a Routine is in the summary among the Items, on the day it was to be brought up', () => {
+  const on = (day: string, routine = bins, hour = 8, askedFor = false) =>
+    routinesInSummary([routine], { today: day, minutes: hour * 60 }, askedFor);
+  expect(on('2026-03-04')).toEqual([]);
+  expect(summary([item('Tea', 3)], thursday, false, new Set(), on(thursday))).toMatchObject({
+    title: 'Bins: general waste today',
+    body: 'Until about 10am.',
+    canDo: { routineId: 'bins', on: thursday },
+  });
+  expect(summary([item('Tea', 7)], thursday, false, new Set(), on(thursday))).toEqual({
+    title: '2 things need you',
+    body: 'Bins: general waste today\nTea: order by tomorrow',
+  });
+  expect(on(thursday, { ...bins, remind: { daysBefore: 0, at: '07:00' } })).toEqual([]);
+  expect(on(thursday, { ...bins, done: [thursday] })).toEqual([]);
+  const before = { ...bins, remind: { daysBefore: 1, at: null } };
+  expect(on('2026-03-04', before)).toHaveLength(1);
+  expect(on(thursday, before)).toEqual([]);
+  // Every day, it is about tomorrow's, though today's may still be waiting.
+  const [part] = bins.parts;
+  const daily = { ...before, parts: part ? [{ ...part, unit: 'day' as const }] : [] };
+  expect(on('2026-03-09', daily).map(({ occurrence }) => occurrence.on)).toEqual(['2026-03-10']);
+  // One asked for again the day before still counts, until the Cut-off.
+  expect(on(thursday, before, 9, true)).toHaveLength(1);
+  expect(on(thursday, before, 10, true)).toEqual([]);
+});
+
+test('a time of its own is by the clock on the wall, whatever the clocks do', () => {
+  const routine = {
+    ...bins,
+    parts: bins.parts.map((part) => ({ ...part, startsOn: '2026-10-04' })),
+    remind: { daysBefore: 1, at: '19:00' },
+  };
+  // Sydney's clocks go forward at 2am on Sunday 4 October 2026.
+  const [one] = ownReminders(routine, 'Australia/Sydney', new Date('2026-10-03T19:00:00+10:00'));
+  expect(one).toEqual({
+    on: '2026-10-04',
+    due: new Date('2026-10-03T19:00:00+10:00'),
+    expires: new Date('2026-10-04T10:00:00+11:00'),
+  });
+  const without = { ...routine, cutOff: null };
+  const late = (time: string) => ownReminders(without, 'Australia/Sydney', new Date(time)).length;
+  expect(late('2026-10-03T18:59:00+10:00')).toBe(0);
+  expect(late('2026-10-03T22:59:00+10:00')).toBe(1);
+  expect(late('2026-10-03T23:00:00+10:00')).toBe(0);
+});
+
+test('one due late in the evening can still be sent after midnight', () => {
+  const routine = { ...bins, cutOff: 'never', remind: { daysBefore: 0, at: '23:00' } };
+  const now = new Date('2026-03-06T01:00:00+11:00');
+  expect(ownReminders(routine, 'Australia/Sydney', now)).toMatchObject([{ on: thursday }]);
+});
+
+test('the moment a time on the wall comes, west and east, and when it is skipped', () => {
+  const at = (zone: string, day: string, hour: number) =>
+    instantOf(zone, day, hour * 60).toISOString();
+  expect(at('Australia/Sydney', '2026-03-05', 10)).toBe('2026-03-04T23:00:00.000Z');
+  expect(at('America/Los_Angeles', '2026-03-05', 19)).toBe('2026-03-06T03:00:00.000Z');
+  expect(at('Australia/Sydney', '2026-10-04', 3)).toBe('2026-10-03T16:00:00.000Z');
+  // 2:30 never comes that night.
+  expect(['2026-10-03T15:30:00.000Z', '2026-10-03T16:30:00.000Z']).toContain(
+    at('Australia/Sydney', '2026-10-04', 2.5),
+  );
 });
