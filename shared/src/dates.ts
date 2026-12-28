@@ -35,6 +35,18 @@ export function clockIn(timeZone: string, now: Date): Clock {
   return { today: todayIn(timeZone, now), minutes: part('hour') * 60 + part('minute') };
 }
 
+/** The moment a clock in that zone shows this time. If clocks skip it, up to an hour either side. */
+export function instantOf(timeZone: string, date: DateOnly, minutes: number): Date {
+  const wanted = Date.parse(date) + minutes * 60_000;
+  let at = wanted;
+  // The second pass is for a clock change between the first guess and the answer.
+  for (let pass = 0; pass < 2; pass += 1) {
+    const shown = clockIn(timeZone, new Date(at));
+    at += wanted - (Date.parse(shown.today) + shown.minutes * 60_000);
+  }
+  return new Date(at);
+}
+
 export function addDays(date: DateOnly, days: number): DateOnly {
   return new Date(Date.parse(date) + days * DAY).toISOString().slice(0, 10);
 }

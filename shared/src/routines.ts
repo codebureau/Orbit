@@ -3,6 +3,8 @@ import { duration, sentence } from './runningLow.ts';
 
 /** Without a Cut-off, it stays this many days after its own, or until the next one comes up. */
 const STAYS_DAYS = 3;
+/** The Daily summary, in minutes after midnight. */
+export const SUMMARY_AT = 8 * 60;
 /** Far enough ahead to find the next of anything. */
 const LONGEST_GAP_DAYS = 800;
 
@@ -90,14 +92,13 @@ export const nextDay = (parts: Part[], from: DateOnly): DateOnly | undefined =>
   occurrences({ parts }, from, addDays(from, LONGEST_GAP_DAYS))[0]?.on;
 
 /** The one to do now, if there is one. The latest wins: an older one is then Not confirmed. */
-export function dueNow(routine: Routine, { today, minutes }: Clock): Occurrence | undefined {
+export function dueNow(routine: Routine, clock: Clock): Occurrence | undefined {
+  const { today } = clock;
   const { remind, cutOff, done } = routine;
   const ahead = addDays(today, remind?.daysBefore ?? 0);
-  const ends = cutOff && cutOff !== 'never' ? minutesOf(cutOff) : undefined;
-  const from = ends === undefined ? addDays(today, -STAYS_DAYS) : today;
+  const from = !cutOff || cutOff === 'never' ? addDays(today, -STAYS_DAYS) : today;
   const latest = occurrences(routine, from, ahead).at(-1);
-  if (!latest || done.includes(latest.on)) return undefined;
-  if (ends !== undefined && latest.on === today && minutes >= ends) return undefined;
+  if (!latest || done.includes(latest.on) || isOver(routine, latest.on, clock)) return undefined;
   return latest;
 }
 
@@ -106,12 +107,14 @@ export function upNext(routine: Routine, clock: Clock): Occurrence | undefined {
   const current = dueNow(routine, clock)?.on;
   const from = clock.today;
   return occurrences(routine, from, addDays(from, LONGEST_GAP_DAYS)).find(
-    ({ on }) => on !== current && !routine.done.includes(on) && !over(routine, on, clock),
+    ({ on }) => on !== current && !routine.done.includes(on) && !isOver(routine, on, clock),
   );
 }
 
-function over({ cutOff }: Routine, on: DateOnly, { today, minutes }: Clock): boolean {
-  return on === today && Boolean(cutOff) && cutOff !== 'never' && minutes >= minutesOf(cutOff);
+/** Whether the Cut-off for that day has passed. */
+export function isOver({ cutOff }: Routine, on: DateOnly, { today, minutes }: Clock): boolean {
+  if (!cutOff || cutOff === 'never') return false;
+  return on < today || (on === today && minutes >= minutesOf(cutOff));
 }
 
 export function minutesOf(time: string | null): number {
@@ -172,6 +175,10 @@ export function routinePlan(routine: Routine, clock: Clock): string {
   if (!next) return 'Say how often it comes round, and Orbit can tell you when it’s time.';
   const what = partNames(next.parts);
   const { daysBefore = 0, at = null } = routine.remind ?? {};
+  const told = { today: next.on, minutes: at ? minutesOf(at) : SUMMARY_AT };
+  if (daysBefore === 0 && isOver(routine, next.on, told)) {
+    return `Next is ${what ? `${what}, ` : ''}${dayName(next.on, clock.today)}. The reminder would come after it stops mattering, so there won’t be one.`;
+  }
   const day = addDays(next.on, -daysBefore);
   const when =
     day <= clock.today

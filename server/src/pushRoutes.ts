@@ -3,7 +3,7 @@ import type { ApiError, PushState } from '../../shared/src/api.ts';
 import { body, text } from './auth.ts';
 import type { Db } from './db.ts';
 import { isPushService, pushKeys, type Send } from './push.ts';
-import { forgetPhone, remindLater } from './reminders.ts';
+import { forgetPhone, isGone, remindLater } from './reminders.ts';
 
 export const TEST_DELAY_MS = 10_000;
 
@@ -70,7 +70,19 @@ export function registerPush(app: FastifyInstance, { db, now, send }: Options): 
     '/api/reminders/:reminderId/later',
     (request, reply) => {
       const found = remindLater(db, request.person?.id ?? '', request.params.reminderId, now());
-      if (!found) return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
+      if (found === undefined) {
+        return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
+      }
+      if (!found) return reply.code(409).send({ error: 'too_late' } satisfies ApiError);
+      reply.code(204).send();
+    },
+  );
+
+  /** It was dealt with or dismissed on this device. */
+  app.post<{ Params: { reminderId: string } }>(
+    '/api/reminders/:reminderId/gone',
+    (request, reply) => {
+      isGone(db, request.params.reminderId, request.deviceId ?? '', now());
       reply.code(204).send();
     },
   );

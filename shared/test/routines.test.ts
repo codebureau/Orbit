@@ -183,3 +183,13 @@ test('changing the pattern leaves what came before alone', () => {
     ['2026-04-02', 'general waste', 'recycling'],
   ]);
 });
+
+test('it says so if the reminder would come too late to matter', () => {
+  const plan = (at: string | null, daysBefore = 0) =>
+    routinePlan({ ...bins, remind: { daysBefore, at } }, { today: '2026-03-02', minutes: 540 });
+  expect(plan('19:00')).toContain('there won’t be one');
+  expect(plan('10:00')).toContain('there won’t be one');
+  expect(plan('09:59')).toContain('bring it up on Thursday at 9:59am');
+  expect(plan(null)).toContain('bring it up on Thursday');
+  expect(plan('19:00', 1)).toContain('bring it up on Wednesday at 7pm');
+});

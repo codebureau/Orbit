@@ -22,22 +22,41 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('push', (event) => {
-  event.waitUntil(show(event.data.json()));
+  const push = event.data.json();
+  event.waitUntil(push.over ? replace(push) : show(push));
 });
 
 self.addEventListener('notificationclick', (event) => {
   const { notification } = event;
-  const act = { later, ordered }[event.action] ?? open;
+  const act = { later, ordered, done }[event.action] ?? open;
   notification.close();
-  event.waitUntil(act(notification.data));
+  event.waitUntil(act(notification.data).then((backAgain) => backAgain || gone(notification.data)));
+});
+
+self.addEventListener('notificationclose', (event) => {
+  event.waitUntil(gone(event.notification.data));
 });
 
 /** Some browsers never answer this, and showing the notification matters more than keeping it quiet. */
+async function showing(tag) {
+  const slow = new Promise((resolve) => setTimeout(resolve, 1000));
+  return Promise.race([self.registration.getNotifications({ tag }), slow]).catch(() => undefined);
+}
+
 async function isShowing({ tag, reminderId }) {
-  const slow = new Promise((resolve) => setTimeout(resolve, 1000, []));
-  const showing = self.registration.getNotifications({ tag });
-  const [earlier] = await Promise.race([showing, slow]).catch(() => []);
+  const [earlier] = (await showing(tag)) ?? [];
   return earlier?.data?.reminderId === reminderId;
+}
+
+/** Takes the place of a reminder that no longer matters. If that has gone already, there is nothing to say. */
+async function replace({ title, body, tag }) {
+  if ((await showing(tag))?.length === 0) return;
+  await self.registration.showNotification(title, {
+    body,
+    tag,
+    silent: true,
+    icon: '/icon-192.png',
+  });
 }
 
 /** Replaces an earlier one with the same tag, quietly only if it is the same reminder sent twice. */
@@ -50,6 +69,7 @@ async function show(push, problem) {
     icon: '/icon-192.png',
     data: push,
     actions: [
+      ...(push.done ? [{ action: 'done', title: 'Done' }] : []),
       ...(push.order ? [{ action: 'ordered', title: push.order.label }] : []),
       ...(push.reminderId ? [{ action: 'later', title: 'Remind me in 2 hours' }] : []),
     ],
@@ -65,7 +85,22 @@ const ordered = (push) =>
     body: JSON.stringify({ id: push.order.id, ago: 0 }),
   });
 
-/** If the server can't be told, the reminder comes straight back rather than being lost. */
+const done = (push) =>
+  tell(push, "Couldn't record that", push.done.url, {
+    headers: { 'Content-Type': 'application/json', 'Orbit-Person': push.done.personId },
+    body: JSON.stringify({ id: push.done.id, on: push.done.on, ago: 0 }),
+  });
+
+/** So the server doesn't clear it from here later. If it never hears, that is harmless. */
+async function gone(push) {
+  if (!push?.reminderId) return;
+  await fetch(`/api/reminders/${push.reminderId}/gone`, {
+    method: 'POST',
+    signal: AbortSignal.timeout(PATIENCE_TO_TELL_MS),
+  }).catch(() => undefined);
+}
+
+/** True if it is showing again. If the server can't be told, the reminder comes straight back rather than being lost. */
 async function tell(push, failed, url, options) {
   try {
     const reply = await fetch(url, {
@@ -73,9 +108,14 @@ async function tell(push, failed, url, options) {
       method: 'POST',
       signal: AbortSignal.timeout(PATIENCE_TO_TELL_MS),
     });
+    if (reply.status === 409) {
+      await show(push, 'It stops mattering before then.');
+      return true;
+    }
     if (!reply.ok) throw new Error(`The server answered ${reply.status}`);
   } catch {
     await show(push, `${failed}: Orbit can't be reached.`);
+    return true;
   }
 }
 

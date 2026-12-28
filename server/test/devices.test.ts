@@ -126,7 +126,11 @@ test('a device that has had reminders can be removed', async () => {
   const id = (await other()) ?? '';
   db.exec(`INSERT INTO reminder (id, person_id, household_id, kind, due_at, expires_at)
     SELECT 'r', person_id, household_id, 'summary', '2026-03-01', '2026-03-02' FROM household_person`);
-  db.prepare('INSERT INTO reminder_device VALUES (?, ?, ?)').run('r', id, '2026-03-01');
+  db.prepare('INSERT INTO reminder_device (reminder_id, device_id, sent_at) VALUES (?, ?, ?)').run(
+    'r',
+    id,
+    '2026-03-01',
+  );
   expect((await call('DELETE', `/api/devices/${id}`)).statusCode).toBe(200);
 });
 

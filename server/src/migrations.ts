@@ -261,4 +261,12 @@ export const migrations: readonly string[] = [
   ) STRICT;
   CREATE INDEX routine_done_routine ON routine_done (routine_id, on_date);
   `,
+  // 13: reminders at a Routine's own time
+  `
+  ALTER TABLE reminder ADD COLUMN routine_id TEXT REFERENCES routine (id);
+  -- The day it is for.
+  ALTER TABLE reminder ADD COLUMN on_date TEXT;
+  -- When it was dismissed or replaced on that device, so it is not cleared from there later.
+  ALTER TABLE reminder_device ADD COLUMN gone_at TEXT;
+  `,
 ];

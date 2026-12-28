@@ -12,7 +12,11 @@ export const everythingOf = (db: Db, household: Household, now: Date): Everythin
   routines: routinesOf(db, household, now),
 });
 
-export function routinesOf(db: Db, { id: householdId, timeZone }: Household, now: Date): Routine[] {
+export function routinesOf(
+  db: Db,
+  { id: householdId, timeZone }: Pick<Household, 'id' | 'timeZone'>,
+  now: Date,
+): Routine[] {
   const since = addDays(todayIn(timeZone, now), -RECENT_DAYS);
   const own =
     'routine_id IN (SELECT id FROM routine WHERE household_id = ? AND removed_at IS NULL)';
