@@ -21,6 +21,13 @@ export function addDays(date: DateOnly, days: number): DateOnly {
   return new Date(Date.parse(date) + days * DAY).toISOString().slice(0, 10);
 }
 
+/** Whether it is a day that exists, written the way dates are kept. */
+export function isDate(value: unknown): value is DateOnly {
+  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(value)) return false;
+  const time = Date.parse(value);
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
+}
+
 export function daysFrom(from: DateOnly, to: DateOnly): number {
   return Math.round((Date.parse(to) - Date.parse(from)) / DAY);
 }

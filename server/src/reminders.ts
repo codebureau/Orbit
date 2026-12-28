@@ -142,9 +142,10 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
             reminderId,
             ...(message.canOrder && {
               order: {
-                url: `/api/households/${row.household_id}/items/${message.canOrder}/orders`,
+                url: `/api/households/${row.household_id}/items/${message.canOrder.itemId}/orders`,
                 id: randomUUID(),
                 personId: String(row.person_id),
+                label: message.canOrder.label,
               },
             }),
           },

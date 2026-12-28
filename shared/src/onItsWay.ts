@@ -15,58 +15,68 @@ export interface Waiting {
   detail: string;
 }
 
-/** What to tell someone about an Item that is On its way. */
-export function onItsWay(
-  order: NonNullable<Item['order']>,
-  low: Item['low'],
-  leadDays: number | null,
-  today: DateOnly,
-): Waiting {
-  const ordered = `Ordered ${dayName(order.orderedOn, today)}.`;
-  const neededBy = low && addDays(low.noticedOn, low.lastsDays);
+type Awaited = Pick<Item, 'low' | 'leadDays' | 'kind'> & { order: NonNullable<Item['order']> };
+
+/** When it should come: the day given for it, or else from the Lead time. */
+export function expectedOn({ order, leadDays }: Pick<Awaited, 'order' | 'leadDays'>) {
+  if (order.expectedOn) return order.expectedOn;
+  return leadDays === null ? undefined : addDays(order.orderedOn, leadDays);
+}
+
+/** What to tell someone about an Item that is On its way, or booked. */
+export function onItsWay(item: Awaited, today: DateOnly): Waiting {
+  const { order, low, kind } = item;
+  const service = kind === 'service';
+  const did = `${service ? 'Booked' : 'Ordered'} ${dayName(order.orderedOn, today)}.`;
+  const neededBy = service || !low ? null : addDays(low.noticedOn, low.lastsDays);
   const ranOut = neededBy !== null && daysFrom(today, neededBy) < 0;
   const join = (...parts: (string | false)[]) => parts.filter(Boolean).join(' ');
   const gone = ranOut && 'It has probably run out.';
-  if (leadDays === null) {
-    return { late: false, headline: 'on its way', detail: join(ordered, gone) };
+  const expected = expectedOn(item);
+  if (!expected) {
+    return { late: false, headline: service ? 'booked' : 'on its way', detail: join(did, gone) };
   }
-  const expectedOn = addDays(order.orderedOn, leadDays);
-  const days = daysFrom(today, expectedOn);
-  if (days < 0) {
+  const day = order.expectedOn ? dayName(expected, today) : about(expected, today);
+  if (daysFrom(today, expected) < 0) {
+    const was = service && order.expectedOn ? 'booked for' : 'expected';
     return {
-      expectedOn,
+      expectedOn: expected,
       late: true,
-      headline: 'has it arrived?',
-      detail: `It was expected ${about(expectedOn, today)}.`,
+      headline: service ? 'has it been done?' : 'has it arrived?',
+      detail: `It was ${was} ${day}.`,
     };
   }
   const first =
     neededBy !== null &&
     !ranOut &&
-    daysFrom(neededBy, expectedOn) > 0 &&
+    daysFrom(neededBy, expected) > 0 &&
     `It may run out first, ${about(neededBy, today)}.`;
+  const booked = order.expectedOn ? `booked for ${day}` : `should be done ${day}`;
   return {
-    expectedOn,
+    expectedOn: expected,
     late: false,
-    headline: `should arrive ${about(expectedOn, today)}`,
-    detail: join(ordered, gone, first),
+    headline: service ? booked : `should arrive ${day}`,
+    detail: join(did, gone, first),
   };
 }
 
 /** Whether it is late enough to ask if it has arrived. Asked once, so it may be later than that. */
 export function askArrived(item: Item, today: DateOnly): boolean {
-  if (!item.order) return false;
-  const { expectedOn } = onItsWay(item.order, item.low, item.leadDays, today);
-  return expectedOn !== undefined && daysFrom(expectedOn, today) >= ASK_AFTER_DAYS;
+  const expected = item.order && expectedOn({ order: item.order, leadDays: item.leadDays });
+  return Boolean(expected) && daysFrom(expected ?? today, today) >= ASK_AFTER_DAYS;
 }
 
 /** When it might have arrived. `daysAgo` null is not knowing, which is never turned into a date. */
 export function arrivalChoices(
-  orderedOn: DateOnly,
+  { orderedOn, expectedOn }: Pick<NonNullable<Item['order']>, 'orderedOn' | 'expectedOn'>,
   today: DateOnly,
 ): { value: number | null; label: string }[] {
   const most = Math.min(MOST_DAYS_AGO, Math.max(0, daysFrom(orderedOn, today)));
-  const days = Array.from({ length: most + 1 }, (_, daysAgo) => ({
+  const ago = Array.from({ length: most + 1 }, (_, daysAgo) => daysAgo);
+  // The day it was booked for is the likeliest, however long ago that was.
+  const given = expectedOn && expectedOn >= orderedOn ? daysFrom(expectedOn, today) : 0;
+  if (given > most) ago.push(given);
+  const days = ago.map((daysAgo) => ({
     value: daysAgo,
     label: sentence(dayName(addDays(today, -daysAgo), today)),
   }));

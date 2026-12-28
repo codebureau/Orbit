@@ -38,7 +38,8 @@ built around that moment.
   sure" leaves the date unknown. **Got it** does both at once for a shop purchase.
 - If Arrived isn't recorded a couple of days after it was expected, the Daily summary asks once. If
   ignored, the date stays unknown.
-- Services say Booked and Done.
+- Services say Booked and Done. The next is due a set time after the last was done, or on a given day.
+- An order or booking can be given its own day, which is then used instead of the Lead time.
 
 ### Routines
 

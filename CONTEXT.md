@@ -20,6 +20,10 @@ _Avoid_: Observation, trigger, alert
 Something in the household worth keeping track of over time, such as cat litter, a window clean or the car.
 _Avoid_: Task, chore, product, asset
 
+**Service**:
+An Item that needs doing rather than buying, such as a window clean. It is Booked and Done instead of Ordered and Arrived.
+_Avoid_: Job, task, appointment
+
 **Lead time**:
 How long an Item usually takes to arrive or be available once acted on: shipping time for a purchase, booking wait for a service.
 _Avoid_: Delivery time, shipping time

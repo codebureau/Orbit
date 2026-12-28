@@ -1,13 +1,26 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { type Answers, LONGEST_ORDER_DAYS, PACK_LENGTH } from '../../shared/src/answers.ts';
 import type { Item } from '../../shared/src/api.ts';
-import { dayName } from '../../shared/src/dates.ts';
+import { dayName, daysFrom } from '../../shared/src/dates.ts';
 import { duration, sentence } from '../../shared/src/runningLow.ts';
 import { plan, runsOutOn } from '../../shared/src/supply.ts';
 import { Choices } from './Choices.tsx';
-import { LEAD, LEAD_LABEL, LEFT_LABEL, leftChoices, ORDER_LASTS, PACKS } from './questions.ts';
+import { DayAsk } from './DayAsk.tsx';
+import {
+  DUE_LABEL,
+  EVERY,
+  LEFT_LABEL,
+  leadQuestion,
+  leftChoices,
+  ORDER_LASTS,
+  PACKS,
+} from './questions.ts';
 import { Sheet } from './Sheet.tsx';
 
+const KINDS = [
+  { value: 'buy', label: 'Something I buy' },
+  { value: 'service', label: 'Something that needs doing' },
+] as const;
 const UNITS = [
   { value: 7, label: 'Weeks' },
   { value: 30, label: 'Months' },
@@ -100,17 +113,83 @@ export function ItemSheet({ item, today, onDo, onRemove, onClose }: Props) {
 }
 
 function stepsFor(item: Item, today: string, say: (change: Doing) => void): Step[] {
-  const { orderLasts, leadDays, pack, packs } = item;
+  const { kind, orderLasts, leadDays, pack, packs } = item;
   const until = runsOutOn(item);
   const known = (value: number | null, words: (value: number) => string) =>
     value === null ? undefined : sentence(words(value));
+  const kindStep: Step = {
+    id: 'kind',
+    fact: 'This is',
+    known: kind ? KINDS.find(({ value }) => value === kind)?.label : undefined,
+    ask: (
+      <Choices
+        label="What is it?"
+        options={KINDS}
+        chosen={kind}
+        onChoose={(value) => say({ kind: 'answer', question: 'kind', value })}
+      />
+    ),
+  };
+  const lead = leadQuestion(kind);
+  if (kind === 'service') {
+    return [
+      kindStep,
+      {
+        id: 'every',
+        fact: 'It needs doing every',
+        known: orderLasts === null ? undefined : duration(orderLasts).replace(/^a /, ''),
+        ask: (
+          <HowLong
+            label="How often does it need doing?"
+            options={EVERY}
+            chosen={orderLasts}
+            onChoose={(value) => say({ kind: 'answer', question: 'orderLasts', value })}
+          />
+        ),
+      },
+      ...(item.low || item.order
+        ? []
+        : [
+            {
+              id: 'due',
+              fact: 'It is next due about',
+              known: until && until >= today ? sentence(dayName(until, today)) : undefined,
+              ask: (
+                <DayAsk
+                  label={DUE_LABEL}
+                  from={today}
+                  chosen={until}
+                  onChoose={(day) =>
+                    say({
+                      kind: 'left',
+                      checkId: crypto.randomUUID(),
+                      days: daysFrom(today, day),
+                    })
+                  }
+                />
+              ),
+            },
+          ]),
+      {
+        id: 'lead',
+        fact: leadDays === 0 ? 'You do it' : 'You book it ahead by about',
+        known: known(leadDays, (days) => (days === 0 ? 'yourself' : duration(days))),
+        ask: (
+          <Choices {...lead} chosen={leadDays} onChoose={(days) => say({ kind: 'lead', days })} />
+        ),
+      },
+    ];
+  }
   return [
+    kindStep,
     {
       id: 'orderLasts',
       fact: 'An order lasts about',
       known: known(orderLasts, duration),
       ask: (
-        <OrderLasts
+        <HowLong
+          label="How long does an order usually last?"
+          options={ORDER_LASTS}
           chosen={orderLasts}
           onChoose={(value) => say({ kind: 'answer', question: 'orderLasts', value })}
         />
@@ -138,14 +217,7 @@ function stepsFor(item: Item, today: string, say: (change: Doing) => void): Step
       id: 'lead',
       fact: leadDays === 0 ? 'You buy it' : 'It arrives in about',
       known: known(leadDays, (days) => (days === 0 ? 'locally' : duration(days))),
-      ask: (
-        <Choices
-          label={LEAD_LABEL}
-          options={LEAD}
-          chosen={leadDays}
-          onChoose={(days) => say({ kind: 'lead', days })}
-        />
-      ),
+      ask: <Choices {...lead} chosen={leadDays} onChoose={(days) => say({ kind: 'lead', days })} />,
     },
     {
       id: 'pack',
@@ -183,7 +255,12 @@ interface AnswerProps<T> {
   onChoose: (value: T) => void;
 }
 
-function OrderLasts({ chosen, onChoose }: AnswerProps<number>) {
+interface HowLongProps extends AnswerProps<number> {
+  label: string;
+  options: { value: number; label: string }[];
+}
+
+function HowLong({ label, options, chosen, onChoose }: HowLongProps) {
   const [other, setOther] = useState(false);
   const [unit, setUnit] = useState(7);
 
@@ -196,8 +273,8 @@ function OrderLasts({ chosen, onChoose }: AnswerProps<number>) {
   if (!other) {
     return (
       <Choices
-        label="How long does an order usually last?"
-        options={[...ORDER_LASTS, { value: 0, label: 'Something else' }]}
+        label={label}
+        options={[...options, { value: 0, label: 'Something else' }]}
         chosen={chosen}
         onChoose={(days) => (days ? onChoose(days) : setOther(true))}
       />

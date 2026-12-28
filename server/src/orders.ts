@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { todayIn } from '../../shared/src/dates.ts';
+import type { ApiError } from '../../shared/src/api.ts';
+import { isDate, todayIn } from '../../shared/src/dates.ts';
 import { arrivalDay, dealsWith } from '../../shared/src/onItsWay.ts';
 import { acting, body } from './auth.ts';
 import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
@@ -108,6 +109,27 @@ export function registerOrders(
       ).run(before(request.body.ago).toISOString(), ...own, person.id);
       const known = db.prepare(`SELECT 1 FROM item_order WHERE ${HOUSE_ORDER}`).get(...own);
       return answer(request, reply, known !== undefined);
+    },
+  );
+
+  app.put<{ Params: { orderId: string }; Body: { on: string | null; ago: number } }>(
+    `${base}/orders/:orderId/expected`,
+    { schema: body({ on: { type: 'string', nullable: true }, ago }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const { on } = request.body;
+      if (on !== null && !isDate(on)) {
+        return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
+      }
+      const at = before(request.body.ago);
+      const own = [meaning(request, request.params.orderId), household.id];
+      db.prepare(
+        `UPDATE item_order SET expected_on = ?, expected_set_by = ?,
+           expected_set_at = max(coalesce(expected_set_at, ''), ?)
+         WHERE ${OWN_ORDER} AND (expected_set_at IS NULL OR expected_set_at <= ?)`,
+      ).run(on, person.id, at.toISOString(), ...own, orJustAfter(at));
+      const found = db.prepare(`SELECT 1 FROM item_order WHERE ${OWN_ORDER}`).get(...own);
+      return answer(request, reply, found !== undefined);
     },
   );
 

@@ -50,7 +50,7 @@ async function show(push, problem) {
     icon: '/icon-192.png',
     data: push,
     actions: [
-      ...(push.order ? [{ action: 'ordered', title: 'Ordered' }] : []),
+      ...(push.order ? [{ action: 'ordered', title: push.order.label }] : []),
       ...(push.reminderId ? [{ action: 'later', title: 'Remind me in 2 hours' }] : []),
     ],
   });
@@ -60,7 +60,7 @@ const later = (push) =>
   tell(push, "Couldn't put this off", `/api/reminders/${push.reminderId}/later`);
 
 const ordered = (push) =>
-  tell(push, "Couldn't record that you ordered it", push.order.url, {
+  tell(push, "Couldn't record that", push.order.url, {
     headers: { 'Content-Type': 'application/json', 'Orbit-Person': push.order.personId },
     body: JSON.stringify({ id: push.order.id, ago: 0 }),
   });

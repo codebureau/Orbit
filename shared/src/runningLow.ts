@@ -93,6 +93,7 @@ export function duration(days: number): string {
   if (days === 1) return 'a day';
   if (days === 7) return 'a week';
   if (days === 30) return 'a month';
+  if (days === 365) return 'a year';
   const count = (size: number) => NUMBERS[days / size] ?? days / size;
   if (days > 0 && days % 30 === 0) return `${count(30)} months`;
   if (days > 0 && days % 7 === 0) return `${count(7)} weeks`;

@@ -25,6 +25,8 @@ export type Change = {
   | { kind: 'undoOrdered'; orderId: string; everyone: boolean }
   /** Takes back an undoOrdered. */
   | { kind: 'keepOrder'; orderId: string; order: NonNullable<Item['order']> }
+  /** The day given for it, or null to go back to the Lead time. */
+  | { kind: 'expected'; orderId: string; on: string | null }
   /** `daysAgo` null: nobody is sure when. */
   | { kind: 'arrived'; orderId: string; daysAgo: number | null }
   | {
@@ -63,6 +65,7 @@ export function applyChange(items: Item[], change: Change, timeZone: string): It
     name,
     leadDays: null,
     usualDays: FIRST_LASTS_DAYS,
+    kind: null,
     orderLasts: null,
     pack: null,
     packs: null,
@@ -112,12 +115,18 @@ export function applyChange(items: Item[], change: Change, timeZone: string): It
     case 'ordered':
       return edit((item) => ({
         ...item,
-        order: item.order ?? { id: change.orderId, orderedOn: day },
+        order: item.order ?? { id: change.orderId, orderedOn: day, expectedOn: null },
       }));
     case 'undoOrdered':
       return edit((item) => (item.order?.id === change.orderId ? { ...item, order: null } : item));
     case 'keepOrder':
       return edit((item) => ({ ...item, order: item.order ?? change.order }));
+    case 'expected':
+      return edit((item) =>
+        item.order?.id === change.orderId
+          ? { ...item, order: { ...item.order, expectedOn: change.on } }
+          : item,
+      );
     case 'arrived':
       return edit((item) => {
         if (item.order?.id !== change.orderId) return item;

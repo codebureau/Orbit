@@ -10,6 +10,7 @@ const tea: Item = {
   name: 'Tea',
   leadDays: 3,
   usualDays: 7,
+  kind: null,
   orderLasts: null,
   pack: null,
   packs: null,

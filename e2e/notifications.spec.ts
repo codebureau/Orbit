@@ -129,7 +129,12 @@ async function theWorker(page: Page) {
             }
             return new Response(null, { status });
           };
-          const order = { url: '/api/orders-here', id: 'an-order', personId: 'alex' };
+          const order = {
+            url: '/api/orders-here',
+            id: 'an-order',
+            personId: 'alex',
+            label: 'Ordered',
+          };
           const data = {
             order,
             title: 'Last day for Tea',
@@ -235,7 +240,7 @@ test('Ordered tells the server, and a second try sends the same order', async ({
   await press('ordered', 502);
   await expect.poll(async () => (await shown()).length).toBe(1);
   expect((await shown())[0]).toMatchObject({
-    body: expect.stringContaining("Couldn't record that you ordered it"),
+    body: expect.stringContaining("Couldn't record that"),
     actions: ['Ordered', 'Remind me in 2 hours'],
   });
   await press('ordered', 200);

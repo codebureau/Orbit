@@ -17,8 +17,8 @@ const MOST_LINES = 5;
 export interface Message {
   title: string;
   body: string;
-  /** The one Item it is about, if Ordered would deal with it. */
-  canOrder?: string;
+  /** The one Item it is about, if Ordered would deal with it, and what that button says. */
+  canOrder?: { itemId: string; label: string };
 }
 
 interface Line {
@@ -59,7 +59,7 @@ export function summary(
   const lines = items
     .flatMap((item): Line[] => {
       if (item.order) {
-        const waiting = onItsWay(item.order, item.low, item.leadDays, today);
+        const waiting = onItsWay({ ...item, order: item.order }, today);
         const ask = asking.has(item.order.id) && waiting.late;
         return ask
           ? [{ item, name: item.name, advice: waiting, day: waiting.expectedOn ?? today }]
@@ -107,4 +107,7 @@ export function nudge(item: Item, today: DateOnly, askedFor = false): Message | 
 }
 
 /** Not for something bought locally, or already On its way. */
-const canOrder = (item: Item) => (item.order || item.leadDays === 0 ? {} : { canOrder: item.id });
+const canOrder = (item: Item) =>
+  item.order || item.leadDays === 0
+    ? {}
+    : { canOrder: { itemId: item.id, label: item.kind === 'service' ? 'Booked' : 'Ordered' } };

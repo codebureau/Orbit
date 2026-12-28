@@ -144,12 +144,14 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
             {
               ...item,
               order: item.order,
-              waiting: onItsWay(item.order, item.low, item.leadDays, today),
+              waiting: onItsWay({ ...item, order: item.order }, today),
             },
           ]
         : [],
     )
     .sort((a, b) => expected(a).localeCompare(expected(b)));
+  const booked = coming.filter((item) => item.kind === 'service');
+  const bought = coming.filter((item) => item.kind !== 'service');
 
   const { reported } = notice ?? {};
   const settled = !waiting.some((c) => 'lowId' in c && c.lowId === reported?.lowId);
@@ -166,8 +168,10 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     if (alreadyLow) return tooLate(alreadyLow.name);
     const mine = notice?.ordered;
     if (!mine || waiting.some((c) => 'orderId' in c && c.orderId === mine.orderId)) return;
-    const now = items?.find((item) => item.id === mine.itemId)?.order;
-    return now && now.id !== mine.orderId ? `${mine.name} was already on its way` : undefined;
+    const { order: now, kind } = items?.find((item) => item.id === mine.itemId) ?? {};
+    return now && now.id !== mine.orderId
+      ? `${mine.name} was already ${kind === 'service' ? 'booked' : 'on its way'}`
+      : undefined;
   }
   const instead = already();
 
@@ -185,12 +189,12 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     onSetUp: () => setAbout(item.id),
   });
 
-  function ordered({ id: itemId, name }: Item) {
+  function ordered({ id: itemId, name, kind }: Item) {
     const orderId = crypto.randomUUID();
     act(
       { kind: 'ordered', itemId, orderId },
       {
-        text: `Ordered: ${name}`,
+        text: `${kind === 'service' ? 'Booked' : 'Ordered'}: ${name}`,
         ordered: { orderId, itemId, name },
         undo: () => act({ kind: 'undoOrdered', itemId, orderId, everyone: false }),
       },
@@ -198,11 +202,14 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     );
   }
 
-  function arrived({ id: itemId, name, order, low, supply }: ComingItem, daysAgo: number | null) {
+  function arrived(
+    { id: itemId, name, kind, order, low, supply }: ComingItem,
+    daysAgo: number | null,
+  ) {
     act(
       { kind: 'arrived', itemId, orderId: order.id, daysAgo },
       {
-        text: `Arrived: ${name}`,
+        text: `${kind === 'service' ? 'Done' : 'Arrived'}: ${name}`,
         undo: () => act({ kind: 'undoArrived', itemId, orderId: order.id, order, low, supply }),
       },
       '',
@@ -216,11 +223,14 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       today={today}
       {...common(item)}
       onArrived={(daysAgo) => once(item.id, () => arrived(item, daysAgo))}
+      onExpected={(on) =>
+        act({ kind: 'expected', itemId: item.id, orderId: item.order.id, on }, undefined, '')
+      }
       onNotOrdered={() =>
         act(
           { kind: 'undoOrdered', itemId: item.id, orderId: item.order.id, everyone: true },
           {
-            text: `Not ordered: ${item.name}`,
+            text: `${item.kind === 'service' ? 'Not booked' : 'Not ordered'}: ${item.name}`,
             undo: () => {
               const { id: itemId, order } = item;
               act({ kind: 'keepOrder', itemId, orderId: order.id, order });
@@ -234,8 +244,8 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
 
   /** Without a report there is nothing to close, so it is an order that has already arrived. */
   function gotIt(item: NeedingItem) {
-    const { id: itemId, name, low, supply } = item;
-    const text = `Got ${name}`;
+    const { id: itemId, name, kind, low, supply } = item;
+    const text = kind === 'service' ? `Done: ${name}` : `Got ${name}`;
     if (low) {
       const lowId = low.id;
       act(
@@ -245,7 +255,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       return;
     }
     const orderId = crypto.randomUUID();
-    const order = { id: orderId, orderedOn: today };
+    const order = { id: orderId, orderedOn: today, expectedOn: null };
     act(
       [
         { kind: 'ordered', itemId, orderId },
@@ -266,6 +276,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     <NeedingCard
       key={item.id}
       item={item}
+      today={today}
       {...common(item)}
       onOrdered={() => once(item.id, () => ordered(item))}
       onLasts={(days) =>
@@ -320,8 +331,10 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           </h1>
           {connection}
           {soon.map(card)}
-          {coming.length > 0 && <h2>On its way</h2>}
-          {coming.map(comingCard)}
+          {bought.length > 0 && <h2>On its way</h2>}
+          {bought.map(comingCard)}
+          {booked.length > 0 && <h2>Booked</h2>}
+          {booked.map(comingCard)}
           {later.length > 0 && <h2>Coming up</h2>}
           {later.map(card)}
           {allItems}

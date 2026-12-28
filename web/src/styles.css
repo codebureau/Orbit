@@ -381,6 +381,21 @@ button {
   margin-top: 0;
 }
 
+.day {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.day .field {
+  width: 100%;
+}
+
+.card .day {
+  margin-top: 0.875rem;
+}
+
 .hint {
   color: var(--ink-soft);
   font-weight: 400;

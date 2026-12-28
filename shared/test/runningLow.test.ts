@@ -103,6 +103,6 @@ test('a length of time is said the way people say it', () => {
     'six weeks',
     'two months',
     '12 weeks',
-    '365 days',
+    'a year',
   ]);
 });

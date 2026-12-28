@@ -19,6 +19,7 @@ const litter: Item = {
   name: 'Cat litter',
   leadDays: 3,
   usualDays: 7,
+  kind: null,
   orderLasts: 35,
   pack: '15 kg bag',
   packs: null,
@@ -52,11 +53,12 @@ test('the estimate follows what was recorded, in the order it happened', () => {
     kind: 'left',
     days,
   });
-  expect(supplyFrom([], 35)).toBeNull();
+  const bag = { orderLasts: 35, kind: null };
+  expect(supplyFrom([], bag)).toBeNull();
   const two = [got('2026-03-30'), got('2026-03-02')];
-  expect(supplyFrom(two, 35)).toEqual({ on: '2026-03-30', left: 7, orders: 1 });
+  expect(supplyFrom(two, bag)).toEqual({ on: '2026-03-30', left: 7, orders: 1 });
   // Someone noticing always beats the estimate.
-  expect(supplyFrom([...two, left('2026-04-01', 3)], 35)).toEqual({
+  expect(supplyFrom([...two, left('2026-04-01', 3)], bag)).toEqual({
     on: '2026-04-01',
     left: 3,
     orders: 0,
@@ -68,7 +70,7 @@ test('the estimate follows what was recorded, in the order it happened', () => {
     kind: 'left',
     days: 2,
   };
-  expect(supplyFrom([got('2026-03-02'), early], 35)).toEqual({
+  expect(supplyFrom([got('2026-03-02'), early], bag)).toEqual({
     on: '2026-03-02',
     left: 2,
     orders: 1,
@@ -98,12 +100,12 @@ test('it is brought up in time to order, and says it is an estimate', () => {
 test('Running low overrides the estimate, and an order quiets it', () => {
   const low = { id: 'low', noticedOn: '2026-03-10', lastsDays: 7 };
   expect(attention({ ...litter, low }, '2026-03-10')?.headline).toBe('order by Saturday');
-  const order = { id: 'order', orderedOn: '2026-04-02' };
+  const order = { id: 'order', orderedOn: '2026-04-02', expectedOn: null };
   expect(attention({ ...litter, order }, '2026-04-02')).toBeUndefined();
 });
 
 test('an arrival nobody was sure of is estimated between ordering and saying so', () => {
-  const order = { orderedOn: '2026-03-02' };
+  const order = { orderedOn: '2026-03-02', expectedOn: null };
   expect(arrivedAbout(order, '2026-03-09', '2026-03-10', 3)).toBe('2026-03-09');
   expect(arrivedAbout(order, null, '2026-03-10', 3)).toBe('2026-03-05');
   expect(arrivedAbout(order, null, '2026-03-03', 3)).toBe('2026-03-03');
@@ -130,7 +132,8 @@ test('it says what the answers will mean', () => {
 test('only real answers are kept, and any can be taken back', () => {
   expect(checkAnswer('orderLasts', 35)).toBe(35);
   expect(checkAnswer('pack', '  box of 80 ')).toBe('box of 80');
-  for (const question of ['orderLasts', 'pack', 'packs']) {
+  expect(checkAnswer('kind', 'service')).toBe('service');
+  for (const question of ['kind', 'orderLasts', 'pack', 'packs']) {
     expect(checkAnswer(question, null)).toBeNull();
     for (const wrong of [0, -1, 1.5, 731, true, {}, ' ', 'x'.repeat(41), undefined]) {
       expect(checkAnswer(question, wrong), `${question} ${wrong}`).toBeUndefined();
@@ -138,4 +141,67 @@ test('only real answers are kept, and any can be taken back', () => {
   }
   expect(checkAnswer('packs', '2')).toBeUndefined();
   expect(checkAnswer('name', null)).toBeUndefined();
+});
+
+/** Every 12 weeks, booked two weeks ahead, last done on Monday 2 March. */
+const windows: Item = {
+  ...litter,
+  id: 'windows',
+  name: 'Window clean',
+  kind: 'service',
+  leadDays: 14,
+  orderLasts: 84,
+  pack: null,
+};
+
+test('a service comes up a set time after it was last done, in its own words', () => {
+  // Due 25 May, so book by 11 May.
+  expect(attention(windows, '2026-04-27')).toBeUndefined();
+  expect(attention(windows, '2026-05-05')).toMatchObject({
+    actBy: '2026-05-11',
+    soon: true,
+    headline: 'book by Monday',
+    detail: 'Due about Mon 25 May. Usually booked about two weeks ahead.',
+  });
+  expect(attention(windows, '2026-05-11')?.headline).toBe('book today');
+  expect(attention(windows, '2026-05-11')?.detail).not.toContain('may not be done in time');
+  expect(attention(windows, '2026-05-12')?.detail).toContain('may not be done in time');
+  expect(attention(windows, '2026-05-26')).toMatchObject({
+    headline: 'was due yesterday',
+    detail: 'Book it today.',
+  });
+  expect(attention({ ...windows, leadDays: 0 }, '2026-05-24')).toMatchObject({
+    headline: 'due tomorrow',
+    detail: '',
+  });
+  expect(plan(windows, '2026-03-02')).toBe(
+    'It is due about Mon 25 May. Orbit will bring it up about Tue 5 May.',
+  );
+  expect(standing(windows, '2026-03-02')).toBe('due about Mon 25 May');
+});
+
+test('done early, the next is due a full time later, with nothing left over', () => {
+  expect(afterGetting(windows, '2026-05-11')).toEqual({ on: '2026-05-11', left: 0, orders: 1 });
+});
+
+test('a date that is coming up needs no repeat', () => {
+  const once: Item = {
+    ...windows,
+    orderLasts: null,
+    supply: { on: '2026-03-02', left: 84, orders: 0 },
+  };
+  expect(attention(once, '2026-05-05')?.headline).toBe('book by Monday');
+  expect(plan(once, '2026-03-02')).toContain('It is due about Mon 25 May.');
+  // Done once, there is nothing more to expect.
+  expect(
+    attention({ ...once, supply: afterGetting(once, '2026-05-20') }, '2026-09-01'),
+  ).toBeUndefined();
+  expect(plan({ ...once, supply: null }, '2026-03-02')).toMatch(/^Say how often/);
+  expect(plan({ ...windows, supply: null }, '2026-03-02')).toMatch(/^Say when it is next due/);
+});
+
+test('noticing that a service is needed uses its own words too', () => {
+  const low = { id: 'low', noticedOn: '2026-03-10', lastsDays: 21 };
+  expect(attention({ ...windows, low }, '2026-03-12')?.headline).toBe('book by Tuesday');
+  expect(usually({ ...windows, pack: 'bag' })).toBe('');
 });

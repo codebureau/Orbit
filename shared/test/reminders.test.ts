@@ -36,6 +36,7 @@ const item = (name: string, lastsDays: number | null, leadDays: number | null = 
   name,
   leadDays,
   usualDays: 7,
+  kind: null,
   orderLasts: null,
   pack: null,
   packs: null,
@@ -49,7 +50,7 @@ test('the summary says one thing in full, or lists several with the soonest firs
   expect(summary([item('Cat litter', 7), item('Tea', null)], today)).toEqual({
     title: 'Cat litter: order by Friday',
     body: 'Runs out about Mon 9 Mar. Usually takes about 3 days to arrive.',
-    canOrder: 'Cat litter',
+    canOrder: { itemId: 'Cat litter', label: 'Ordered' },
   });
   expect(summary([item('Cat litter', 7), item('Tea', 3), item('Soap', 5, null)], today)).toEqual({
     title: '3 things need you',
@@ -89,7 +90,7 @@ test('the nudge is only for the Act by date itself', () => {
   expect(nudge(tea, '2026-03-06')).toEqual({
     title: 'Last day for Tea',
     body: 'Order today. Runs out about Monday. Usually takes about 3 days to arrive.',
-    canOrder: 'Tea',
+    canOrder: { itemId: 'Tea', label: 'Ordered' },
   });
   expect(nudge(tea, '2026-03-07')).toBeUndefined();
   expect(nudge(item('Tea', null), today)).toBeUndefined();
@@ -101,7 +102,7 @@ test('the nudge is only for the Act by date itself', () => {
 
 const onOrder = (name: string, lastsDays: number, leadDays: number | null = 3): Item => ({
   ...item(name, lastsDays, leadDays),
-  order: { id: `order ${name}`, orderedOn: today },
+  order: { id: `order ${name}`, orderedOn: today, expectedOn: null },
 });
 
 test('something On its way is not mentioned, even on its last day', () => {

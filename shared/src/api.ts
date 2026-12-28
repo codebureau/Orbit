@@ -46,7 +46,9 @@ export interface Item {
   leadDays: number | null;
   /** What one tap on Running low assumes. */
   usualDays: number;
-  /** About how many days a usual order lasts. Like every answer below, null until someone says. */
+  /** Something bought, or a service: something that needs doing. */
+  kind: 'buy' | 'service' | null;
+  /** About how many days a usual order lasts, or passes between one service and the next. Like every answer below, null until someone says. */
   orderLasts: number | null;
   /** What is bought, such as "15 kg bag", and how many at a time. */
   pack: string | null;
@@ -58,7 +60,12 @@ export interface Item {
   supply: { on: string; left: number; orders: number } | null;
   low: { id: string; noticedOn: string; lastsDays: number } | null;
   /** Set while it is On its way. */
-  order: { id: string; orderedOn: string } | null;
+  order: {
+    id: string;
+    orderedOn: string;
+    /** The day given for it, such as an appointment. Without one, the Lead time is used. */
+    expectedOn: string | null;
+  } | null;
 }
 
 export interface PushState {

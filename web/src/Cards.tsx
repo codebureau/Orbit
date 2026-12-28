@@ -1,10 +1,12 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
+import { daysFrom } from '../../shared/src/dates.ts';
 import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { usually } from '../../shared/src/supply.ts';
 import { Choices } from './Choices.tsx';
-import { LEAD, LEAD_LABEL, LEFT_LABEL, leftChoices } from './questions.ts';
+import { DayAsk } from './DayAsk.tsx';
+import { DUE_LABEL, LEFT_LABEL, leadQuestion, leftChoices } from './questions.ts';
 
 const LASTS = [
   { value: 3, label: 'A few days' },
@@ -85,6 +87,7 @@ type Common = Pick<CardProps, 'open' | 'unsent' | 'onToggle' | 'onSetUp'> & {
 
 interface NeedingProps extends Common {
   item: NeedingItem;
+  today: string;
   onLasts: (days: number) => void;
   /** What there is will last this long, so the estimate was wrong. */
   onLeft: (days: number) => void;
@@ -94,6 +97,7 @@ interface NeedingProps extends Common {
 
 export function NeedingCard({
   item,
+  today,
   onLasts,
   onLeft,
   onLead,
@@ -103,6 +107,8 @@ export function NeedingCard({
 }: NeedingProps) {
   const { open } = common;
   const local = item.leadDays === 0;
+  const service = item.kind === 'service';
+  const [ordered, gotIt] = service ? ['Booked', 'Done'] : ['Ordered', 'Got it'];
   return (
     <Card
       id={item.id}
@@ -114,13 +120,25 @@ export function NeedingCard({
         <>
           {open && item.low && (
             <Choices
-              label="How long will it last from when you noticed?"
+              label={
+                service
+                  ? 'How long can it wait from when you noticed?'
+                  : 'How long will it last from when you noticed?'
+              }
               options={LASTS}
               chosen={item.low.lastsDays}
               onChoose={onLasts}
             />
           )}
-          {open && !item.low && (
+          {open && !item.low && service && (
+            <DayAsk
+              label={DUE_LABEL}
+              from={today}
+              chosen={item.advice.neededBy}
+              onChoose={(day) => onLeft(daysFrom(today, day))}
+            />
+          )}
+          {open && !item.low && !service && (
             <Choices
               label={LEFT_LABEL}
               options={item.orderLasts ? leftChoices(item.orderLasts) : LASTS}
@@ -128,7 +146,7 @@ export function NeedingCard({
             />
           )}
           {(open || item.leadDays === null) && (
-            <Choices label={LEAD_LABEL} options={LEAD} chosen={item.leadDays} onChoose={onLead} />
+            <Choices {...leadQuestion(item.kind)} chosen={item.leadDays} onChoose={onLead} />
           )}
         </>
       }
@@ -138,19 +156,19 @@ export function NeedingCard({
             <button
               className="primary"
               type="button"
-              aria-label={`Ordered: ${item.name}`}
+              aria-label={`${ordered}: ${item.name}`}
               onClick={onOrdered}
             >
-              Ordered
+              {ordered}
             </button>
           )}
           <button
             className={local ? 'primary' : 'chip'}
             type="button"
-            aria-label={`Got it: ${item.name}`}
+            aria-label={`${gotIt}: ${item.name}`}
             onClick={onGotIt}
           >
-            Got it
+            {gotIt}
           </button>
         </>
       }
@@ -161,6 +179,7 @@ export function NeedingCard({
 interface ComingProps extends Common {
   item: ComingItem;
   today: string;
+  onExpected: (day: string) => void;
   onArrived: (daysAgo: number | null) => void;
   onNotOrdered: () => void;
 }
@@ -169,6 +188,7 @@ export function ComingCard({
   item,
   today,
   onLead,
+  onExpected,
   onArrived,
   onNotOrdered,
   ...common
@@ -177,6 +197,10 @@ export function ComingCard({
   const { open } = common;
   // Late to be recorded, so today would be a guess.
   const { late } = item.waiting;
+  const service = item.kind === 'service';
+  const arrived = service ? 'Done' : 'Arrived';
+  const { expectedOn } = item.order;
+  const lead = leadQuestion(item.kind);
   return (
     <Card
       id={item.id}
@@ -188,15 +212,23 @@ export function ComingCard({
         <>
           {(open || (asking && late)) && (
             <Choices
-              label="When did it arrive?"
-              options={arrivalChoices(item.order.orderedOn, today)}
+              label={service ? 'When was it done?' : 'When did it arrive?'}
+              options={arrivalChoices(item.order, today)}
               onChoose={onArrived}
             />
           )}
-          {(open || item.leadDays === null) && (
+          {(open || (service && !expectedOn)) && (
+            <DayAsk
+              label={service ? 'When is it booked for?' : 'Have they said which day?'}
+              from={item.order.orderedOn}
+              chosen={expectedOn}
+              onChoose={onExpected}
+            />
+          )}
+          {!service && (open || (item.leadDays === null && !expectedOn)) && (
             <Choices
-              label={LEAD_LABEL}
-              options={LEAD.filter(({ value }) => value > 0)}
+              label={lead.label}
+              options={lead.options.filter(({ value }) => value > 0)}
               chosen={item.leadDays}
               onChoose={onLead}
             />
@@ -204,7 +236,7 @@ export function ComingCard({
           {open && (
             <div className="row">
               <button className="quiet" type="button" onClick={onNotOrdered}>
-                Not ordered after all
+                {service ? 'Not booked after all' : 'Not ordered after all'}
               </button>
             </div>
           )}
@@ -215,11 +247,11 @@ export function ComingCard({
           <button
             className="primary"
             type="button"
-            aria-label={`Arrived: ${item.name}`}
+            aria-label={`${arrived}: ${item.name}`}
             aria-expanded={late ? asking : undefined}
             onClick={() => (late ? setAsking(!asking) : onArrived(0))}
           >
-            Arrived
+            {arrived}
           </button>
         )
       }

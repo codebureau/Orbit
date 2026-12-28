@@ -427,6 +427,7 @@ test('nothing in another Household can be seen or changed', async () => {
     ['PUT', `/orders/${theirOrder}/arrived`, { daysAgo: 0, ago: 0 }],
     ['DELETE', `/orders/${theirOrder}/arrived`, { ago: 0 }],
     ['DELETE', `/orders/${theirOrder}`, { everyone: true, ago: 0 }],
+    ['PUT', `/orders/${theirOrder}/expected`, { on: '2026-03-12', ago: 0 }],
     ['PUT', `/orders/${theirOrder}/kept`, { ago: 0 }],
   ];
   for (const [method, path, payload] of tries) {

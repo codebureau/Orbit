@@ -187,4 +187,10 @@ export const migrations: readonly string[] = [
   ) STRICT;
   CREATE INDEX supply_check_item ON supply_check (item_id);
   `,
+  // 9: the day given for an order, such as an appointment
+  `
+  ALTER TABLE item_order ADD COLUMN expected_on TEXT;
+  ALTER TABLE item_order ADD COLUMN expected_set_at TEXT;
+  ALTER TABLE item_order ADD COLUMN expected_set_by TEXT REFERENCES person (id);
+  `,
 ];

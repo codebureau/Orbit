@@ -9,6 +9,7 @@ const tea: Item = {
   name: 'Tea',
   leadDays: 3,
   usualDays: 14,
+  kind: null,
   orderLasts: null,
   pack: null,
   packs: null,
@@ -65,7 +66,7 @@ test('a change to a report that has been replaced leaves the newer one alone', (
     {
       ...tea,
       low: { ...low, id: 'newer' },
-      order: { id: 'newer', orderedOn: '2026-03-02' },
+      order: { id: 'newer', orderedOn: '2026-03-02', expectedOn: null },
     },
   ];
   const stale: Change[] = [
@@ -83,7 +84,7 @@ test('a change to a report that has been replaced leaves the newer one alone', (
 });
 
 const ordered: Change = { ...base, kind: 'ordered', orderId: 'order' };
-const order = { id: 'order', orderedOn: '2026-03-02' };
+const order = { id: 'order', orderedOn: '2026-03-02', expectedOn: null };
 const arrived = (daysAgo: number | null, days = 0): Change => ({
   ...base,
   at: at + days * 86_400_000,
@@ -149,4 +150,10 @@ test('setting up, and removing', () => {
   expect(after([tea], { ...base, kind: 'remove' })).toEqual([]);
   expect(after([tea], { ...base, kind: 'remove' }, undo)).toEqual([tea]);
   expect(after([tea], undo)).toEqual([tea]);
+});
+
+test('a day given for an order shows at once, unless it is about another order', () => {
+  const given: Change = { ...base, kind: 'expected', orderId: 'order', on: '2026-03-12' };
+  expect(after([tea], ordered, given)[0]?.order?.expectedOn).toBe('2026-03-12');
+  expect(after([tea], ordered, { ...given, orderId: 'other' })[0]?.order?.expectedOn).toBeNull();
 });

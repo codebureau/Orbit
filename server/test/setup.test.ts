@@ -229,3 +229,17 @@ test('every answer names the Person', async () => {
   expect(db.prepare('SELECT said_by FROM supply_check').get()?.said_by).toBe(person);
   expect(db.prepare('SELECT removed_by FROM item').get()?.removed_by).toBe('sam');
 });
+
+test('a service is next due a full time after it was done, even if done early', async () => {
+  await answer('kind', 'service');
+  await answer('orderLasts', 84);
+  await left(20);
+  const order = randomUUID();
+  await after('POST', `/items/${litter}/orders`, { id: order, ago: 0 });
+  later(5);
+  expect((await after('PUT', `/orders/${order}/arrived`, { daysAgo: 0, ago: 0 })).supply).toEqual({
+    on: '2026-03-07',
+    left: 0,
+    orders: 1,
+  });
+});

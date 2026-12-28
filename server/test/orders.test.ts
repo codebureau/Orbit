@@ -73,7 +73,7 @@ test('Ordered puts it On its way, and Arrived deals with it, each naming the Per
   const id = randomUUID();
   expect(await order(id)).toMatchObject({
     low: { id: low },
-    order: { id, orderedOn: '2026-03-02' },
+    order: { id, orderedOn: '2026-03-02', expectedOn: null },
   });
   later(3 * DAY);
   expect(await arrive(id, 1, 0, sam)).toMatchObject({ low: null, order: null });
@@ -195,7 +195,7 @@ test('not ordered after all can be taken back, keeping the day it was ordered', 
   });
   expect((await keep(id)).order).toBeNull(); // Sam said it, not Alex.
   const kept = await keep(id, 0, sam);
-  expect(kept.order).toEqual({ id, orderedOn: '2026-03-02' });
+  expect(kept.order).toEqual({ id, orderedOn: '2026-03-02', expectedOn: null });
   await undo(id);
   const next = randomUUID();
   await order(next);
@@ -275,4 +275,27 @@ test('an old "not ordered" does not replace a newer decision to keep it', async 
   await keep(id);
   expect((await undo(id, true, DAY / 2, sam)).order?.id).toBe(id);
   expect((await undo(id, true, 0, sam)).order).toBeNull();
+});
+
+test('a day given for it is kept, can be changed, and a late change does not replace a newer one', async () => {
+  const id = randomUUID();
+  await order(id);
+  const give = (on: string | null, ago = 0, who = alex) =>
+    after('PUT', `/orders/${id}/expected`, { on, ago }, who);
+  expect((await give('2026-03-12')).order?.expectedOn).toBe('2026-03-12');
+  later(2 * DAY);
+  await give('2026-03-14', 0, sam);
+  expect((await give('2026-03-10', DAY)).order?.expectedOn).toBe('2026-03-14');
+  expect(row(id)?.expected_set_by).toBe('sam');
+  expect((await give(null)).order?.expectedOn).toBeNull();
+  for (const on of ['2026-02-30', '12 March', '2026-3-1', '', 5]) {
+    const reply = await send('PUT', `/orders/${id}/expected`, { on, ago: 0 });
+    expect(reply.statusCode, String(on)).toBe(400);
+  }
+  await give('2026-03-12');
+  later(20 * DAY);
+  await arrive(id, null);
+  // Not sure when, so the estimate counts from the day given.
+  expect((await after('GET', '/items')).supply?.on).toBe('2026-03-12');
+  expect(row(id)?.arrived_on).toBeNull();
 });

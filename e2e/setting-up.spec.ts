@@ -24,6 +24,7 @@ test('setting up asks one thing at a time, keeps each answer and says what it me
   await sheet(page).getByLabel('Something to keep track of').fill('Printer ink');
   await sheet(page).getByRole('button', { name: 'Add' }).click();
   await expect(sheet(page).getByRole('status')).toContainText('Say how long an order lasts');
+  await pick(page, 'Something I buy');
 
   await pick(page, 'Something else');
   await sheet(page).getByLabel('About how many?').fill('5');
@@ -91,6 +92,7 @@ test('at large text nothing scrolls sideways, and focus moves to the next questi
   await page.goto('/');
   await page.addStyleTag({ content: LARGE_WIDE_TEXT });
   await openItem(page, 'Cat litter');
+  await pick(page, 'Something I buy');
   await pick(page, 'Two months');
   expect(
     await page.evaluate(() => document.querySelector('dialog')?.contains(document.activeElement)),
@@ -99,4 +101,44 @@ test('at large text nothing scrolls sideways, and focus moves to the next questi
   const wide = await sheet(page).evaluate((element) => element.scrollWidth - element.clientWidth);
   expect(wide).toBe(0);
   await page.screenshot({ path: info.outputPath('large.png'), animations: 'disabled' });
+});
+
+test('something that needs doing is booked for a day, then done', async ({ page }, info) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'All Items' }).click();
+  await sheet(page).getByLabel('Something to keep track of').fill('Window clean');
+  await sheet(page).getByRole('button', { name: 'Add' }).click();
+  await pick(page, 'Something that needs doing');
+  await pick(page, 'Something else');
+  await sheet(page).getByLabel('About how many?').fill('12');
+  await pick(page, 'Save');
+  const day = (plus: number) =>
+    page.evaluate(
+      (days) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA'),
+      plus,
+    );
+  await sheet(page)
+    .getByLabel('When is it next due?')
+    .fill(await day(18));
+  await page.screenshot({ path: info.outputPath('due.png'), animations: 'disabled' });
+  await pick(page, 'Save');
+  await pick(page, 'Two weeks');
+  await expect(sheet(page).getByRole('status')).toContainText('Book by');
+  await page.screenshot({ path: info.outputPath('service.png'), animations: 'disabled' });
+  await pick(page, 'Close');
+
+  const windows = card(page, 'Window clean');
+  await expect(windows).toContainText('Usually booked about two weeks ahead.');
+  await windows.getByRole('button', { name: 'Booked' }).click();
+  await expect(page.getByRole('heading', { name: 'Booked', exact: true })).toBeVisible();
+  await windows.getByLabel('When is it booked for?').fill(await day(1));
+  await windows.getByRole('button', { name: 'Save' }).click();
+  await expect(windows).toContainText('booked for tomorrow');
+  await page.waitForFunction(() => document.getAnimations().length === 0);
+  await windows.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('booked.png') });
+  await windows.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByText('Done: Window clean')).toBeVisible();
+  await openItem(page, 'Window clean');
+  await expect(sheet(page).getByRole('status')).toContainText('It is due about');
 });

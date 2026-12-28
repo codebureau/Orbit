@@ -10,7 +10,7 @@ export function itemsOf(db: Db, householdId: string): Item[] {
     .prepare(
       `SELECT item.id, item.name, item.lead_days,
          low.id AS low_id, low.noticed_on, low.lasts_days,
-         item_order.id AS order_id, item_order.ordered_on,
+         item_order.id AS order_id, item_order.ordered_on, item_order.expected_on,
          (SELECT lasts_days FROM running_low
           WHERE item_id = item.id AND undone_at IS NULL
           ORDER BY reported_at DESC, rowid DESC LIMIT 1) AS usual_days,
@@ -27,16 +27,22 @@ export function itemsOf(db: Db, householdId: string): Item[] {
     .all(householdId)
     .map((row) => {
       const id = String(row.id);
-      const { orderLasts = null, pack = null, packs = null } = JSON.parse(String(row.answers));
+      const {
+        kind = null,
+        orderLasts = null,
+        pack = null,
+        packs = null,
+      } = JSON.parse(String(row.answers));
       return {
         id,
         name: String(row.name),
         leadDays: row.lead_days === null ? null : Number(row.lead_days),
         usualDays: Number(row.usual_days ?? FIRST_LASTS_DAYS),
+        kind,
         orderLasts,
         pack,
         packs,
-        supply: supplyFrom(events.get(id) ?? [], orderLasts),
+        supply: supplyFrom(events.get(id) ?? [], { orderLasts, kind }),
         low:
           row.low_id === null
             ? null
@@ -48,7 +54,11 @@ export function itemsOf(db: Db, householdId: string): Item[] {
         order:
           row.order_id === null
             ? null
-            : { id: String(row.order_id), orderedOn: String(row.ordered_on) },
+            : {
+                id: String(row.order_id),
+                orderedOn: String(row.ordered_on),
+                expectedOn: row.expected_on === null ? null : String(row.expected_on),
+              },
       };
     });
 }
@@ -85,7 +95,10 @@ function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
   )) {
     const at = String(order.arrived_at);
     const day = arrivedAbout(
-      { orderedOn: String(order.ordered_on) },
+      {
+        orderedOn: String(order.ordered_on),
+        expectedOn: order.expected_on === null ? null : String(order.expected_on),
+      },
       order.arrived_on === null ? null : String(order.arrived_on),
       dayOf(at),
       order.lead_days === null ? null : Number(order.lead_days),
