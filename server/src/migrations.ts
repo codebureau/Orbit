@@ -149,11 +149,20 @@ export const migrations: readonly string[] = [
     -- The report its arrival dealt with, so undoing one brings back the other.
     low_id TEXT REFERENCES running_low (id),
     undone_at TEXT,
-    undone_by TEXT REFERENCES person (id)
+    undone_by TEXT REFERENCES person (id),
+    -- When someone last said it was ordered after all.
+    kept_at TEXT
   ) STRICT;
   -- An Item is On its way once at a time, however many people order it.
   CREATE UNIQUE INDEX item_order_current ON item_order (item_id)
     WHERE arrived_at IS NULL AND undone_at IS NULL;
   CREATE INDEX item_order_item ON item_order (item_id);
+  -- A row means that Person has been asked whether it arrived, in that summary.
+  CREATE TABLE arrival_question (
+    order_id TEXT NOT NULL REFERENCES item_order (id),
+    person_id TEXT NOT NULL REFERENCES person (id),
+    reminder_id TEXT NOT NULL REFERENCES reminder (id),
+    PRIMARY KEY (order_id, person_id)
+  ) STRICT, WITHOUT ROWID;
   `,
 ];

@@ -63,6 +63,9 @@ const arrive = (id: string, daysAgo: number | null = 0, ago = 0, who = alex) =>
   after('PUT', `/orders/${id}/arrived`, { daysAgo, ago }, who);
 const undoArrive = (id: string, ago = 0, who = alex) =>
   after('DELETE', `/orders/${id}/arrived`, { ago }, who);
+const undo = (id: string, everyone = false, ago = 0, who = alex) =>
+  after('DELETE', `/orders/${id}`, { everyone, ago }, who);
+const keep = (id: string, ago = 0, who = alex) => after('PUT', `/orders/${id}/kept`, { ago }, who);
 const row = (id: string) => db.prepare('SELECT * FROM item_order WHERE id = ?').get(id);
 const orders = () => db.prepare('SELECT count(*) n FROM item_order').get()?.n;
 
@@ -107,7 +110,7 @@ test('sending any of them again changes nothing', async () => {
   expect(orders()).toBe(1);
   await undoArrive(id);
   expect(await undoArrive(id)).toMatchObject({ low: { id: low }, order: { id } });
-  await twice(() => after('DELETE', `/orders/${id}`));
+  await twice(() => undo(id));
   // A late repeat does not bring it back.
   expect((await order(id)).order).toBeNull();
 });
@@ -117,7 +120,7 @@ test('two people ordering the same thing make one order', async () => {
   await order(theirs, 0, sam);
   expect((await order(mine)).order?.id).toBe(theirs);
   // Undoing mine leaves Sam's.
-  expect((await after('DELETE', `/orders/${mine}`)).order?.id).toBe(theirs);
+  expect((await undo(mine)).order?.id).toBe(theirs);
   expect((await arrive(mine)).order).toBeNull();
   expect((await undoArrive(mine)).order?.id).toBe(theirs);
   expect(orders()).toBe(1);
@@ -176,7 +179,7 @@ test('only your own Arrived can be undone, and not once it is ordered or low aga
   const next = randomUUID();
   await order(next);
   expect(await undoArrive(id)).toMatchObject({ low: null, order: { id: next } });
-  await after('DELETE', `/orders/${next}`);
+  await undo(next);
   const again = randomUUID();
   await after('POST', `/items/${tea}/running-low`, { id: again, ago: 0 });
   expect(await undoArrive(id)).toMatchObject({ low: { id: again }, order: { id } });
@@ -186,20 +189,20 @@ test('not ordered after all can be taken back, keeping the day it was ordered', 
   const id = randomUUID();
   await order(id);
   later(2 * DAY);
-  expect(await after('DELETE', `/orders/${id}`, undefined, sam)).toMatchObject({
+  expect(await undo(id, true, 0, sam)).toMatchObject({
     low: { id: low },
     order: null,
   });
-  expect((await after('PUT', `/orders/${id}/kept`)).order).toBeNull(); // Sam said it, not Alex.
-  const kept = await after('PUT', `/orders/${id}/kept`, undefined, sam);
+  expect((await keep(id)).order).toBeNull(); // Sam said it, not Alex.
+  const kept = await keep(id, 0, sam);
   expect(kept.order).toEqual({ id, orderedOn: '2026-03-02' });
-  await after('DELETE', `/orders/${id}`);
+  await undo(id);
   const next = randomUUID();
   await order(next);
-  expect((await after('PUT', `/orders/${id}/kept`)).order?.id).toBe(next);
+  expect((await keep(id)).order?.id).toBe(next);
   // Once it has arrived, a late "not ordered" is ignored.
   await arrive(next);
-  await after('DELETE', `/orders/${next}`);
+  await undo(next);
   expect(row(next)).toMatchObject({ undone_at: null });
 });
 
@@ -228,4 +231,48 @@ test('nothing is made up from a request that makes no sense', async () => {
   for (const path of [`/orders/${randomUUID()}/arrived`, `/orders/${low}/arrived`]) {
     expect((await send('PUT', path, { daysAgo: 0, ago: 0 })).statusCode).toBe(404);
   }
+});
+
+test('undoing your own order leaves someone else’s, but saying nobody ordered it does not', async () => {
+  const [mine, theirs] = [randomUUID(), randomUUID()];
+  await order(mine);
+  await order(theirs, 0, sam);
+  expect((await undo(mine)).order?.id).toBe(mine);
+  expect((await arrive(theirs, 0, 0, sam)).order).toBeNull();
+  await undoArrive(theirs, 0, sam);
+  expect((await undo(theirs, true, 0, sam)).order).toBeNull();
+});
+
+test('an undo sent late does not bring back an order older than one that has come and gone', async () => {
+  const [old, taken, next] = [randomUUID(), randomUUID(), randomUUID()];
+  await order(old);
+  await arrive(old);
+  later(DAY);
+  await order(taken);
+  await undo(taken, true);
+  later(DAY);
+  await order(next, 0, sam);
+  await arrive(next, 0, 0, sam);
+  later(DAY);
+  expect(await undoArrive(old, 2.5 * DAY)).toMatchObject({ low: null, order: null });
+  expect(await keep(taken, 1.5 * DAY)).toMatchObject({ low: null, order: null });
+});
+
+test('a late Got it undo does not bring back a report older than one since dealt with', async () => {
+  await after('PUT', `/running-low/${low}/got-it`, { ago: 0 });
+  later(DAY);
+  const again = randomUUID();
+  await after('POST', `/items/${tea}/running-low`, { id: again, ago: 0 }, sam);
+  await after('PUT', `/running-low/${again}/got-it`, { ago: 0 }, sam);
+  expect((await after('DELETE', `/running-low/${low}/got-it`, { ago: DAY / 2 })).low).toBeNull();
+});
+
+test('an old "not ordered" does not replace a newer decision to keep it', async () => {
+  const id = randomUUID();
+  await order(id);
+  later(DAY);
+  await undo(id, true);
+  await keep(id);
+  expect((await undo(id, true, DAY / 2, sam)).order?.id).toBe(id);
+  expect((await undo(id, true, 0, sam)).order).toBeNull();
 });

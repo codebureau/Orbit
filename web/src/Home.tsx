@@ -31,6 +31,7 @@ const LEAD = [
 ];
 const LEAD_LABEL = 'How long does it usually take to arrive?';
 const NOTICE_MS = 8000;
+const DOUBLE_TAP_MS = 400;
 const MINUTE_MS = 60_000;
 
 type LowItem = Item & { low: NonNullable<Item['low']>; advice: Advice };
@@ -40,6 +41,8 @@ interface Notice {
   undo?: () => void;
   /** The report this is about, which may turn out to have been made by someone else already. */
   reported?: { lowId: string; name: string };
+  /** The same, for an order. */
+  ordered?: { orderId: string; itemId: string; name: string };
 }
 
 /** Lets a card be seen moving to its new place, where the browser can and the person hasn't opted out. */
@@ -64,6 +67,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   const [today, setToday] = useState(() => todayIn(household.timeZone, new Date()));
   const heading = useRef<HTMLHeadingElement>(null);
   const acted = useRef(false);
+  const sentAway = useRef({ id: '', at: Number.NEGATIVE_INFINITY });
 
   useEffect(() => {
     store.onRefused = (text) => setNotice({ text });
@@ -94,6 +98,14 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     const timer = setTimeout(() => setNotice(undefined), NOTICE_MS);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  /** For the button that sends a card away: a double tap must not also press the next card's. */
+  function once(itemId: string, work: () => void) {
+    const { id, at } = sentAway.current;
+    if (id !== itemId && performance.now() - at < DOUBLE_TAP_MS) return;
+    sentAway.current = { id: itemId, at: performance.now() };
+    work();
+  }
 
   function act(change: Parameters<Store['do']>[0], next?: Notice, opened = open) {
     moving(() => {
@@ -164,6 +176,16 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       ? `${name} was already running low`
       : `${name} has already been dealt with`;
 
+  /** What to say instead of the notice, if someone else had already done it. */
+  function already(): string | undefined {
+    if (alreadyLow) return tooLate(alreadyLow.name);
+    const mine = notice?.ordered;
+    if (!mine || waiting.some((c) => 'orderId' in c && c.orderId === mine.orderId)) return;
+    const now = items?.find((item) => item.id === mine.itemId)?.order;
+    return now && now.id !== mine.orderId ? `${mine.name} was already on its way` : undefined;
+  }
+  const instead = already();
+
   const connection = (
     <p className="connection" role="status">
       {problem && connectionWords(problem, waiting.length)}
@@ -183,7 +205,8 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       { kind: 'ordered', itemId, orderId },
       {
         text: `Ordered: ${name}`,
-        undo: () => act({ kind: 'undoOrdered', itemId, orderId }),
+        ordered: { orderId, itemId, name },
+        undo: () => act({ kind: 'undoOrdered', itemId, orderId, everyone: false }),
       },
       '',
     );
@@ -206,10 +229,10 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       item={item}
       today={today}
       {...common(item)}
-      onArrived={(daysAgo) => arrived(item, daysAgo)}
+      onArrived={(daysAgo) => once(item.id, () => arrived(item, daysAgo))}
       onNotOrdered={() =>
         act(
-          { kind: 'undoOrdered', itemId: item.id, orderId: item.order.id },
+          { kind: 'undoOrdered', itemId: item.id, orderId: item.order.id, everyone: true },
           {
             text: `Not ordered: ${item.name}`,
             undo: () => {
@@ -228,16 +251,18 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       key={item.id}
       item={item}
       {...common(item)}
-      onOrdered={() => ordered(item)}
+      onOrdered={() => once(item.id, () => ordered(item))}
       onLasts={(days) => act({ kind: 'lasts', itemId: item.id, lowId: item.low.id, days })}
       onGotIt={() =>
-        act(
-          { kind: 'gotIt', itemId: item.id, lowId: item.low.id },
-          {
-            text: `Got ${item.name}`,
-            undo: () =>
-              act({ kind: 'undoGotIt', itemId: item.id, lowId: item.low.id, low: item.low }),
-          },
+        once(item.id, () =>
+          act(
+            { kind: 'gotIt', itemId: item.id, lowId: item.low.id },
+            {
+              text: `Got ${item.name}`,
+              undo: () =>
+                act({ kind: 'undoGotIt', itemId: item.id, lowId: item.low.id, low: item.low }),
+            },
+          ),
         )
       }
     />
@@ -280,8 +305,8 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
         <div role="status">
           {notice && (
             <div className="notice">
-              <p>{alreadyLow ? tooLate(alreadyLow.name) : notice.text}</p>
-              {notice.undo && !alreadyLow && (
+              <p>{instead ?? notice.text}</p>
+              {notice.undo && !instead && (
                 <button type="button" onClick={notice.undo}>
                   Undo
                 </button>

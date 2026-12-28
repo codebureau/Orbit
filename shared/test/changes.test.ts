@@ -64,7 +64,7 @@ test('a change to a report that has been replaced leaves the newer one alone', (
     { ...base, kind: 'undoGotIt', lowId: 'low', low },
     { ...base, kind: 'undoReport', lowId: 'low', addedItem: false },
     { ...base, kind: 'undoReport', lowId: 'low', addedItem: true },
-    { ...base, kind: 'undoOrdered', orderId: 'order' },
+    { ...base, kind: 'undoOrdered', orderId: 'order', everyone: true },
     { ...base, kind: 'arrived', orderId: 'order', daysAgo: 0 },
     { ...base, kind: 'ordered', orderId: 'order' },
   ];
@@ -83,7 +83,7 @@ const arrived = (daysAgo: number | null, days = 0): Change => ({
 
 test('Ordered keeps the report until it arrives, and each undo goes back', () => {
   expect(after([tea], report, ordered)).toEqual([{ ...tea, low, order }]);
-  const undo: Change = { ...base, kind: 'undoOrdered', orderId: 'order' };
+  const undo: Change = { ...base, kind: 'undoOrdered', orderId: 'order', everyone: false };
   const keep: Change = { ...base, kind: 'keepOrder', orderId: 'order', order };
   expect(after([tea], report, ordered, undo)).toEqual([{ ...tea, low }]);
   expect(after([tea], report, ordered, undo, keep)).toEqual([{ ...tea, low, order }]);

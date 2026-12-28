@@ -4,7 +4,7 @@ import { todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { acting, body, text } from './auth.ts';
-import { ago, changesTo, id, orJustAfter } from './changes.ts';
+import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 
 export function itemsOf(db: Db, householdId: string): Item[] {
@@ -221,7 +221,8 @@ export function registerItems(
       const own = [meaning(request, request.params.lowId), household.id];
       db.prepare(
         `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL
-         WHERE ${OWN_LOW} AND undone_at IS NULL AND got_by = ? AND got_at <= ?`,
+         WHERE ${OWN_LOW} AND undone_at IS NULL AND got_by = ? AND got_at <= ?
+           AND ${NOT_REPORTED_SINCE}`,
       ).run(...own, person.id, orJustAfter(before(request.body.ago)));
       const found = db.prepare(`SELECT 1 FROM running_low WHERE ${OWN_LOW}`).get(...own);
       return answer(request, reply, found !== undefined);

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Item } from '../src/api.ts';
+import { askArrived } from '../src/onItsWay.ts';
 import { dueNow, nudge, summary } from '../src/reminders.ts';
 
 const kinds = (zone: string, at: string) => dueNow(zone, new Date(at)).map(({ kind }) => kind);
@@ -107,16 +108,20 @@ test('something On its way is not mentioned, even on its last day', () => {
   }
 });
 
-test('two days after it was expected, the summary asks once whether it has arrived', () => {
+test('it asks whether something late has arrived only in the summary meant to', () => {
   const tea = onOrder('Tea', 3);
-  expect(summary([tea], '2026-03-07')).toEqual({
+  const asking = new Set(['order Tea']);
+  expect(askArrived(tea, '2026-03-06')).toBe(false);
+  expect(askArrived(tea, '2026-03-07')).toBe(true);
+  expect(askArrived(tea, '2026-03-20')).toBe(true);
+  // Without a Lead time nothing was expected.
+  expect(askArrived(onOrder('Tea', 3, null), '2026-03-20')).toBe(false);
+  expect(askArrived(item('Tea', 3), '2026-03-20')).toBe(false);
+  expect(summary([tea], '2026-03-07')).toBeUndefined();
+  expect(summary([tea], '2026-03-07', false, asking)).toEqual({
     title: 'Tea: has it arrived?',
     body: 'It was expected about Thu 5 Mar.',
   });
-  expect(summary([tea], '2026-03-08')).toBeUndefined();
-  expect(summary([tea], '2026-03-08', true)).toBeDefined();
-  expect(summary([tea], '2026-03-09', true)).toBeUndefined();
-  // Without a Lead time nothing was expected.
-  expect(summary([onOrder('Tea', 3, null)], '2026-03-04')).toBeUndefined();
-  expect(summary([item('Soap', 6), tea], '2026-03-07')?.body.split('\n')).toHaveLength(1);
+  // Someone has since said it takes longer.
+  expect(summary([{ ...tea, leadDays: 14 }], '2026-03-07', false, asking)).toBeUndefined();
 });
