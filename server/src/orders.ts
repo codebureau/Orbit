@@ -221,8 +221,12 @@ export function registerOrders(
         return reply.code(400).send({ error: 'not_an_answer' } satisfies ApiError);
       }
       const orderId = meaning(request, request.params.orderId);
-      const found = db.prepare(`SELECT 1 FROM item_order WHERE ${OWN_ORDER}`);
-      if (!found.get(orderId, household.id)) return answer(request, reply, false);
+      const order = db
+        .prepare(`SELECT arrived_at FROM item_order WHERE ${OWN_ORDER}`)
+        .get(orderId, household.id);
+      if (!order) return answer(request, reply, false);
+      // Someone has since said it hasn't arrived.
+      if (what === 'timing' && order.arrived_at === null) return answer(request, reply, true);
       const at = before(request.body.ago);
       db.prepare(
         `INSERT INTO order_fact (order_id, what, value, set_at, set_by) VALUES (?, ?, ?, ?, ?)
@@ -387,7 +391,12 @@ export function registerOrders(
              WHERE id = ? AND arrived_by = ? AND arrived_at <= ? AND ${NONE_SINCE}`,
           )
           .run(String(order.id), person.id, orJustAfter(before(request.body.ago)));
-        if (undone.changes > 0 && order.low_id !== null) reopen(String(order.low_id), person);
+        if (undone.changes > 0) {
+          if (order.low_id !== null) reopen(String(order.low_id), person);
+          db.prepare("DELETE FROM order_fact WHERE order_id = ? AND what = 'timing'").run(
+            String(order.id),
+          );
+        }
         return true;
       });
       return answer(request, reply, found);

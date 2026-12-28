@@ -1,6 +1,14 @@
 import { expect, test } from 'vitest';
 import type { Item } from '../src/api.ts';
-import { checkFact, lastFrom, type Past, priceName, readPrice, suppliers } from '../src/past.ts';
+import {
+  checkFact,
+  justArrived,
+  lastFrom,
+  type Past,
+  priceName,
+  readPrice,
+  suppliers,
+} from '../src/past.ts';
 
 const past = (orderedOn: string, facts: Partial<Past> = {}): Past => ({
   id: orderedOn,
@@ -31,6 +39,8 @@ test('prices are shown whole', () => expect(priceName(4205)).toBe('42.05'));
 test('a fact is tidied, taken back with null, or refused', () => {
   expect(checkFact('supplier', '  Example   Pets ')).toBe('Example Pets');
   expect(checkFact('supplier', null)).toBeNull();
+  expect(checkFact('timing', 'ranOut')).toBe('ranOut');
+  expect(checkFact('timing', null)).toBeNull();
   for (const [what, value] of [
     ['supplier', ' '],
     ['supplier', 'x'.repeat(41)],
@@ -38,6 +48,7 @@ test('a fact is tidied, taken back with null, or refused', () => {
     ['price', 1.5],
     ['price', -1],
     ['price', '5'],
+    ['timing', 'late'],
     ['colour', 'red'],
     ['colour', null],
   ] as const) {
@@ -65,4 +76,19 @@ test('it says where something last came from, only as far as anyone said', () =>
   ).toBe('Last from Example Pets, 42.50.');
   const service = { past: [past('2026-02-01', { supplier: 'Example Windows' })], kind: 'service' };
   expect(lastFrom(service as Item)).toBe('Last with Example Windows.');
+});
+
+test('how the timing went is asked of what was bought, until the day after it came', () => {
+  const asked = (one: Partial<Past>, kind: Item['kind'] = 'buy', today = '2026-02-05') =>
+    justArrived([{ ...item('litter', [past('2026-02-04', one)]), kind }], today)?.one.id;
+  expect(asked({})).toBe('2026-02-04');
+  expect(asked({}, null)).toBe('2026-02-04');
+  expect(asked({}, 'buy', '2026-02-06')).toBeUndefined();
+  expect(asked({ got: true })).toBeUndefined();
+  expect(asked({}, 'service')).toBeUndefined();
+  expect(asked({ timing: 'unsure' })).toBeUndefined();
+  // Nobody knows when it came.
+  expect(asked({ arrivedOn: null })).toBeUndefined();
+  const tea = item('tea', [past('2026-02-05')]);
+  expect(justArrived([item('litter', [past('2026-02-04')]), tea], '2026-02-05')?.item).toBe(tea);
 });

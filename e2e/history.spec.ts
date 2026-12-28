@@ -199,6 +199,17 @@ test('who an order is from and what it cost: said, remembered and changed', asyn
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await card.getByRole('button', { name: /^Arrived/ }).click();
   await expect(card).toHaveCount(0);
+  // Asked once, and it can be taken back.
+  const timing = page.getByRole('group', { name: 'Did Scouring pads come in time?' });
+  await page.screenshot({ path: info.outputPath('timing.png'), animations: 'disabled' });
+  await page.waitForTimeout(450);
+  await timing.getByRole('button', { name: 'Too early' }).click();
+  await expect(timing).toHaveCount(0);
+  await page.waitForTimeout(450);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForTimeout(450);
+  await timing.getByRole('button', { name: 'We’d run out' }).click();
+  await expect(timing).toHaveCount(0);
 
   await page.waitForTimeout(450);
   await page.getByRole('button', { name: 'Running low', exact: true }).click();
@@ -213,4 +224,10 @@ test('who an order is from and what it cost: said, remembered and changed', asyn
   await expect(happened(page, 'Arrived')).not.toContainText('12.50');
   await undo(page);
   await expect(happened(page, 'Arrived')).toContainText('From Example Homewares, 12.50.');
+  await expect(happened(page, 'Arrived')).toContainText('It had run out by then.');
+  await page.waitForTimeout(450);
+  await change(page, 'Arrived');
+  await pick(page, 'Did it come in time?');
+  await pick(page, 'In time');
+  await expect(happened(page, 'Arrived')).toContainText('It came in time.');
 });

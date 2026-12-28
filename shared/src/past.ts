@@ -1,5 +1,5 @@
 import type { Item } from './api.ts';
-import type { DateOnly } from './dates.ts';
+import { addDays, type DateOnly } from './dates.ts';
 import { cleanName, sameName } from './names.ts';
 
 // What past orders were like. Nobody has to say any of it, and Orbit never fills it in.
@@ -9,9 +9,15 @@ export interface Facts {
   supplier?: string | null;
   /** In hundredths, with no currency: a Household only ever means its own. */
   price?: number | null;
+  /** How its timing went. Only for one that has arrived. */
+  timing?: Timing | null;
 }
+/** `unsure` is a real answer too: it was asked, and nobody could say. */
+export type Timing = 'inTime' | 'ranOut' | 'early' | 'unsure';
 export type SaidFact =
-  { what: 'supplier'; value: string | null } | { what: 'price'; value: number | null };
+  | { what: 'supplier'; value: string | null }
+  | { what: 'price'; value: number | null }
+  | { what: 'timing'; value: Timing | null };
 
 /** An order that has arrived. */
 export interface Past extends Facts {
@@ -28,6 +34,35 @@ export const MOST_PAST = 6;
 export const SUPPLIER_LENGTH = 40;
 const MOST_PRICE = 100_000_00;
 
+export const TIMINGS: { value: Timing; label: string }[] = [
+  { value: 'inTime', label: 'In time' },
+  { value: 'ranOut', label: 'We’d run out' },
+  { value: 'early', label: 'Too early' },
+  { value: 'unsure', label: 'Not sure' },
+];
+
+/** As told in the history, where there is something to tell. */
+export const timingWords = (timing: Timing | null | undefined) =>
+  timing === 'inTime'
+    ? 'It came in time.'
+    : timing === 'ranOut'
+      ? 'It had run out by then.'
+      : timing === 'early' && 'It came too early.';
+
+/** What was bought there and then had no timing to go well or badly, and nor has a service. */
+export const hasTiming = ({ got }: { got?: boolean }, kind: string | null) =>
+  !got && kind !== 'service';
+
+/** What has just arrived without anyone saying how its timing went. Asked until the day after. */
+export function justArrived(items: Item[], today: DateOnly): { item: Item; one: Past } | undefined {
+  const yesterday = addDays(today, -1);
+  const day = ({ arrivedOn }: Past) => arrivedOn ?? '';
+  return items
+    .flatMap((item) => (item.past ?? []).map((one) => ({ item, one })))
+    .filter(({ item, one }) => day(one) >= yesterday && !one.timing && hasTiming(one, item.kind))
+    .sort((a, b) => day(b.one).localeCompare(day(a.one)))[0];
+}
+
 /** The fact as it should be kept, or undefined if it isn't one. Null takes it back. */
 export function checkFact(what: string, value: unknown): string | number | null | undefined {
   if (what === 'supplier') {
@@ -35,8 +70,9 @@ export function checkFact(what: string, value: unknown): string | number | null 
     const name = typeof value === 'string' ? cleanName(value) : '';
     return name && name.length <= SUPPLIER_LENGTH ? name : undefined;
   }
+  if (value === null) return what === 'price' || what === 'timing' ? null : undefined;
+  if (what === 'timing') return TIMINGS.find((one) => one.value === value)?.value;
   if (what !== 'price') return undefined;
-  if (value === null) return null;
   return Number.isInteger(value) && Number(value) >= 0 && Number(value) <= MOST_PRICE
     ? Number(value)
     : undefined;

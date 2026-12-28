@@ -191,3 +191,18 @@ test('something got, then not here after all, counts as an order once it arrives
     expect.arrayContaining([expect.stringContaining('Got it')]),
   );
 });
+
+test('how the timing went goes with the arrival, and not without one', async () => {
+  const id = await order();
+  await say(id, 'timing', 'inTime');
+  expect((await item()).order).not.toHaveProperty('timing');
+  on('2026-02-04');
+  await arrive(id);
+  await say(id, 'timing', 'ranOut');
+  expect((await item()).past?.[0]).toMatchObject({ timing: 'ranOut' });
+  expect((await told(litter))[0]).toMatch(/2 days before\. It had run out by then\.$/);
+  // It hadn't come after all, so when it does it is asked again.
+  await send('DELETE', `/orders/${id}/arrived`, { ago: 0 });
+  await arrive(id);
+  expect((await item()).past?.[0]).not.toHaveProperty('timing');
+});

@@ -39,6 +39,8 @@ built around that moment.
   the last of each.
 - **Arrived** records the real date. Tapped after the day it was expected, it asks which day, and "Not
   sure" leaves the date unknown. **Got it** does both at once for a shop purchase.
+- What arrived is asked about once, until the day after: did it come in time, had it run out, or was it
+  too early? One at a time, never as a notification, and never for something bought there and then.
 - If Arrived isn't recorded a couple of days after it was expected, the Daily summary asks once. If
   ignored, the date stays unknown.
 - Services say Booked and Done. The next is due a set time after the last was done, or on a given day.

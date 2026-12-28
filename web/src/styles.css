@@ -360,6 +360,20 @@ button {
   color: var(--ink-soft);
 }
 
+/* Only a question, so it takes little room. */
+.card.asking {
+  padding-block: 0.875rem;
+}
+
+.asking .choices {
+  margin-top: 0;
+}
+
+.calm .asking {
+  margin-top: 1.5rem;
+  text-align: start;
+}
+
 .at-hand {
   /* In the page, so scrolling to the end always shows what it was covering. */
   position: sticky;

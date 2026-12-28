@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Change, Fix } from '../../shared/src/changes.ts';
 import { addDays, dayName } from '../../shared/src/dates.ts';
 import { type Happened, type History, historyWords } from '../../shared/src/history.ts';
-import type { SaidFact } from '../../shared/src/past.ts';
+import { hasTiming, type SaidFact, TIMINGS } from '../../shared/src/past.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
 import { type Asked, Asks } from './Asks.tsx';
 import { type Asking, explain, getHistory } from './api.ts';
+import { Choices } from './Choices.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import { factAsks } from './OrderFacts.tsx';
 import { Sheet } from './Sheet.tsx';
@@ -256,10 +257,8 @@ function PutRight({
       const dates = (changes: { orderedOn?: string; arrivedOn?: string | null }) =>
         fix(one.id, { kind: 'dates', ...changes });
       const fact = { kind: 'fact' as const, itemId: one.of.id, orderId: one.id };
-      const before = (what: SaidFact['what']): SaidFact =>
-        what === 'price'
-          ? { what, value: one.price ?? null }
-          : { what, value: one.supplier ?? null };
+      const before = (what: SaidFact['what']) => ({ what, value: one[what] ?? null }) as SaidFact;
+      const say = (said: SaidFact) => onDo({ ...fact, ...said }, { ...fact, ...before(said.what) });
       const longAgo = addDays(today, -LONG_AGO_DAYS);
       const asks: Asked[] = [
         ...(one.got
@@ -310,9 +309,24 @@ function PutRight({
               },
             ]
           : []),
-        ...factAsks(one, one.of.kind, suppliersFor(one.of.id), (said) =>
-          onDo({ ...fact, ...said }, { ...fact, ...before(said.what) }),
-        ),
+        ...(arrived && hasTiming(one, one.of.kind)
+          ? [
+              {
+                id: 'timing',
+                label: TIMINGS.find(({ value }) => value === one.timing)?.label ?? 'In time?',
+                spoken: 'Did it come in time?',
+                ask: () => (
+                  <Choices
+                    label="Did it come in time?"
+                    options={TIMINGS}
+                    chosen={one.timing ?? null}
+                    onChoose={(value) => say({ what: 'timing', value })}
+                  />
+                ),
+              },
+            ]
+          : []),
+        ...factAsks(one, one.of.kind, suppliersFor(one.of.id), say),
       ];
       return <Asks all={asks}>{never('order')}</Asks>;
     }

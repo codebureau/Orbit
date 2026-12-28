@@ -1,6 +1,6 @@
 import { amount } from './counting.ts';
 import { type DateOnly, dayName, daysFrom } from './dates.ts';
-import { type Facts, fromWords, priceName } from './past.ts';
+import { type Facts, fromWords, priceName, timingWords } from './past.ts';
 import { sentence } from './runningLow.ts';
 
 /** What it happened to. */
@@ -70,7 +70,11 @@ export function historyWords(one: Happened, today: DateOnly): { what: string; de
         typeof one.price === 'number' && `${priceName(one.price)}`,
       ].filter((words) => words !== false && words !== '');
       const facts = said.length > 0 && `${sentence(said.join(', '))}.`;
-      const fixed = join(facts, one.fixedBy && `Corrected by ${one.fixedBy}.`);
+      const fixed = join(
+        facts,
+        timingWords(one.timing),
+        one.fixedBy && `Corrected by ${one.fixedBy}.`,
+      );
       if (one.got) {
         return { what: service ? 'Done' : 'Got it', detail: join(`Said by ${one.by}.`, fixed) };
       }
