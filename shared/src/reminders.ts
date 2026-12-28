@@ -16,6 +16,15 @@ const MOST_LINES = 5;
 export interface Message {
   title: string;
   body: string;
+  /** The one Item it is about, if Ordered would deal with it. */
+  canOrder?: string;
+}
+
+interface Line {
+  item: Item;
+  name: string;
+  advice: Pick<Advice, 'headline' | 'detail'>;
+  day: DateOnly;
 }
 
 /** Reminders that may be sent now, and for how many more minutes. */
@@ -42,28 +51,27 @@ export function dueNow(timeZone: string, now: Date): { kind: ReminderKind; minut
 export function summary(items: Item[], today: DateOnly, askedFor = false): Message | undefined {
   const earliest = askedFor ? -1 : 0;
   const lines = items
-    .flatMap(
-      (item): { name: string; advice: Pick<Advice, 'headline' | 'detail'>; day: DateOnly }[] => {
-        if (item.order) {
-          const waiting = onItsWay(item.order, item.low, item.leadDays, today);
-          const late = waiting.expectedOn ? daysFrom(waiting.expectedOn, today) : 0;
-          const ask = late === ASK_AFTER_DAYS || (askedFor && late === ASK_AFTER_DAYS + 1);
-          return ask
-            ? [{ name: item.name, advice: waiting, day: waiting.expectedOn ?? today }]
-            : [];
-        }
-        if (!item.low) return [];
-        const advice = advise(item.low, item.leadDays, today);
-        const day = advice.actBy ?? advice.neededBy;
-        if (!advice.soon || daysFrom(today, day) < earliest) return [];
-        return [{ name: item.name, advice, day }];
-      },
-    )
+    .flatMap((item): Line[] => {
+      if (item.order) {
+        const waiting = onItsWay(item.order, item.low, item.leadDays, today);
+        const late = waiting.expectedOn ? daysFrom(waiting.expectedOn, today) : 0;
+        const ask = late === ASK_AFTER_DAYS || (askedFor && late === ASK_AFTER_DAYS + 1);
+        return ask
+          ? [{ item, name: item.name, advice: waiting, day: waiting.expectedOn ?? today }]
+          : [];
+      }
+      if (!item.low) return [];
+      const advice = advise(item.low, item.leadDays, today);
+      const day = advice.actBy ?? advice.neededBy;
+      if (!advice.soon || daysFrom(today, day) < earliest) return [];
+      return [{ item, name: item.name, advice, day }];
+    })
     .sort((a, b) => a.day.localeCompare(b.day));
   const [first] = lines;
   if (!first) return undefined;
   if (lines.length === 1) {
-    return { title: `${first.name}: ${first.advice.headline}`, body: first.advice.detail };
+    const { item, name, advice } = first;
+    return { title: `${name}: ${advice.headline}`, body: advice.detail, ...canOrder(item) };
   }
   return {
     title: `${lines.length} things need you`,
@@ -84,11 +92,15 @@ export function nudge(item: Item, today: DateOnly, askedFor = false): Message | 
   if (!advice.actBy) return undefined;
   const left = daysFrom(today, advice.actBy);
   if (askedFor && left < 0) {
-    return { title: `${item.name}: ${advice.headline}`, body: advice.detail };
+    return { title: `${item.name}: ${advice.headline}`, body: advice.detail, ...canOrder(item) };
   }
   if (left !== 0) return undefined;
   return {
     title: `Last day for ${item.name}`,
     body: `${sentence(advice.headline)}. ${advice.detail}`,
+    ...canOrder(item),
   };
 }
+
+/** Not for something bought locally, or already On its way. */
+const canOrder = (item: Item) => (item.order || item.leadDays === 0 ? {} : { canOrder: item.id });

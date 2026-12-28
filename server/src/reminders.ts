@@ -119,7 +119,19 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
             endpoint: String(row.endpoint),
             keys: { p256dh: String(row.p256dh), auth: String(row.auth) },
           },
-          { ...message, tag: `${row.kind} ${row.item_id ?? row.household_id}`, reminderId },
+          {
+            title: message.title,
+            body: message.body,
+            tag: `${row.kind} ${row.item_id ?? row.household_id}`,
+            reminderId,
+            ...(message.canOrder && {
+              order: {
+                url: `/api/households/${row.household_id}/items/${message.canOrder}/orders`,
+                id: randomUUID(),
+                personId: String(row.person_id),
+              },
+            }),
+          },
           keep,
         );
         if (outcome === 'failed') return;

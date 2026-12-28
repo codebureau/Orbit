@@ -379,3 +379,39 @@ test('once ordered it goes quiet, then asks once if it has not been said to arri
   expect(await at('2026-03-11', '08:00')).toEqual(['phone: Tea: has it arrived?']);
   expect(await at('2026-03-12', '08:00')).toEqual([]);
 });
+
+test('Ordered on a notification about one Item records it, once, for the Person it was sent to', async () => {
+  await turnOn('phone');
+  await turnOn('tablet', anotherDevice(alex()));
+  const tea = await low('Tea', 7);
+  await at('2026-03-06', '18:00');
+  const orders = sent.map(({ push }) => push.order);
+  expect(orders).toHaveLength(2);
+  for (const order of [...orders, orders[0]]) {
+    if (!order) throw new Error('Cannot be ordered');
+    const press = (person: string) =>
+      app.inject({
+        method: 'POST',
+        url: order.url,
+        payload: { id: order.id, ago: 0 },
+        headers: { cookie: phone, 'orbit-person': person },
+      });
+    expect((await press('someone-else')).statusCode).toBe(401);
+    const [item] = (await press(order.personId)).json();
+    expect(item).toMatchObject({ id: tea.id, order: { orderedOn: '2026-03-06' } });
+  }
+  expect(db.prepare('SELECT count(*) n FROM item_order').get()?.n).toBe(1);
+});
+
+test('one about several Items, or one bought locally, does not offer Ordered', async () => {
+  await turnOn('phone');
+  const tea = await low('Tea', 7);
+  await low('Soap', 7);
+  await at('2026-03-02', '08:00');
+  await gotIt(tea);
+  await at('2026-03-03', '08:00');
+  const [soap] = (await call('GET', `/api/households/${home}/items`)).json();
+  await call('PUT', `/api/households/${home}/items/${soap.id}/lead-time`, { days: 0, ago: 0 });
+  await at('2026-03-04', '08:00');
+  expect(sent.map(({ push }) => Boolean(push.order))).toEqual([false, true, false]);
+});

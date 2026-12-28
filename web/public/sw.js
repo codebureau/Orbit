@@ -2,7 +2,7 @@
 // anything under /api goes straight to the server.
 const CACHE = 'orbit-app-1';
 const PATIENCE_MS = 3000;
-const LATER_PATIENCE_MS = 10_000;
+const PATIENCE_TO_TELL_MS = 10_000;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(keep().then(() => self.skipWaiting()));
@@ -27,8 +27,9 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   const { notification } = event;
+  const act = { later, ordered }[event.action] ?? open;
   notification.close();
-  event.waitUntil(event.action === 'later' ? later(notification.data) : open());
+  event.waitUntil(act(notification.data));
 });
 
 /** Some browsers never answer this, and showing the notification matters more than keeping it quiet. */
@@ -48,20 +49,33 @@ async function show(push, problem) {
     renotify: !repeat,
     icon: '/icon-192.png',
     data: push,
-    actions: push.reminderId ? [{ action: 'later', title: 'Remind me in 2 hours' }] : [],
+    actions: [
+      ...(push.order ? [{ action: 'ordered', title: 'Ordered' }] : []),
+      ...(push.reminderId ? [{ action: 'later', title: 'Remind me in 2 hours' }] : []),
+    ],
   });
 }
 
+const later = (push) =>
+  tell(push, "Couldn't put this off", `/api/reminders/${push.reminderId}/later`);
+
+const ordered = (push) =>
+  tell(push, "Couldn't record that you ordered it", push.order.url, {
+    headers: { 'Content-Type': 'application/json', 'Orbit-Person': push.order.personId },
+    body: JSON.stringify({ id: push.order.id, ago: 0 }),
+  });
+
 /** If the server can't be told, the reminder comes straight back rather than being lost. */
-async function later(push) {
+async function tell(push, failed, url, options) {
   try {
-    const reply = await fetch(`/api/reminders/${push.reminderId}/later`, {
+    const reply = await fetch(url, {
+      ...options,
       method: 'POST',
-      signal: AbortSignal.timeout(LATER_PATIENCE_MS),
+      signal: AbortSignal.timeout(PATIENCE_TO_TELL_MS),
     });
     if (!reply.ok) throw new Error(`The server answered ${reply.status}`);
   } catch {
-    await show(push, "Couldn't put this off: Orbit can't be reached.");
+    await show(push, `${failed}: Orbit can't be reached.`);
   }
 }
 

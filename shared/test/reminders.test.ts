@@ -44,6 +44,7 @@ test('the summary says one thing in full, or lists several with the soonest firs
   expect(summary([item('Cat litter', 7), item('Tea', null)], today)).toEqual({
     title: 'Cat litter: order by Friday',
     body: 'Runs out about Mon 9 Mar. Usually takes about 3 days to arrive.',
+    canOrder: 'Cat litter',
   });
   expect(summary([item('Cat litter', 7), item('Tea', 3), item('Soap', 5, null)], today)).toEqual({
     title: '3 things need you',
@@ -83,12 +84,14 @@ test('the nudge is only for the Act by date itself', () => {
   expect(nudge(tea, '2026-03-06')).toEqual({
     title: 'Last day for Tea',
     body: 'Order today. Runs out about Monday. Usually takes about 3 days to arrive.',
+    canOrder: 'Tea',
   });
   expect(nudge(tea, '2026-03-07')).toBeUndefined();
   expect(nudge(item('Tea', null), today)).toBeUndefined();
   // Without a Lead time there is no Act by date.
   expect(nudge(item('Tea', 0, null), today)).toBeUndefined();
   expect(nudge(item('Milk', 0, 0), today)?.body).toMatch(/^Buy today\./);
+  expect(nudge(item('Milk', 0, 0), today)).not.toHaveProperty('canOrder');
 });
 
 const onOrder = (name: string, lastsDays: number, leadDays: number | null = 3): Item => ({
