@@ -1,12 +1,22 @@
 services:
   orbit:
-    build: .
+    build:
+      context: .
+      args:
+        # Set by `deploy`, and reported at /health.
+        ORBIT_VERSION: ${ORBIT_VERSION:-}
+        ORBIT_COMMIT: ${ORBIT_COMMIT:-}
     restart: unless-stopped
+    environment:
+      ORBIT_PUSH_CONTACT: ${ORBIT_PUSH_CONTACT:-}
     ports:
       # This machine only. Phones reach it through the VPN's HTTPS front end.
       - "127.0.0.1:${ORBIT_PUBLISH_PORT:-8460}:8460"
     volumes:
       - orbit-data:/data
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
 
 volumes:
   orbit-data:

@@ -1,0 +1,106 @@
+# Running Orbit at home
+
+Orbit runs as one container on an always-on computer at home. You put releases on it from your own
+computer with `deploy\deploy`, over SSH. Why it works this way: [ADR-0005](adr/0005-releases-are-built-on-the-home-server.md).
+
+The commands below are for Windows, in Orbit's folder. Elsewhere, use
+`node scripts/deploy.ts` and `node scripts/review.ts`. To leave the folder name out, add `deploy` and `scripts` to your `PATH`, but not if
+another project's `deploy` and `review` are already on it.
+
+## Before the first time
+
+The server needs:
+
+- Git, and Docker with Compose
+- SSH that signs in with a key, so `ssh <user>@<server-name>` works without asking for a password
+- a user who can run `docker` without `sudo`
+
+Then describe it, on your own computer:
+
+1. Copy `deploy/target.example.env` to `deploy/target.local.env`. Git ignores the copy. Never commit it.
+2. Fill in everything in angle brackets. `deploy\deploy` names anything you miss.
+
+## Releases
+
+There is nothing to do first. When you deploy a version that doesn't exist yet, it is made from the
+latest `main` on GitHub, whatever is checked out on your computer. It must come after the newest one.
+
+A release is a Git tag. Never move one: the server refuses a tag that has changed.
+
+## Put it on the server
+
+| When | Command |
+|---|---|
+| The first time | `deploy\deploy setup v0.1.0` |
+| After that | `deploy\deploy v0.2.0` |
+
+It builds the release and backs up the data before it touches the running app. Then it swaps the app
+over, which takes a few seconds, and waits until that exact release answers. If the build or the
+backup fails, Orbit carries on running as it was.
+
+The first time, it ends by printing the setup code. You need it to create the first Person.
+
+## Give phones an address
+
+Phones need HTTPS to install Orbit and receive notifications. Orbit itself listens only on the server,
+so something has to pass HTTPS on to it. If the server and phones are on Tailscale:
+
+1. In Tailscale's admin console, turn on MagicDNS and HTTPS certificates.
+2. Run `deploy\deploy https`.
+3. Open the address it prints on your phone, then choose **Install app** or **Add to Home screen**.
+
+You only need to do this once. It won't replace another app's address, and it refuses a port that is
+open to the whole internet. If the port is taken, set another `DEPLOY_HTTPS_PORT`.
+
+If Tailscale says access is denied, run `sudo tailscale set --operator=$USER` on the server once.
+
+Any other HTTPS front end works too, if it passes on the original `Host` and sets
+`X-Forwarded-Proto: https`.
+
+## Go back
+
+`deploy\deploy v0.1.0` puts the older release back and keeps the data.
+
+If a newer release has changed how data is stored, the older one can't read it. The command says so,
+changes nothing, and names the newest backup that release can read. To use it:
+
+```
+deploy\deploy restore v0.1.0 <backup>
+```
+
+**This loses everything recorded since that backup.** The data being replaced is backed up first, so
+you can undo it the same way.
+
+## Backups
+
+One is made before every deploy and kept with the data on the server: the newest ten, and always the
+newest that each older release can read. **They are on the same disk as the data, so they don't
+protect against losing the server.** To make one at any time, in Orbit's folder on the server:
+
+```
+docker compose exec orbit node server/src/backup.ts
+```
+
+To copy them all somewhere else:
+
+```
+docker compose cp orbit:/data/backups <folder>
+```
+
+## If something goes wrong
+
+- **What happened:** `docker compose logs orbit`, in Orbit's folder on the server.
+- **No signed-in device left:** `docker compose exec orbit node server/src/device-code.ts` prints a
+  code.
+
+## Try a pull request first
+
+`scripts\review 14` serves pull request 14 at http://localhost:8462 with the sample household, and
+prints how to test it and a code to sign in with. It finds the branch by itself. It uses its own copy of the code, in a folder next
+to this one, and its own data. It refuses pull requests from other people's copies of the repo,
+because it runs their code on your computer.
+
+| When | Command |
+|---|---|
+| You have finished | `scripts\review stop` |
+| You want to start again with fresh sample data | `scripts\review reset`, then `scripts\review 14` |

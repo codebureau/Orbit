@@ -48,4 +48,5 @@ jobs:
         run: |
           docker run -d --name orbit -p 8460:8460 orbit:ci
           curl --retry 15 --retry-delay 1 --retry-all-errors -fsS http://127.0.0.1:8460/health
+          docker exec orbit node server/src/backup.ts | grep 'Backed up'
           curl -fsS -H 'Accept: text/html' http://127.0.0.1:8460/ | grep -q '<title>Orbit</title>'

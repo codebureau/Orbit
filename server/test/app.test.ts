@@ -15,7 +15,12 @@ beforeAll(async () => {
   mkdirSync(join(dir, 'assets'));
   writeFileSync(join(dir, 'index.html'), '<title>Orbit</title>');
   writeFileSync(join(dir, 'assets', 'app-abc123.js'), '1');
-  app = await buildApp({ db: openDb(':memory:'), staticDir: dir });
+  app = await buildApp({
+    db: openDb(':memory:'),
+    staticDir: dir,
+    version: 'v1.2.3',
+    commit: 'abc123',
+  });
 });
 
 afterAll(async () => {
@@ -23,8 +28,12 @@ afterAll(async () => {
   rmSync(dir, { recursive: true });
 });
 
-test('health reports ok', async () => {
-  expect((await app.inject('/health')).json()).toEqual({ status: 'ok' });
+test('health reports what is running', async () => {
+  expect((await app.inject('/health')).json()).toEqual({
+    status: 'ok',
+    version: 'v1.2.3',
+    commit: 'abc123',
+  });
 });
 
 test('pages open at any address, but are always rechecked for a new version', async () => {
