@@ -473,6 +473,7 @@ button {
 
 /* A question stands out from what explains, and sits closer to its answers than to what came before. */
 .choices legend {
+  overflow-wrap: anywhere;
   margin-bottom: 0.5rem;
   padding: 0;
   font-weight: 600;
