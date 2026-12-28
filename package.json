@@ -16,6 +16,8 @@
     "format": "biome check --write .",
     "test": "vitest run",
     "e2e": "playwright test",
+    "review": "node scripts/review.ts",
+    "deploy": "node scripts/deploy.ts",
     "icons": "node scripts/icons.ts"
   },
   "dependencies": {

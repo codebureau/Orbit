@@ -8,6 +8,9 @@ export interface Config {
   pushContact: string;
   /** False in automated tests, so they never contact a real push service. */
   push: boolean;
+  /** The release running, and the commit it was built from. */
+  version: string;
+  commit: string;
   /** Replaces the random setup code, for automated tests. */
   setupCode?: string;
 }
@@ -26,6 +29,8 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     port,
     dataDir: env.ORBIT_DATA_DIR ?? 'data',
     staticDir: env.ORBIT_STATIC_DIR ?? 'dist',
+    version: env.ORBIT_VERSION || 'dev',
+    commit: env.ORBIT_COMMIT || '',
     push: env.ORBIT_PUSH !== 'off',
     pushContact,
     setupCode: env.ORBIT_SETUP_CODE || undefined,

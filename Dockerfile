@@ -18,4 +18,7 @@ USER node
 VOLUME /data
 EXPOSE 8460
 HEALTHCHECK --interval=30s --timeout=3s CMD ["node", "-e", "fetch('http://127.0.0.1:8460/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+# Last, so a new version alone rebuilds nothing.
+ARG ORBIT_VERSION= ORBIT_COMMIT=
+ENV ORBIT_VERSION=$ORBIT_VERSION ORBIT_COMMIT=$ORBIT_COMMIT
 CMD ["node", "server/src/main.ts"]

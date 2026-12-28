@@ -11,6 +11,9 @@ import { registerPush } from './pushRoutes.ts';
 export interface AppOptions {
   db: Db;
   staticDir?: string;
+  /** What /health says is running. */
+  version?: string;
+  commit?: string;
   logger?: boolean;
   now?: () => Date;
   /** Without one, no notification leaves the server. */
@@ -45,7 +48,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   app.get('/health', async () => {
     db.prepare('SELECT 1').get();
-    return { status: 'ok' };
+    return { status: 'ok', version: options.version ?? 'dev', commit: options.commit ?? '' };
   });
 
   const now = options.now ?? (() => new Date());

@@ -10,7 +10,8 @@ const config = readConfig(process.env);
 const db = openDb(config.dataDir);
 const setupCode = isSetUp(db) ? undefined : (config.setupCode ?? newCode());
 const send: Send = config.push ? webSender(db, config.pushContact) : async () => 'refused';
-const app = await buildApp({ db, staticDir: config.staticDir, logger: true, setupCode, send });
+const { staticDir, version, commit } = config;
+const app = await buildApp({ db, staticDir, version, commit, logger: true, setupCode, send });
 const stopReminders = startReminders(db, () => new Date(), send);
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
