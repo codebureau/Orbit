@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { ApiError, Household, Person } from '../../shared/src/api.ts';
 import { isDate, todayIn } from '../../shared/src/dates.ts';
 import { arrivalDay, dealsWith } from '../../shared/src/onItsWay.ts';
+import { checkFact } from '../../shared/src/past.ts';
 import { arrivedAbout } from '../../shared/src/supply.ts';
 import { acting, body } from './auth.ts';
 import { afterLast, ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
@@ -208,6 +209,30 @@ export function registerOrders(
     },
   );
 
+  /** Something about an order, On its way or long since arrived. The latest answer counts. */
+  app.put<{ Params: { orderId: string; what: string }; Body: { value: unknown; ago: number } }>(
+    `${base}/orders/:orderId/facts/:what`,
+    { schema: body({ value: {}, ago }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const { what } = request.params;
+      const value = checkFact(what, request.body.value);
+      if (value === undefined) {
+        return reply.code(400).send({ error: 'not_an_answer' } satisfies ApiError);
+      }
+      const orderId = meaning(request, request.params.orderId);
+      const found = db.prepare(`SELECT 1 FROM item_order WHERE ${OWN_ORDER}`);
+      if (!found.get(orderId, household.id)) return answer(request, reply, false);
+      const at = before(request.body.ago);
+      db.prepare(
+        `INSERT INTO order_fact (order_id, what, value, set_at, set_by) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT DO UPDATE SET value = excluded.value, set_by = excluded.set_by,
+           set_at = max(set_at, excluded.set_at) WHERE set_at <= ?`,
+      ).run(orderId, what, value, at.toISOString(), person.id, orJustAfter(at));
+      return answer(request, reply, true);
+    },
+  );
+
   /** The first Person to say so is the one remembered. It also deals with the Item Running low. */
   app.put<{ Params: { orderId: string }; Body: { daysAgo: number | null; ago: number } }>(
     `${base}/orders/:orderId/arrived`,
@@ -291,8 +316,8 @@ export function registerOrders(
           });
         // Arrived from the start, so it never meets the rule of one On its way at a time.
         db.prepare(
-          `INSERT INTO item_order (id, item_id, ordered_on, ordered_at, ordered_by, arrived_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO item_order (id, item_id, ordered_on, ordered_at, ordered_by, arrived_at, got)
+           VALUES (?, ?, ?, ?, ?, ?, 1)`,
         ).run(
           given,
           itemId,
@@ -358,7 +383,7 @@ export function registerOrders(
         const undone = db
           .prepare(
             `UPDATE OR IGNORE item_order
-             SET arrived_on = NULL, arrived_about = NULL, arrived_at = NULL, arrived_by = NULL, low_id = NULL
+             SET arrived_on = NULL, arrived_about = NULL, arrived_at = NULL, arrived_by = NULL, low_id = NULL, got = 0
              WHERE id = ? AND arrived_by = ? AND arrived_at <= ? AND ${NONE_SINCE}`,
           )
           .run(String(order.id), person.id, orJustAfter(before(request.body.ago)));

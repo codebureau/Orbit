@@ -25,6 +25,9 @@ cookie = made.headers.getSetCookie()[0]?.split(';')[0] ?? '';
 const session = await (await fetch(`${address}/api/session`, { headers: { cookie } })).json();
 const home = `/households/${session.households[0].id}`;
 
+const fact = (order: string, what: string, value: string | number) =>
+  send('PUT', `${home}/orders/${order}/facts/${what}`, { value, ago: 0 });
+
 /** Lasts and leads are in days. */
 const DAY = 24 * 60 * 60;
 async function item(
@@ -42,6 +45,8 @@ async function item(
     const orderId = randomUUID();
     await send('POST', `${home}/items/${id}/orders`, { id: orderId, ago: 36 * DAY });
     await send('PUT', `${home}/orders/${orderId}/arrived`, { daysAgo: 1, ago: 32 * DAY });
+    await fact(orderId, 'supplier', 'Example Pets');
+    await fact(orderId, 'price', 4250);
   }
   if (then === 'ordered') {
     // Four days ago, so it is late and Orbit asks whether it has arrived.

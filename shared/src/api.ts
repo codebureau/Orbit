@@ -1,6 +1,7 @@
 /** What the server and the phone app say to each other. */
 
 import type { Count, Use } from './counting.ts';
+import type { Facts, Past } from './past.ts';
 import type { Routine } from './routines.ts';
 
 export interface Person {
@@ -78,12 +79,16 @@ export interface Item {
   supply: { on: string; left: number; orders: number; count?: Count } | null;
   low: { id: string; noticedOn: string; lastsDays: number } | null;
   /** Set while it is On its way. */
-  order: {
-    id: string;
-    orderedOn: string;
-    /** The day given for it, such as an appointment. Without one, the Lead time is used. */
-    expectedOn: string | null;
-  } | null;
+  order:
+    | ({
+        id: string;
+        orderedOn: string;
+        /** The day given for it, such as an appointment. Without one, the Lead time is used. */
+        expectedOn: string | null;
+      } & Facts)
+    | null;
+  /** The last few that arrived, newest first. Missing if there are none. */
+  past?: Past[];
 }
 
 /** Everything a Household keeps track of. */

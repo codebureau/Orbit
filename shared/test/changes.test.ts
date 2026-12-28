@@ -127,7 +127,11 @@ test('getting something starts its Supply again, and undoing that brings back wh
   expect(after([known], report, gotIt, undo)).toEqual([{ ...known, low }]);
   // Not Running low: 5 days were left when it came.
   expect(after([known], ordered, arrived(0))).toEqual([
-    { ...known, supply: { on: '2026-03-02', left: 5, orders: 1 } },
+    {
+      ...known,
+      supply: { on: '2026-03-02', left: 5, orders: 1 },
+      past: [{ id: 'order', orderedOn: '2026-03-02', arrivedOn: '2026-03-02' }],
+    },
   ]);
 });
 

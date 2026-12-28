@@ -86,6 +86,9 @@ test('the days of an order, and one that didn’t happen, can be put right and u
   await open(page, /^Sponges/);
   await pick(page, 'What has happened');
   await change(page, 'Ordered');
+  await sheet(page)
+    .getByRole('button', { name: /^Ordered / })
+    .click();
   await sheet(page).getByLabel('When was it ordered?').fill(day(-3));
   await page.screenshot({ path: info.outputPath('order.png'), animations: 'disabled' });
   expect(await sheet(page).evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);
@@ -160,4 +163,54 @@ test('a Routine’s past day can be said to be done after all, and not done', as
   await expect(happened(page, 'Not confirmed')).toBeVisible();
   await undo(page);
   await expect(sheet(page)).toContainText('DoneSaid by Alex.');
+});
+
+test('who an order is from and what it cost: said, remembered and changed', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/');
+  await track(page, 'Scouring pads', 'Something I buy');
+  await pick(page, 'Close');
+  await page.getByRole('button', { name: 'Running low', exact: true }).click();
+  await pick(page, 'Scouring pads');
+  const card = page.getByRole('region', { name: 'Scouring pads' });
+  await card.getByRole('button', { name: 'A few days' }).last().click();
+  await page.waitForTimeout(450);
+  await card.getByRole('button', { name: /^Ordered/ }).click();
+  await page.waitForTimeout(450);
+  // Asked once, on the card, while it is fresh.
+  await card.getByRole('button', { name: 'Somewhere else' }).click();
+  await card.getByLabel('Where is it from?').fill('Example Homewares');
+  await card.getByRole('button', { name: 'Save' }).click();
+  await expect(card).toContainText('Ordered today from Example Homewares.');
+  await expect(card).not.toContainText('Where is it from?');
+  await page.waitForTimeout(450);
+  await card.getByRole('button', { name: /^Change/ }).click();
+  await card.getByRole('button', { name: 'Cost' }).click();
+  await card.getByLabel('What did it cost?').fill('lots');
+  await card.getByRole('button', { name: 'Save' }).click();
+  await expect(card).toContainText('doesn’t look like a price');
+  await card.getByLabel('What did it cost?').fill('12.5');
+  await page.waitForTimeout(450);
+  await card.getByRole('button', { name: 'Save' }).click();
+  await expect(card.getByRole('button', { name: 'Cost 12.50' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('open.png'), animations: 'disabled' });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await card.getByRole('button', { name: /^Arrived/ }).click();
+  await expect(card).toHaveCount(0);
+
+  await page.waitForTimeout(450);
+  await page.getByRole('button', { name: 'Running low', exact: true }).click();
+  await pick(page, 'Scouring pads');
+  await expect(card).toContainText('Last from Example Homewares, 12.50.');
+  await open(page, /^Scouring pads/);
+  await pick(page, 'What has happened');
+  await change(page, 'Arrived');
+  await pick(page, 'Cost 12.50');
+  await sheet(page).getByLabel('What did it cost?').fill('');
+  await pick(page, 'Save');
+  await expect(happened(page, 'Arrived')).not.toContainText('12.50');
+  await undo(page);
+  await expect(happened(page, 'Arrived')).toContainText('From Example Homewares, 12.50.');
 });

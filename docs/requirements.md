@@ -33,7 +33,10 @@ built around that moment.
 
 ### Ordering
 
-- **Ordered** stops reminders and moves the Item to **On its way**. Supplier and price are optional.
+- **Ordered** stops reminders and moves the Item to **On its way**.
+- Who it is from is asked once, on the day it is ordered, offering names used before. What it cost can
+  be added, as a plain number with no currency. Neither is ever needed, and the next time to order shows
+  the last of each.
 - **Arrived** records the real date. Tapped after the day it was expected, it asks which day, and "Not
   sure" leaves the date unknown. **Got it** does both at once for a shop purchase.
 - If Arrived isn't recorded a couple of days after it was expected, the Daily summary asks once. If
@@ -70,8 +73,8 @@ built around that moment.
 
 ### Corrections
 
-- What has happened can be put right where it is shown: the days of an order, something that didn't
-  happen, a Routine's day that was or wasn't done. The estimates follow. Each can be undone.
+- What has happened can be put right where it is shown: the days of an order, who it was from, what it
+  cost, something that didn't happen, a Routine's day that was or wasn't done. The estimates follow. Each can be undone.
 - A name is changed, and changed back, where the Item or Routine is set up.
 - A correction says who made it. Undoing one never replaces something newer, and a late one
   never takes away what was recorded after it. If one can't be undone any more, Orbit says so.
@@ -109,8 +112,7 @@ a task.
 
 ## Later
 
-One-off jobs, photos, barcodes, order documents, supplier averages, suggested timings, invitations,
-permissions, private Items and assigning things to a Person.
+One-off jobs, photos, barcodes, order documents, invitations, permissions, private Items and assigning things to a Person.
 
 ## Not planned
 
@@ -125,3 +127,4 @@ ordering and mailbox access.
 | **M2 Items**         | Set up Items, see when to order, and record Ordered and Arrived                                               |
 | **M3 Routines**      | The right bins on the right night, and a treatment that counts down its own Supply                            |
 | **M4 Daily use**     | History, corrections and backups that have been restored in a test                                            |
+| **M5 Better timing** | Who it was from, whether it came in time, and suggestions for ordering sooner or later                        |

@@ -6,6 +6,7 @@ import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
 import { orbit } from '../../shared/src/orbit.ts';
+import { suppliers } from '../../shared/src/past.ts';
 import {
   adviseRoutine,
   dueNow,
@@ -324,6 +325,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       onExpected={(on) =>
         act({ kind: 'expected', itemId: item.id, orderId: item.order.id, on }, undefined, '')
       }
+      suppliers={suppliers(item, items ?? [])}
+      onFact={(fact) => act({ kind: 'fact', itemId: item.id, orderId: item.order.id, ...fact })}
       onNotOrdered={() =>
         act(
           { kind: 'undoOrdered', itemId: item.id, orderId: item.order.id, everyone: true },
@@ -660,6 +663,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           isUsed={({ kind, name }) =>
             (kind === 'routine' ? routines : (items ?? [])).some((one) => sameName(one.name, name))
           }
+          suppliersFor={(id) => suppliers({ id }, items ?? [])}
           waiting={waiting}
           offline={problem !== undefined}
           refused={refused}

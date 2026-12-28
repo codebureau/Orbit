@@ -496,10 +496,16 @@ button {
   overflow-wrap: anywhere;
 }
 
-.put-right {
+.asks {
   display: grid;
-  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.875rem;
+  margin-top: 0.5rem;
+}
+
+.asks .chip[aria-expanded="true"] {
+  background: var(--ink);
+  color: var(--paper);
 }
 
 /* Something known, that can be tapped to change it. */

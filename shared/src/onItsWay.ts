@@ -1,5 +1,6 @@
 import type { Item } from './api.ts';
 import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
+import { fromWords } from './past.ts';
 import { about, sentence } from './runningLow.ts';
 
 /** How long after an order was expected the Daily summary asks, once, whether it has arrived. */
@@ -27,7 +28,8 @@ export function expectedOn({ order, leadDays }: Pick<Awaited, 'order' | 'leadDay
 export function onItsWay(item: Awaited, today: DateOnly): Waiting {
   const { order, low, kind } = item;
   const service = kind === 'service';
-  const did = `${service ? 'Booked' : 'Ordered'} ${dayName(order.orderedOn, today)}.`;
+  const from = fromWords(order.supplier, kind);
+  const did = `${service ? 'Booked' : 'Ordered'} ${dayName(order.orderedOn, today)}${from && ` ${from}`}.`;
   const neededBy = service || !low ? null : addDays(low.noticedOn, low.lastsDays);
   const ranOut = neededBy !== null && daysFrom(today, neededBy) < 0;
   const join = (...parts: (string | false)[]) => parts.filter(Boolean).join(' ');

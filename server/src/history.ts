@@ -18,6 +18,7 @@ import {
 import { acting } from './auth.ts';
 import { changesTo, orJustAfter } from './changes.ts';
 import type { Db } from './db.ts';
+import { factsOf } from './itemsOf.ts';
 import { awayOf, onceOf, partOf } from './routinesOf.ts';
 
 const MOST = 9999;
@@ -126,6 +127,7 @@ export function historyOf(
     });
   }
 
+  const facts = factsOf(db, household.id);
   const fixes = rows(
     `SELECT about, edits, fixed_at, person.name FROM fix JOIN person ON person.id = fixed_by
      WHERE household_id = ? AND kind = 'dates' AND undone_at IS NULL ORDER BY fix.rowid DESC`,
@@ -159,10 +161,8 @@ export function historyOf(
       arrivedOn,
       arrivedBy: text(row.arrived_name),
       fixedBy: text(fixed?.name ?? null),
-      got:
-        arrivedOn === orderedOn &&
-        row.arrived_by === row.ordered_by &&
-        String(row.arrived_at) <= orJustAfter(new Date(String(row.ordered_at))),
+      got: row.got === 1,
+      ...facts.get(String(row.id)),
     });
   }
 

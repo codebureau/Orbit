@@ -1,7 +1,8 @@
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
-import { type Clock, daysFrom } from '../../shared/src/dates.ts';
+import { type Clock, dayName, daysFrom } from '../../shared/src/dates.ts';
 import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
+import { lastFrom, type SaidFact } from '../../shared/src/past.ts';
 import {
   type Doing,
   type Occurrence,
@@ -9,12 +10,14 @@ import {
   type Routine,
   routineStanding,
 } from '../../shared/src/routines.ts';
-import type { Advice } from '../../shared/src/runningLow.ts';
+import { type Advice, duration } from '../../shared/src/runningLow.ts';
 import { standing, usually } from '../../shared/src/supply.ts';
+import { type Asked, Asks } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
 import { CountAsk } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
+import { factAsks } from './OrderFacts.tsx';
 import { DUE_LABEL, LEFT_LABEL, leadQuestion, leftChoices } from './questions.ts';
 
 const LASTS = [
@@ -127,7 +130,7 @@ export function NeedingCard({
       id={item.id}
       name={item.name}
       headline={item.advice.headline}
-      detail={[item.advice.detail, usually(item)].filter(Boolean).join(' ')}
+      detail={[item.advice.detail, usually(item), lastFrom(item)].filter(Boolean).join(' ')}
       {...common}
       questions={
         <>
@@ -196,6 +199,9 @@ interface ComingProps extends Common {
   onExpected: (day: string) => void;
   onArrived: (daysAgo: number | null) => void;
   onNotOrdered: () => void;
+  /** Where things have come from before, likeliest first. */
+  suppliers: string[];
+  onFact: (fact: SaidFact) => void;
 }
 
 export function ComingCard({
@@ -205,6 +211,8 @@ export function ComingCard({
   onExpected,
   onArrived,
   onNotOrdered,
+  suppliers,
+  onFact,
   ...common
 }: ComingProps) {
   const [asking, setAsking] = useState(false);
@@ -215,6 +223,50 @@ export function ComingCard({
   const arrived = service ? 'Done' : 'Arrived';
   const { expectedOn } = item.order;
   const lead = leadQuestion(item.kind);
+  const { supplier } = item.order;
+  const day: Asked = {
+    id: 'day',
+    label: expectedOn
+      ? `${service ? 'Booked for' : 'Due'} ${dayName(expectedOn, today)}`
+      : 'Which day',
+    ask: (folded) => (
+      <DayAsk
+        label={service ? 'When is it booked for?' : 'Have they said which day?'}
+        from={item.order.orderedOn}
+        chosen={expectedOn}
+        onChoose={(on) => {
+          folded();
+          onExpected(on);
+        }}
+      />
+    ),
+  };
+  const takes: Asked = {
+    id: 'lead',
+    label: item.leadDays === null ? 'How long it takes' : `Takes ${duration(item.leadDays)}`,
+    ask: (folded) => (
+      <Choices
+        label={lead.label}
+        options={lead.options.filter(({ value }) => value > 0)}
+        chosen={item.leadDays}
+        onChoose={(days) => {
+          folded();
+          onLead(days);
+        }}
+      />
+    ),
+  };
+  const [from, cost] = factAsks(item.order, item.kind, suppliers, onFact);
+  const asks = [day, ...(service ? [] : [takes]), from, cost];
+  /** Worth asking without being opened: at most one thing. */
+  function likeliest(): Asked | undefined {
+    if (asking) return undefined;
+    if (service && !expectedOn) return day;
+    if (!service && item.leadDays === null && !expectedOn) return takes;
+    // While it is fresh.
+    return item.order.orderedOn === today && !supplier ? from : undefined;
+  }
+  const question = likeliest();
   return (
     <Card
       id={item.id}
@@ -231,28 +283,13 @@ export function ComingCard({
               onChoose={onArrived}
             />
           )}
-          {(open || (service && !expectedOn)) && (
-            <DayAsk
-              label={service ? 'When is it booked for?' : 'Have they said which day?'}
-              from={item.order.orderedOn}
-              chosen={expectedOn}
-              onChoose={onExpected}
-            />
-          )}
-          {!service && (open || (item.leadDays === null && !expectedOn)) && (
-            <Choices
-              label={lead.label}
-              options={lead.options.filter(({ value }) => value > 0)}
-              chosen={item.leadDays}
-              onChoose={onLead}
-            />
-          )}
+          {!open && question?.ask(() => {})}
           {open && (
-            <div className="row">
+            <Asks all={asks}>
               <button className="quiet" type="button" onClick={onNotOrdered}>
                 {service ? 'Not booked after all' : 'Not ordered after all'}
               </button>
-            </div>
+            </Asks>
           )}
         </>
       }

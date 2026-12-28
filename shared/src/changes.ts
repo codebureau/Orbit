@@ -4,6 +4,7 @@ import { changesFrom, countOn, inUse, type Portion, usesOf } from './counting.ts
 import { type DateOnly, todayIn } from './dates.ts';
 import { cleanName, sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
+import { type Facts, MOST_PAST, type Past, type SaidFact } from './past.ts';
 import type { Once, Part, Remind, Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
 import { afterCounting, afterGetting, afterSaying, arrivedAbout } from './supply.ts';
@@ -60,6 +61,8 @@ export type ItemChange = Kept & { itemId: string } & (
     | { kind: 'undoGotIt'; lowId: string; low: NonNullable<Item['low']>; supply?: Item['supply'] }
     | { kind: 'undoReport'; lowId: string; addedItem: boolean }
     | { kind: 'ordered'; orderId: string }
+    /** Something about an order, whether or not it has arrived. Null takes it back. */
+    | ({ kind: 'fact'; orderId: string } & SaidFact)
     /** `everyone`: it wasn't ordered at all, rather than only not by this Person. */
     | { kind: 'undoOrdered'; orderId: string; everyone: boolean }
     /** Takes back an undoOrdered. */
@@ -103,6 +106,17 @@ export function applyTo(all: Everything, change: Change, timeZone: string): Ever
   return { ...next, items: next.items.map((item) => afterRemoving(item, gone, change, timeZone)) };
 }
 
+function redated(item: Item, about: string, fix: Fix): Item {
+  if (fix.kind !== 'dates' || !item.past?.some(({ id }) => id === about)) return item;
+  const { orderedOn, arrivedOn } = fix;
+  const past = item.past.map((one) =>
+    one.id === about
+      ? { ...one, ...(orderedOn && { orderedOn }), ...(arrivedOn !== undefined && { arrivedOn }) }
+      : one,
+  );
+  return { ...item, past };
+}
+
 /** What the phone can tell by itself. The rest, such as an older order, shows once it is sent. */
 function applyFix({ items, routines }: Everything, { about, fix }: FixChange & { kind: 'fix' }) {
   const named = <T extends { id: string; name: string }>(all: T[]) => {
@@ -111,7 +125,8 @@ function applyFix({ items, routines }: Everything, { about, fix }: FixChange & {
     return name && !used ? all.map((one) => (one.id === about ? { ...one, name } : one)) : all;
   };
   return joined({
-    items: named(items).map((item): Item => {
+    items: named(items).map((all): Item => {
+      const item = fix.kind === 'notSo' ? withoutPast(all, about) : redated(all, about, fix);
       const { low, order } = item;
       if (order?.id === about) {
         if (fix.kind === 'dates') {
@@ -127,6 +142,22 @@ function applyFix({ items, routines }: Everything, { about, fix }: FixChange & {
         : routine,
     ),
   });
+}
+
+const withPast = ({ past = [] }: Item, one: Past) => [one, ...past].slice(0, MOST_PAST);
+const pastOf = (
+  { id, orderedOn, supplier, price }: NonNullable<Item['order']>,
+  arrivedOn: string | null,
+): Past => ({
+  id,
+  orderedOn,
+  arrivedOn,
+  ...(supplier && { supplier }),
+  ...(typeof price === 'number' && { price }),
+});
+function withoutPast({ past, ...item }: Item, orderId: string): Item {
+  const others = past?.filter(({ id }) => id !== orderId) ?? [];
+  return others.length > 0 ? { ...item, past: others } : item;
 }
 
 /** Each Item with what the Routines take from it. */
@@ -296,6 +327,18 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
       return edit((item) => (item.order?.id === change.orderId ? { ...item, order: null } : item));
     case 'keepOrder':
       return edit((item) => ({ ...item, order: item.order ?? change.order }));
+    case 'fact': {
+      const said = <T extends { id: string }>(one: T): T => {
+        if (one.id !== change.orderId) return one;
+        const { [change.what]: _, ...rest } = one as T & Facts;
+        return (change.value === null ? rest : { ...rest, [change.what]: change.value }) as T;
+      };
+      return edit((item) => ({
+        ...item,
+        order: item.order && said(item.order),
+        ...(item.past && { past: item.past.map(said) }),
+      }));
+    }
     case 'expected':
       return edit((item) =>
         item.order?.id === change.orderId
@@ -319,18 +362,24 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
           order: null,
           low: dealtWith ? null : item.low,
           supply: afterGetting(dealtWith ? item : { ...item, low: null }, arrived),
+          past: withPast(item, pastOf(item.order, arrivedOn)),
         };
       });
     case 'got':
-      return edit((item) => ({ ...item, low: null, supply: afterGetting(item, day) }));
+      return edit((item) => ({
+        ...item,
+        low: null,
+        supply: afterGetting(item, day),
+        past: withPast(item, { id: change.orderId, orderedOn: day, arrivedOn: day, got: true }),
+      }));
     case 'undoGot':
-      return edit((item) => ({ ...item, supply: change.supply }));
+      return edit((item) => ({ ...withoutPast(item, change.orderId), supply: change.supply }));
     case 'undoArrived':
       return edit((item) =>
         item.order
           ? item
           : {
-              ...item,
+              ...withoutPast(item, change.orderId),
               order: change.order,
               low: item.low ?? change.low,
               supply: change.supply ?? null,

@@ -55,6 +55,9 @@ test('correcting the day it was ordered keeps an arrival said on another phone m
   await history(page, 'Tea A');
   await send('PUT', `/orders/${order}/arrived`, { daysAgo: 1, ago: 0 });
   await change(page, 'Ordered');
+  await sheet(page)
+    .getByRole('button', { name: /^Ordered / })
+    .click();
   await sheet(page).getByLabel('When was it ordered?').fill(day(-4));
   await pick(page, 'Save');
   await expect(sheet(page)).toContainText('Corrected by Alex.');
@@ -205,6 +208,9 @@ test('an undo that could not be done doesn’t say Undone', async ({ page }) => 
   await page.goto('/');
   await history(page, 'Tea K');
   await change(page, 'Ordered');
+  await sheet(page)
+    .getByRole('button', { name: /^Ordered / })
+    .click();
   await sheet(page).getByLabel('When was it ordered?').fill(day(-6));
   await pick(page, 'Save');
   await expect(sheet(page)).toContainText('Put right.');
