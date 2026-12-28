@@ -277,3 +277,60 @@ test('nothing in another Household can be done or undone', async () => {
   await undo(id);
   expect(db.prepare('SELECT undone_at FROM item_order').get()?.undone_at).toBeNull();
 });
+
+test('something bought while it was thought to be bought is not its Done', async () => {
+  later(60);
+  // From a phone that doesn't know it was only once.
+  await say('kind', 'buy', { who: sam });
+  later(60);
+  expect(await finish(randomUUID(), { who: sam })).toHaveLength(1);
+  later(60);
+  expect(await say('kind', 'service')).toHaveLength(1);
+  expect(await say('oneOff', 1)).toHaveLength(1);
+  later(60);
+  expect(await finish(randomUUID())).toEqual([]);
+});
+
+test('booked by someone who had not heard it was done, it is still done, and can be undone', async () => {
+  const [first, late] = [randomUUID(), randomUUID()];
+  await book(first);
+  await arrive(first);
+  later(60);
+  expect(await book(late, { who: sam })).toEqual([]);
+  expect(await unarrive(first)).toMatchObject([{ order: { id: first } }]);
+  const mine = randomUUID();
+  await arrive(first);
+  await wrong(first);
+  await finish(mine);
+  await book(randomUUID(), { who: sam, ago: 30 });
+  expect(await undo(mine)).toMatchObject([{ order: null }]);
+});
+
+test('no way of bringing it back makes two of one name', async () => {
+  const lowId = randomUUID();
+  await items('POST', `/items/${latch}/running-low`, { id: lowId, ago: 0 });
+  await items('PUT', `/running-low/${lowId}/got-it`, { ago: 0 });
+  // Its name is free, even for something being renamed.
+  const other = await oneOff('Mend the gate', 'any');
+  const rename = { about: other, fix: { kind: 'rename', name: 'Fix the gate latch' }, ago: 0 };
+  expect(await items('PUT', `/fixes/${randomUUID()}`, rename)).toMatchObject([{ id: other }]);
+  later(60);
+  for (const [question, value] of [
+    ['oneOff', null],
+    ['kind', 'buy'],
+  ]) {
+    const reply = await send('PUT', `/items/${latch}/answers/${question}`, { value, ago: 0 });
+    expect(reply.json()).toEqual({ error: 'name_used' });
+  }
+  expect(await items('DELETE', `/running-low/${lowId}/got-it`, { ago: 0 })).toHaveLength(1);
+});
+
+test('one whose Done was wrong comes back even if more is known since than that it was low', async () => {
+  await items('POST', `/items/${latch}/running-low`, { id: randomUUID(), ago: 0 });
+  later(60);
+  const id = randomUUID();
+  await finish(id);
+  later(60);
+  await items('POST', `/items/${latch}/supply`, { id: randomUUID(), days: 5, ago: 0 });
+  expect(await wrong(id)).toMatchObject([{ id: latch, low: null }]);
+});

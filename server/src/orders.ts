@@ -1,15 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import type { ApiError, Household, Person } from '../../shared/src/api.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
-import { sameName } from '../../shared/src/names.ts';
 import { arrivalDay, dealsWith } from '../../shared/src/onItsWay.ts';
 import { checkFact, MOST_PAST } from '../../shared/src/past.ts';
 import { arrivedAbout, isOneOff } from '../../shared/src/supply.ts';
 import { acting, body } from './auth.ts';
 import { afterLast, ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
-import { FINISHED } from './finished.ts';
-import { itemsOf } from './itemsOf.ts';
+import { FINISHED, wouldClash } from './finished.ts';
 
 // Every statement below names the Household, so an id from someone else's never matches.
 const HOUSE_ORDER = 'id = ? AND item_id IN (SELECT id FROM item WHERE household_id = ?)';
@@ -65,18 +63,6 @@ export function registerOrders(
       )
       .run(lowId, person.id);
 
-  /** Undoing a Done would bring back a One-off whose name is now used by something else. */
-  function wouldClash(orderId: string, household: Household): boolean {
-    const item = db
-      .prepare(
-        `SELECT name FROM item WHERE id = (SELECT item_id FROM item_order WHERE id = ?)
-           AND household_id = ? AND ${FINISHED}`,
-      )
-      .get(orderId, household.id);
-    if (!item) return false;
-    return itemsOf(db, household, now()).some(({ name }) => sameName(name, String(item.name)));
-  }
-
   /** Marks an order as arrived, and with it the report it deals with. */
   function arrive(orderId: string, daysAgo: number | null, at: Date, { person, household }: By) {
     const order = db
@@ -126,11 +112,16 @@ export function registerOrders(
       const itemId = meaning(request, request.params.itemId);
       const found = transaction(db, () => {
         const item = db
-          .prepare('SELECT 1 FROM item WHERE id = ? AND household_id = ? AND removed_at IS NULL')
+          .prepare(
+            `SELECT ${FINISHED} AS finished FROM item
+             WHERE id = ? AND household_id = ? AND removed_at IS NULL`,
+          )
           .get(itemId, household.id);
         if (!item) return false;
         // Sent again because the answer was lost. Whatever has happened since still stands.
         if (seen(given)) return true;
+        // Someone has done it since this phone last heard, so there is nothing left to book.
+        if (item.finished) return true;
         const other = db
           .prepare(
             `SELECT id FROM item_order WHERE item_id = ? AND undone_at IS NULL
@@ -441,7 +432,10 @@ export function registerOrders(
       const at = before(request.body.ago);
       transaction(db, () => {
         const real = meaning(request, orderId);
-        if (wouldClash(real, household)) return;
+        const done = db
+          .prepare(`SELECT item_id FROM item_order WHERE ${HOUSE_ORDER}`)
+          .get(real, household.id);
+        if (done && wouldClash(db, String(done.item_id), household.id)) return;
         if (!lastToGo(orderId, real, { person, household })) return;
         const undone = db
           .prepare(
@@ -472,7 +466,7 @@ export function registerOrders(
       const found = transaction(db, () => {
         const order = db.prepare(`SELECT * FROM item_order WHERE ${OWN_ORDER}`).get(...own);
         if (!order) return false;
-        if (wouldClash(String(order.id), household)) return true;
+        if (wouldClash(db, String(order.item_id), household.id)) return true;
         const undone = db
           .prepare(
             `UPDATE OR IGNORE item_order

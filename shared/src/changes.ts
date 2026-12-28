@@ -110,9 +110,7 @@ export function applyTo(all: Everything, change: Change, timeZone: string): Ever
   if ('itemId' in change) {
     const items = applyChange(all.items, change, timeZone);
     // One brought back may have been taken from differently since.
-    const back =
-      change.kind === 'undoRemove' || change.kind === 'undoGot' || change.kind === 'undoArrived';
-    return back ? joined({ ...all, items }) : { ...all, items };
+    return change.kind === 'undoRemove' ? joined({ ...all, items }) : { ...all, items };
   }
   const next = joined({ ...all, routines: applyToRoutines(all.routines, change, timeZone) });
   if (change.kind !== 'removeRoutine') return next;

@@ -5,6 +5,7 @@ import { cleanName, sameName } from '../../shared/src/names.ts';
 import { acting, body, text } from './auth.ts';
 import { afterLast, ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
+import { wouldClash } from './finished.ts';
 import { itemsOf } from './itemsOf.ts';
 
 const days = (minimum: number) => ({ type: 'integer', minimum, maximum: 365 });
@@ -212,6 +213,10 @@ export function registerItems(
     (request, reply) => {
       const { person, household } = acting(request);
       const own = [meaning(request, request.params.lowId), household.id];
+      const low = db.prepare(`SELECT item_id FROM running_low WHERE ${OWN_LOW}`).get(...own);
+      if (low && wouldClash(db, String(low.item_id), household.id)) {
+        return answer(request, reply, true);
+      }
       db.prepare(
         `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL
          WHERE ${OWN_LOW} AND undone_at IS NULL AND got_by = ? AND got_at <= ?

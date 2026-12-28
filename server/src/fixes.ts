@@ -8,7 +8,7 @@ import { arrivedAbout } from '../../shared/src/supply.ts';
 import { acting, body, text } from './auth.ts';
 import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
-import { FINISHED } from './finished.ts';
+import { FINISHED, wouldClash } from './finished.ts';
 
 type Value = string | number | null;
 type Values = Record<string, Value>;
@@ -270,14 +270,7 @@ export function registerFixes(
         if (newer(row.arrived_at ?? null) || newer(row.got_at ?? null)) return null;
         const already = row.undone_at !== null;
         // A One-off that wasn't done after all comes back.
-        const back = db
-          .prepare(`SELECT id, name FROM item WHERE id = ? AND removed_at IS NULL AND ${FINISHED}`)
-          .get(String(row.item_id));
-        if (
-          back &&
-          fix.what !== 'left' &&
-          nameUsed('item', household.id, String(back.name), String(back.id))
-        ) {
+        if (fix.what !== 'left' && wouldClash(db, String(row.item_id), household.id)) {
           throw new Refusal('name_used');
         }
         const edits = [edit(table, about, undone)];

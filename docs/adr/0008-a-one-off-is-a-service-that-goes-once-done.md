@@ -23,6 +23,7 @@ The risk is becoming a to-do app, which `docs/requirements.md` sets out not to b
   mark was tried first, and could disagree with what was recorded after a late change, an undo or a
   correction. Now whatever takes back the Done brings it back, by the rules that already exist.
 - Its name is free again once it is done.
-- If one person removes it and another did it, both are kept, and each is undone by itself.
+- If one person did it and another then removes it, both are kept, and each is undone by itself.
+- What was done before it became a One-off doesn't count, even if it is only heard about later.
 - If someone says it needs doing every so often after it was done, it comes back.
 - Turning a Service into a One-off, or back, keeps everything recorded about it.
