@@ -1,4 +1,4 @@
-import type { ApiError, DeviceCode, Item, Session } from '../../shared/src/api.ts';
+import type { ApiError, DeviceCode, Item, PushState, Session } from '../../shared/src/api.ts';
 import type { Change } from '../../shared/src/changes.ts';
 
 const GIVE_UP_MS = 10_000;
@@ -38,6 +38,11 @@ async function call<T>(url: string, method = 'GET', body?: object, personId?: st
 
 export const getSession = () => call<Session>('/api/session');
 export const newDeviceCode = () => call<DeviceCode>('/api/device-codes', 'POST');
+export const getPush = () => call<PushState>('/api/push');
+export const savePush = (to: { endpoint: string; p256dh: string; auth: string }) =>
+  call<void>('/api/push', 'PUT', to);
+export const removePush = () => call<void>('/api/push', 'DELETE');
+export const testPush = () => call<{ seconds: number }>('/api/push/test', 'POST');
 export const signIn = (code: string) => call<void>('/api/devices', 'POST', { code });
 export const setUp = (details: { code: string; personName: string; householdName: string }) =>
   call<void>('/api/setup', 'POST', {
@@ -97,6 +102,7 @@ export function explain(error: unknown): string {
   if (reason === 'already_set_up') return 'Orbit is already set up. Reload to sign in.';
   if (reason === 'signed_out') return 'This device is signed out. Reload to sign in.';
   if (reason === 'not_found') return 'That changed on another device. This is the latest.';
+  if (reason === 'notifications_off') return 'Notifications are off. Turn them on again.';
   if (reason === 'no_name') return 'That needs a name.';
   return 'Something went wrong. Try again.';
 }

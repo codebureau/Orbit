@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { DeviceCode, Household, Person } from '../../shared/src/api.ts';
 import { explain, newDeviceCode } from './api.ts';
 import { Choices } from './Choices.tsx';
+import { Notifications } from './Notifications.tsx';
 import { Sheet } from './Sheet.tsx';
 
 interface Props {
@@ -42,6 +43,7 @@ export function PersonSheet({ person, households, current, onChoose, onClose }: 
       ) : (
         <p>{current?.name}</p>
       )}
+      <Notifications />
       {added && (
         <div className="new-code" role="status">
           <p>Open Orbit on the other device and type this code.</p>

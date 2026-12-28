@@ -81,4 +81,47 @@ export const migrations: readonly string[] = [
     withdrawn INTEGER NOT NULL DEFAULT 0
   ) STRICT, WITHOUT ROWID;
   `,
+  // 4: notifications
+  `
+  CREATE TABLE push_key (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    public_key TEXT NOT NULL,
+    private_key TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE push_device (
+    device_id TEXT PRIMARY KEY REFERENCES device (id),
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  ) STRICT;
+  -- A row means that day's reminders of that kind have been decided, even if there were none.
+  CREATE TABLE reminder_day (
+    person_id TEXT NOT NULL REFERENCES person (id),
+    household_id TEXT NOT NULL REFERENCES household (id),
+    kind TEXT NOT NULL,
+    day TEXT NOT NULL,
+    PRIMARY KEY (person_id, household_id, kind, day)
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE reminder (
+    id TEXT PRIMARY KEY,
+    person_id TEXT NOT NULL REFERENCES person (id),
+    household_id TEXT NOT NULL REFERENCES household (id),
+    kind TEXT NOT NULL,
+    -- Null for a summary, which is about everything.
+    item_id TEXT REFERENCES item (id),
+    due_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    -- 1 if the Person asked for this one with Remind me later.
+    asked_for INTEGER NOT NULL DEFAULT 0,
+    put_off_at TEXT
+  ) STRICT;
+  CREATE TABLE reminder_device (
+    reminder_id TEXT NOT NULL REFERENCES reminder (id),
+    device_id TEXT NOT NULL REFERENCES device (id),
+    sent_at TEXT,
+    PRIMARY KEY (reminder_id, device_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX reminder_unsent ON reminder_device (reminder_id) WHERE sent_at IS NULL;
+  `,
 ];

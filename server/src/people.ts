@@ -72,14 +72,19 @@ export function redeemDeviceCode(db: Db, code: string, now: Date): string | unde
   });
 }
 
-export function personForToken(db: Db, token: string): Person | undefined {
+export function signedIn(db: Db, token: string): { person: Person; deviceId: string } | undefined {
   const row = db
     .prepare(
-      `SELECT person.id, person.name FROM device JOIN person ON person.id = device.person_id
+      `SELECT person.id, person.name, device.id AS device_id FROM device JOIN person ON person.id = device.person_id
        WHERE device.token_hash = ?`,
     )
     .get(sha256(token));
-  return row && { id: String(row.id), name: String(row.name) };
+  return (
+    row && {
+      person: { id: String(row.id), name: String(row.name) },
+      deviceId: String(row.device_id),
+    }
+  );
 }
 
 export function householdsOf(db: Db, personId: string): Household[] {

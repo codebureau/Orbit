@@ -3,14 +3,19 @@ import { newCode } from './codes.ts';
 import { readConfig } from './config.ts';
 import { openDb } from './db.ts';
 import { isSetUp } from './people.ts';
+import { type Send, webSender } from './push.ts';
+import { startReminders } from './reminders.ts';
 
 const config = readConfig(process.env);
 const db = openDb(config.dataDir);
 const setupCode = isSetUp(db) ? undefined : (config.setupCode ?? newCode());
-const app = await buildApp({ db, staticDir: config.staticDir, logger: true, setupCode });
+const send: Send = config.push ? webSender(db, config.pushContact) : async () => 'refused';
+const app = await buildApp({ db, staticDir: config.staticDir, logger: true, setupCode, send });
+const stopReminders = startReminders(db, () => new Date(), send);
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, async () => {
+    stopReminders();
     await app.close();
     db.close();
     process.exit(0);

@@ -19,7 +19,7 @@ export default defineConfig({
     { name: 'setup', testMatch: 'setup.ts' },
     {
       name: 'phone',
-      testIgnore: ['running-low.spec.ts', 'offline.spec.ts'],
+      testIgnore: ['running-low.spec.ts', 'offline.spec.ts', 'notifications.spec.ts'],
       dependencies: ['setup'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
@@ -36,6 +36,13 @@ export default defineConfig({
       dependencies: ['running-low'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
+    {
+      name: 'notifications',
+      testMatch: 'notifications.spec.ts',
+      dependencies: ['setup'],
+      // The usual cut-down test browser never allows notifications, so this uses the whole one.
+      use: { storageState: 'test-results/.signed-in.json', channel: 'chromium' },
+    },
   ],
   webServer: {
     command: 'node server/src/main.ts',
@@ -43,6 +50,7 @@ export default defineConfig({
     env: {
       ORBIT_PORT: String(port),
       ORBIT_DATA_DIR: ':memory:',
+      ORBIT_PUSH: 'off',
       ORBIT_SETUP_CODE: 'ABCD-2345',
     },
     reuseExistingServer: false,

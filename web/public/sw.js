@@ -2,6 +2,7 @@
 // anything under /api goes straight to the server.
 const CACHE = 'orbit-app-1';
 const PATIENCE_MS = 3000;
+const LATER_PATIENCE_MS = 10_000;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(keep().then(() => self.skipWaiting()));
@@ -19,6 +20,48 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') event.respondWith(page(event));
   else event.respondWith(caches.match(request).then((copy) => copy ?? fetch(request)));
 });
+
+self.addEventListener('push', (event) => {
+  event.waitUntil(show(event.data.json()));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  const { notification } = event;
+  notification.close();
+  event.waitUntil(event.action === 'later' ? later(notification.data) : open());
+});
+
+/** Replaces an earlier one with the same tag, quietly only if it is the same reminder sent twice. */
+async function show(push, problem) {
+  const [earlier] = await self.registration.getNotifications({ tag: push.tag });
+  const repeat = push.reminderId && earlier?.data?.reminderId === push.reminderId;
+  await self.registration.showNotification(push.title, {
+    body: problem ? `${problem}\n${push.body}` : push.body,
+    tag: push.tag,
+    renotify: !repeat,
+    icon: '/icon-192.png',
+    data: push,
+    actions: push.reminderId ? [{ action: 'later', title: 'Remind me in 2 hours' }] : [],
+  });
+}
+
+/** If the server can't be told, the reminder comes straight back rather than being lost. */
+async function later(push) {
+  try {
+    const reply = await fetch(`/api/reminders/${push.reminderId}/later`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(LATER_PATIENCE_MS),
+    });
+    if (!reply.ok) throw new Error(`The server answered ${reply.status}`);
+  } catch {
+    await show(push, "Couldn't put this off: Orbit can't be reached.");
+  }
+}
+
+async function open() {
+  const [tab] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  return tab ? tab.focus() : self.clients.openWindow('/');
+}
 
 /** The newest page if the server answers soon, otherwise the copy. */
 async function page(event) {

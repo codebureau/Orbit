@@ -5,12 +5,16 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { registerAuth } from './auth.ts';
 import type { Db } from './db.ts';
 import { registerItems } from './items.ts';
+import type { Send } from './push.ts';
+import { registerPush } from './pushRoutes.ts';
 
 export interface AppOptions {
   db: Db;
   staticDir?: string;
   logger?: boolean;
   now?: () => Date;
+  /** Without one, no notification leaves the server. */
+  send?: Send;
   /** Needed to create the first Person. Without one, setup is refused. */
   setupCode?: string;
 }
@@ -47,6 +51,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const now = options.now ?? (() => new Date());
   registerAuth(app, { db, now, setupCode: options.setupCode });
   registerItems(app, { db, now });
+  registerPush(app, { db, now, send: options.send ?? (async () => 'failed') });
 
   const root = options.staticDir ? resolve(options.staticDir) : undefined;
   if (root && existsSync(root)) {

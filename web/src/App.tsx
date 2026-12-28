@@ -3,6 +3,7 @@ import type { Session } from '../../shared/src/api.ts';
 import { explain, getSession } from './api.ts';
 import { Home } from './Home.tsx';
 import { PersonSheet } from './PersonSheet.tsx';
+import { keepPush } from './push.ts';
 import { load as loadSaved, save } from './saved.ts';
 import { Welcome } from './Welcome.tsx';
 
@@ -41,6 +42,11 @@ export function App() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const personId = session?.state === 'signed_in' ? session.person.id : undefined;
+  useEffect(() => {
+    if (personId) keepPush().catch(() => undefined);
+  }, [personId]);
 
   if (!session) {
     return (

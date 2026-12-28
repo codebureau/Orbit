@@ -49,7 +49,7 @@ export function advise(low: RunningLow, leadDays: number | null, today: DateOnly
   return say(`order ${by(actBy, today)}`, `${runsOut} ${takes}`);
 }
 
-const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+export const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 function willRunOut(date: DateOnly, today: DateOnly): string {
   const near = daysFrom(today, date) < 2;
