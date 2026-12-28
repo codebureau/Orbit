@@ -210,11 +210,23 @@ test('once copies are made by themselves, a week without one is noticed', () => 
   const days = (count: number) => new Date(at(0).getTime() + count * 24 * 60 * 60 * 1000);
   // Someone who copies them by hand, or not at all, isn't told off.
   expect(backupState(dir, at(1))).not.toHaveProperty('copy');
-  noteCopied(dir, made);
+  noteCopied(dir, made, at(1));
   expect(backupState(dir, days(7)).copy).toEqual({ at: at(0).toISOString(), late: false });
   expect(backupState(dir, days(8)).copy).toMatchObject({ late: true });
-  expect(() => noteCopied(dir, '../../orbit.sqlite')).toThrow(/not the name/);
+  expect(() => noteCopied(dir, '../../orbit.sqlite', at(1))).toThrow(/not the name/);
   expect(listBackups(dir)).toEqual([made]);
-  noteCopied(dir, null);
+  // The server has made nothing newer, which isn't the fault of the computer that copies them.
+  noteCopied(dir, made, days(8));
+  expect(backupState(dir, days(9))).toMatchObject({ late: true, copy: { late: false } });
+  // Noted while the clock was a year ahead.
+  noteCopied(dir, made, days(365));
+  expect(backupState(dir, days(9)).copy).toMatchObject({ late: true });
+  // A bad note says nothing, and doesn't hide the backups.
+  const note = join(dir, 'backups', 'copied.txt');
+  for (const bad of ['', made, 'orbit-20269999T999999Z-schema4.sqlite\n2026-03-02T07:00:00Z']) {
+    writeFileSync(note, bad);
+    expect(backupState(dir, at(1))).toEqual({ at: at(0).toISOString(), late: false });
+  }
+  noteCopied(dir, null, at(1));
   expect(backupState(dir, days(8))).not.toHaveProperty('copy');
 });

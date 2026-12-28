@@ -100,15 +100,16 @@ It makes a backup and copies it here straight away, then sets up a scheduled tas
   day. It runs while you are signed in to Windows, and shows no window.
 - Each copy is tested by restoring it to a temporary folder. One that fails is not kept.
 - What it last did is in `private/backup.log`.
-- If no copy has been made for a week, Orbit's home screen says so.
-- If you move this folder, run the command again.
+- If Orbit hears of no copy for a week, its home screen says so.
+- Run the command again if you move this folder, or if Node.js moves, as some updates do. The task runs
+  whatever is checked out here: a release before v0.6.0 refuses, and copies nothing.
 
 `deploy\deploy backup stop` ends it and keeps the copies. `deploy\deploy backup` makes one copy now.
 
 Copies go to `private/backups`, which Git ignores, or to `DEPLOY_BACKUPS` in `deploy/target.local.env`,
 which can be a folder that OneDrive or similar sends to the cloud. **They are not encrypted, and hold
 everything recorded in Orbit,** so keep them somewhere private. The newest 30 are kept, then the last one
-of each month. Nothing else in the folder is touched.
+of each month. Nothing else in the folder is touched, so rename one to keep it.
 
 ### If the server is lost
 

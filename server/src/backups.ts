@@ -27,7 +27,7 @@ const COPY_LATE_MS = 7 * EVERY_MS;
 const NAME = /^orbit-\d{8}T\d{6}Z-schema(\d+)\.sqlite$/;
 
 const folder = (dataDir: string) => join(dataDir, 'backups');
-const schemaOf = (name: string) => Number(NAME.exec(name)?.[1]);
+export const schemaOf = (name: string) => Number(NAME.exec(name)?.[1]);
 
 /** Newest first. The names sort by time. */
 export function listBackups(dataDir: string): string[] {
@@ -51,11 +51,13 @@ export const lastBackup = (dataDir: string, now: Date): Date | undefined =>
     .map(madeAt)
     .find((at) => at && at <= now);
 
+/** Undefined unless it is exactly a name Orbit gives, so one that someone renamed is never Orbit's. */
 export function madeAt(name: string): Date | undefined {
-  const [, date, time] = /-(\d{8})T(\d{6})Z/.exec(name) ?? [];
+  const [, date, time] = (NAME.test(name) && /-(\d{8})T(\d{6})Z/.exec(name)) || [];
   if (!date || !time) return undefined;
   const pairs = time.match(/../g)?.join(':');
-  return new Date(`${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}T${pairs}Z`);
+  const at = new Date(`${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}T${pairs}Z`);
+  return Number.isNaN(at.getTime()) ? undefined : at;
 }
 
 export function backupState(dataDir: string, now: Date): BackupState {
@@ -64,7 +66,7 @@ export function backupState(dataDir: string, now: Date): BackupState {
     return {
       at: last?.toISOString() ?? null,
       late: !last || now.getTime() - last.getTime() > LATE_MS,
-      ...copyState(dataDir, now),
+      ...noted(dataDir, now),
     };
   } catch {
     // They can't be read, so nobody can say that there is one. The rest of Orbit still works.
@@ -72,25 +74,46 @@ export function backupState(dataDir: string, now: Date): BackupState {
   }
 }
 
+/** The note is only about copies: if it can't be read, the backups are still there. */
+function noted(dataDir: string, now: Date): Pick<BackupState, 'copy'> {
+  try {
+    return copyState(dataDir, now);
+  } catch {
+    return {};
+  }
+}
+
 const copiedFile = (dataDir: string) => join(folder(dataDir), 'copied.txt');
 
-/** Remembers the newest backup that has reached another computer. Null: copies are no longer expected. */
-export function noteCopied(dataDir: string, name: string | null): void {
+/**
+ * Remembers the newest backup that has reached another computer, and when Orbit heard. Null: copies
+ * are no longer expected.
+ */
+export function noteCopied(dataDir: string, name: string | null, now: Date): void {
   if (name === null) {
     rmSync(copiedFile(dataDir), { force: true });
     return;
   }
   if (!madeAt(name)) throw new Error(`${name} is not the name of a backup`);
   mkdirSync(folder(dataDir), { recursive: true });
-  writeFileSync(copiedFile(dataDir), name);
+  writeFileSync(copiedFile(dataDir), `${name}\n${now.toISOString()}\n`);
 }
 
-/** Nothing until the first, so nobody is told off for copying them by hand. */
+/** One copied by hand counts, but only where they are expected. */
+export const copiesExpected = (dataDir: string) => existsSync(copiedFile(dataDir));
+
+/**
+ * Nothing until the first, so nobody is told off for copying them by hand. Late goes by when Orbit
+ * last heard: if the server stops making new ones, the computer that copies them isn't to blame. A
+ * time to come was noted while the clock was wrong, so it says nothing about now.
+ */
 function copyState(dataDir: string, now: Date): Pick<BackupState, 'copy'> {
-  if (!existsSync(copiedFile(dataDir))) return {};
-  const at = madeAt(readFileSync(copiedFile(dataDir), 'utf8'));
-  if (!at) return {};
-  return { copy: { at: at.toISOString(), late: now.getTime() - at.getTime() > COPY_LATE_MS } };
+  if (!copiesExpected(dataDir)) return {};
+  const [name = '', heard = ''] = readFileSync(copiedFile(dataDir), 'utf8').split('\n');
+  const at = madeAt(name);
+  const since = now.getTime() - Date.parse(heard);
+  if (!at || Number.isNaN(since)) return {};
+  return { copy: { at: at.toISOString(), late: Math.abs(since) > COPY_LATE_MS } };
 }
 
 /** Backs up once a day while Orbit runs, and soon after it starts if it has been longer than that. */
