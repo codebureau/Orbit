@@ -96,6 +96,7 @@ export function App() {
           households={session.households}
           current={household}
           backup={session.backup}
+          version={session.version}
           onChoose={(id) => setChosen(id)}
           onClose={() => setSheetOpen(false)}
         />

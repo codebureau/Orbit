@@ -1,18 +1,20 @@
-import type { FormEvent } from 'react';
+import { useEffect, useRef } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import type { Clock } from '../../shared/src/dates.ts';
 import { type Routine, routineStanding } from '../../shared/src/routines.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
 import { standing } from '../../shared/src/supply.ts';
+import { type Compactness, CompactSwitch } from './Compact.tsx';
 import { Sheet } from './Sheet.tsx';
 
-interface Props {
+interface Props extends Compactness {
   items: Item[];
   routines: Routine[];
   clock: Clock;
+  /** The one last opened from here. */
+  at?: string;
   onPick: (item: Item) => void;
   onPickRoutine: (routine: Routine) => void;
-  onName: (name: string) => void;
   onHistory: () => void;
   onClose: () => void;
 }
@@ -24,44 +26,50 @@ export function ItemsSheet({
   clock,
   onPick,
   onPickRoutine,
-  onName,
+  at,
+  compact,
+  onCompact,
   onHistory,
   onClose,
 }: Props) {
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
-    if (name) onName(name);
-  }
+  // Back from one of them, carry on from there.
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (at) list.current?.querySelector<HTMLElement>(`[data-id="${at}"]`)?.focus();
+  }, [at]);
 
   return (
-    <Sheet title="Everything" onClose={onClose}>
-      {items.map((item) => (
-        <button key={item.id} className="fact" type="button" onClick={() => onPick(item)}>
-          <strong>{item.name}</strong>
-          <span>{sentence(standing(item, clock.today))}</span>
-        </button>
-      ))}
-      {routines.map((routine) => (
-        <button
-          key={routine.id}
-          className="fact"
-          type="button"
-          onClick={() => onPickRoutine(routine)}
-        >
-          <strong>{routine.name}</strong>
-          <span>{sentence(routineStanding(routine, clock))}</span>
-        </button>
-      ))}
-      <form className="add" onSubmit={submit}>
-        <label className="field">
-          Something to keep track of
-          <input name="name" required maxLength={60} autoComplete="off" />
-        </label>
-        <button className="primary" type="submit">
-          Add
-        </button>
-      </form>
+    <Sheet
+      title="Everything"
+      aside={<CompactSwitch compact={compact} onCompact={onCompact} />}
+      onClose={onClose}
+    >
+      <div className={compact ? 'things compact' : 'things'} ref={list}>
+        {items.map((item) => (
+          <button
+            key={item.id}
+            data-id={item.id}
+            className="fact"
+            type="button"
+            onClick={() => onPick(item)}
+          >
+            <strong>{item.name}</strong>
+            <span>{sentence(standing(item, clock.today))}</span>
+          </button>
+        ))}
+        {routines.map((routine) => (
+          <button
+            key={routine.id}
+            data-id={routine.id}
+            className="fact"
+            type="button"
+            onClick={() => onPickRoutine(routine)}
+          >
+            <strong>{routine.name}</strong>
+            <span>{sentence(routineStanding(routine, clock))}</span>
+          </button>
+        ))}
+      </div>
       <button className="quiet" type="button" onClick={onHistory}>
         What has happened
       </button>

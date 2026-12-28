@@ -30,6 +30,7 @@ export default defineConfig({
         'history.spec.ts',
         'corrections.spec.ts',
         'timing.spec.ts',
+        'compact.spec.ts',
         'notifications.spec.ts',
       ],
       dependencies: ['setup'],
@@ -98,6 +99,12 @@ export default defineConfig({
       use: { storageState: 'test-results/.signed-in.json' },
     },
     {
+      name: 'compact',
+      testMatch: 'compact.spec.ts',
+      dependencies: ['timing'],
+      use: { storageState: 'test-results/.signed-in.json' },
+    },
+    {
       name: 'notifications',
       testMatch: 'notifications.spec.ts',
       dependencies: ['setup'],
@@ -112,6 +119,7 @@ export default defineConfig({
       ORBIT_PORT: String(port),
       ORBIT_DATA_DIR: ':memory:',
       ORBIT_PUSH: 'off',
+      ORBIT_VERSION: 'v9.8.7',
       ORBIT_SETUP_CODE: 'ABCD-2345',
     },
     reuseExistingServer: false,

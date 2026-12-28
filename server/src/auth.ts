@@ -38,6 +38,8 @@ export interface AuthOptions {
   now: () => Date;
   setupCode?: string;
   backup?: () => BackupState;
+  /** The release running. */
+  version?: string;
 }
 
 const COOKIE = 'orbit_device';
@@ -102,7 +104,7 @@ export function acting(request: FastifyRequest): { person: Person; household: Ho
  */
 export function registerAuth(
   app: FastifyInstance,
-  { db, now, setupCode, backup }: AuthOptions,
+  { db, now, setupCode, backup, version }: AuthOptions,
 ): void {
   const guesses = new GuessLimit();
 
@@ -165,7 +167,13 @@ export function registerAuth(
     if (person) {
       saveToken(request, reply, request.deviceToken);
       const households = householdsOf(db, person.id);
-      return { state: 'signed_in', person, households, backup: backup?.() } satisfies Session;
+      return {
+        state: 'signed_in',
+        person,
+        households,
+        backup: backup?.(),
+        version,
+      } satisfies Session;
     }
     return { state: isSetUp(db) ? 'signed_out' : 'new' } satisfies Session;
   });

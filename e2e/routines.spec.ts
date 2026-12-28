@@ -15,7 +15,7 @@ const day = (from: number) =>
   );
 
 async function add(page: Page, name: string) {
-  await page.getByRole('button', { name: 'Everything' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   await sheet(page).getByLabel('Something to keep track of').fill(name);
   await pick(page, 'Add');
   await pick(page, 'Something done on set days');

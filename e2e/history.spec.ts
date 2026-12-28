@@ -12,7 +12,7 @@ const open = async (page: Page, name: RegExp) => {
   await sheet(page).getByRole('button', { name }).click();
 };
 async function track(page: Page, name: string, kind: string) {
-  await page.getByRole('button', { name: 'Everything' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   await sheet(page).getByLabel('Something to keep track of').fill(name);
   await pick(page, 'Add');
   await pick(page, kind);

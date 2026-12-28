@@ -53,6 +53,16 @@ test('setup creates the first Person and Household and signs in the device', asy
   expect((await get('/api/session')).json()).toEqual({ state: 'signed_out' });
 });
 
+test('the version running is told only to someone signed in', async () => {
+  const cookie = await signedIn();
+  const release = await buildApp({ db, version: 'v1.2.3' });
+  const session = async (headers = {}) =>
+    (await release.inject({ url: '/api/session', headers })).json();
+  expect(await session({ cookie })).toMatchObject({ version: 'v1.2.3' });
+  expect(await session()).toEqual({ state: 'signed_out' });
+  await release.close();
+});
+
 test('how recently Orbit was backed up is told only to someone signed in', async () => {
   const backup = { at: '2026-03-02T07:00:00.000Z', late: false };
   const cookie = await signedIn();

@@ -18,7 +18,13 @@ export interface Household {
 export type Session =
   | { state: 'new' }
   | { state: 'signed_out' }
-  | { state: 'signed_in'; person: Person; households: Household[]; backup?: BackupState };
+  | {
+      state: 'signed_in';
+      person: Person;
+      households: Household[];
+      backup?: BackupState;
+      version?: string;
+    };
 
 export interface BackupState {
   /** When Orbit was last backed up. */

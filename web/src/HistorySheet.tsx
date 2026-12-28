@@ -7,6 +7,7 @@ import { sentence } from '../../shared/src/runningLow.ts';
 import { type Asked, Asks } from './Asks.tsx';
 import { type Asking, explain, getHistory } from './api.ts';
 import { Choices } from './Choices.tsx';
+import { type Compactness, CompactSwitch } from './Compact.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import { factAsks } from './OrderFacts.tsx';
 import { Sheet } from './Sheet.tsx';
@@ -18,7 +19,7 @@ const LONG_AGO_DAYS = 366 * 20;
 
 type Doing = Parameters<Store['do']>[0];
 
-interface Props {
+interface Props extends Compactness {
   asking: Asking;
   /** Everything in the Household if missing. */
   of?: { id: string; name: string };
@@ -63,6 +64,8 @@ export function HistorySheet({
   waiting,
   offline,
   refused,
+  compact,
+  onCompact,
   onDo,
   onSync,
   onClose,
@@ -118,7 +121,11 @@ export function HistorySheet({
   }
 
   return (
-    <Sheet title={of ? `${of.name} so far` : 'What has happened'} onClose={onClose}>
+    <Sheet
+      title={of ? `${of.name} so far` : 'What has happened'}
+      aside={<CompactSwitch compact={compact} onCompact={onCompact} />}
+      onClose={onClose}
+    >
       {last && (
         <div className="notice" role="status" tabIndex={-1} ref={said}>
           <p>{outcome()}</p>
@@ -135,25 +142,35 @@ export function HistorySheet({
         const { what, detail } = historyWords(one, today);
         const key = `${one.kind} ${one.id}`;
         const day = sentence(dayName(one.day, today));
+        const title = of ? what : `${one.of.name}: ${what[0]?.toLowerCase()}${what.slice(1)}`;
+        const toggle = () => setOpen(open === key ? undefined : key);
         return (
-          <section className="happened" key={key}>
-            <p>{day}</p>
-            <strong>
-              {of ? what : `${one.of.name}: ${what[0]?.toLowerCase()}${what.slice(1)}`}
-            </strong>
-            {detail && <p>{detail}</p>}
-            {canChange(one) && (
+          <section className={compact ? 'happened compact' : 'happened'} key={key}>
+            {compact ? (
+              <button className="entry" type="button" aria-expanded={open === key} onClick={toggle}>
+                <strong>{title}</strong>
+                <span>{day}</span>
+                {detail && <span className="detail">{detail}</span>}
+              </button>
+            ) : (
+              <>
+                <p>{day}</p>
+                <strong>{title}</strong>
+                {detail && <p>{detail}</p>}
+              </>
+            )}
+            {!compact && canChange(one) && (
               <button
                 className="quiet"
                 type="button"
                 aria-expanded={open === key}
                 aria-label={`Change: ${one.of.name}, ${what}, ${day}`}
-                onClick={() => setOpen(open === key ? undefined : key)}
+                onClick={toggle}
               >
                 {open === key ? 'Leave it' : 'Change'}
               </button>
             )}
-            {open === key && (
+            {open === key && canChange(one) && (
               <PutRight
                 one={one}
                 today={today}

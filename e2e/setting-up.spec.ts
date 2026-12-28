@@ -20,7 +20,7 @@ test('setting up asks one thing at a time, keeps each answer and says what it me
   page,
 }, info) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Everything' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   await sheet(page).getByLabel('Something to keep track of').fill('Printer ink');
   await sheet(page).getByRole('button', { name: 'Add' }).click();
   await expect(sheet(page).getByRole('status')).toContainText('Say how long an order lasts');
@@ -105,7 +105,7 @@ test('at large text nothing scrolls sideways, and focus moves to the next questi
 
 test('something that needs doing is booked for a day, then done', async ({ page }, info) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Everything' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   await sheet(page).getByLabel('Something to keep track of').fill('Window clean');
   await sheet(page).getByRole('button', { name: 'Add' }).click();
   await pick(page, 'Something that needs doing');
@@ -148,7 +148,7 @@ test('something that needs doing is booked for a day, then done', async ({ page 
 test('a long name fits the sheet, in large text too', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Everything' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   const list = page.getByRole('dialog');
   await list.getByLabel('Something to keep track of').fill('Multivitamins'.repeat(4));
   await list.getByRole('button', { name: 'Add' }).click();
@@ -171,7 +171,7 @@ test('naming something another phone has just added opens theirs, and it never o
   const other = await context.newPage();
   for (const phone of [page, other]) {
     await phone.goto('/');
-    await phone.getByRole('button', { name: 'Everything' }).click();
+    await phone.getByRole('button', { name: 'Add', exact: true }).click();
   }
   for (const phone of [other, page]) {
     const list = phone.getByRole('dialog');

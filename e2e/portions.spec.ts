@@ -20,7 +20,7 @@ async function say(page: Page, label: string, value: string, button = 'Save') {
 test('a treatment for two cats counts down its own tablets', async ({ page }, info) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Everything' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   await sheet(page).getByLabel('Something to keep track of').fill('Cat treatment');
   await pick(page, 'Add');
   await pick(page, 'Something done on set days');
