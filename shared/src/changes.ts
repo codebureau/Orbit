@@ -83,8 +83,11 @@ export type ItemChange = Kept & { itemId: string } & (
         low: Item['low'];
         supply?: Item['supply'];
       }
-    /** Got something nobody had reported. `since` and `orders` are from the Supply it was judged by. */
-    | { kind: 'got'; orderId: string; since: string; orders: number }
+    /**
+     * Got something nobody had reported. `since` and `orders` are from the Supply it was judged by,
+     * and `knew` the orders already known to have arrived. Phones before v0.6 didn't say.
+     */
+    | { kind: 'got'; orderId: string; since: string; orders: number; knew?: string[] }
     | { kind: 'undoGot'; orderId: string; supply: Item['supply'] }
     /** Adds an Item that isn't Running low. */
     | { kind: 'track'; name: string }
@@ -99,7 +102,7 @@ export type ItemChange = Kept & { itemId: string } & (
 
 /** Everything as it should look once `change` is sent. */
 export function applyTo(all: Everything, change: Change, timeZone: string): Everything {
-  if ('fixId' in change) return change.kind === 'fix' ? applyFix(all, change, timeZone) : all;
+  if ('fixId' in change) return change.kind === 'fix' ? applyFix(all, change) : all;
   if ('itemId' in change) {
     const items = applyChange(all.items, change, timeZone);
     // One brought back may have been taken from differently since.
@@ -111,7 +114,7 @@ export function applyTo(all: Everything, change: Change, timeZone: string): Ever
   return { ...next, items: next.items.map((item) => afterRemoving(item, gone, change, timeZone)) };
 }
 
-function redated(item: Item, about: string, fix: Fix, today: DateOnly): Item {
+function redated(item: Item, about: string, fix: Fix): Item {
   if (fix.kind !== 'dates' || !item.past?.some(({ id }) => id === about)) return item;
   const { orderedOn, arrivedOn } = fix;
   const past = item.past.map((one) =>
@@ -119,24 +122,11 @@ function redated(item: Item, about: string, fix: Fix, today: DateOnly): Item {
       ? { ...one, ...(orderedOn && { orderedOn }), ...(arrivedOn !== undefined && { arrivedOn }) }
       : one,
   );
-  // The estimate runs from it, and Got it says which day that is, so it isn't taken for this one.
-  const was = item.past.find(({ id }) => id === about);
-  const { supply } = item;
-  if (!was || !supply || arrivedOn === undefined || supply.on !== was.arrivedOn) {
-    return { ...item, past };
-  }
-  const order = { orderedOn: orderedOn ?? was.orderedOn, expectedOn: null };
-  const on = arrivedAbout(order, arrivedOn, today, item.leadDays);
-  return { ...item, past, supply: { ...supply, on } };
+  return { ...item, past };
 }
 
 /** What the phone can tell by itself. The rest, such as an older order, shows once it is sent. */
-function applyFix(
-  { items, routines }: Everything,
-  { about, fix, at }: FixChange & { kind: 'fix' },
-  timeZone: string,
-) {
-  const today = todayIn(timeZone, new Date(at));
+function applyFix({ items, routines }: Everything, { about, fix }: FixChange & { kind: 'fix' }) {
   const named = <T extends { id: string; name: string }>(all: T[]) => {
     const name = fix.kind === 'rename' && cleanName(fix.name);
     const used = name && all.some((one) => one.id !== about && sameName(one.name, name));
@@ -144,7 +134,7 @@ function applyFix(
   };
   return joined({
     items: named(items).map((all): Item => {
-      const item = fix.kind === 'notSo' ? withoutPast(all, about) : redated(all, about, fix, today);
+      const item = fix.kind === 'notSo' ? withoutPast(all, about) : redated(all, about, fix);
       const { low, order } = item;
       if (order?.id === about) {
         if (fix.kind === 'dates') {

@@ -285,6 +285,14 @@ test('what was done as a service stays so, and a phone’s wrong clock can’t k
   expect((await item()).soonAsked).toBe('2026-02-04');
 });
 
+/** Got it, tapped with no connection by a phone that last saw `phone`. */
+async function gotIt({ supply, past = [] }: Item, cookie = alex) {
+  const got = { id: randomUUID(), since: supply?.on, orders: supply?.orders, ago: 0 };
+  await send('POST', `/items/${litter}/got`, { ...got, knew: past.map(({ id }) => id) }, cookie);
+  return got.id;
+}
+const ids = async () => (await item()).past?.map(({ id }) => id);
+
 test.each([
   ['later', '2026-02-05'],
   ['earlier', '2026-02-03'],
@@ -294,19 +302,26 @@ test.each([
   const first = await order();
   on('2026-02-08');
   await arrive(first, 4); // It came on the 4th.
-  const phone = await send('GET', '/items');
+  const seen = await item();
   // Both done on the phone before either is sent.
-  const fix = { kind: 'dates', arrivedOn: day } as const;
-  const kept = { id: 'x', at: clock.getTime() };
-  const shown = applyTo(phone, { ...kept, kind: 'fix', fixId: 'y', about: first, fix }, zone);
-  const { supply } = shown.items[0] ?? {};
-  await put(first, fix);
-  const id = randomUUID();
-  const { items } = await send('POST', `/items/${litter}/got`, {
-    id,
-    since: supply?.on,
-    orders: supply?.orders,
-    ago: 0,
-  });
-  expect(items[0]?.past?.map((one) => one.id)).toEqual([id, first]);
+  await put(first, { kind: 'dates', arrivedOn: day });
+  const mine = await gotIt(seen);
+  expect(await ids()).toEqual([mine, first]);
+  // Someone who already knew of nothing newer than the first still means the same one.
+  await gotIt(seen, sam);
+  expect(await ids()).toEqual([mine, first]);
+});
+
+test('Got it is kept whichever of several arrivals was corrected', async () => {
+  const older = await order();
+  on('2026-02-06');
+  await arrive(older);
+  const newer = await order();
+  on('2026-02-08');
+  await arrive(newer);
+  const seen = await item();
+  await put(older, { kind: 'dates', arrivedOn: '2026-02-08' });
+  await put(newer, { kind: 'dates', arrivedOn: '2026-02-07' });
+  const mine = await gotIt(seen);
+  expect(await ids()).toEqual([mine, newer, older]);
 });
