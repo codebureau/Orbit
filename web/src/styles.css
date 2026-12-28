@@ -759,6 +759,7 @@ button {
   align-items: center;
   gap: 0.25rem 0.5rem;
   min-width: 0;
+  min-height: 48px;
 }
 
 /* A thumb is the same size however large the text is. */
@@ -766,7 +767,6 @@ button {
   width: 48px;
   height: 48px;
   align-self: flex-start;
-  margin-top: calc((min(1.5rem, 8.75vw) * 1.25 - 48px) / 2);
 }
 
 .sheet header::before {
