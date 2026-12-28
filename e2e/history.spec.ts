@@ -171,6 +171,14 @@ test('who an order is from and what it cost: said, remembered and changed', asyn
 }, info) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/');
+  const { households } = await (await page.request.get('/api/session')).json();
+  const home = `/api/households/${households[0].id}`;
+  const [other, order] = [randomUUID(), randomUUID()];
+  const data = { ago: 0 };
+  await page.request.post(`${home}/tracked`, { data: { ...data, id: other, name: 'Dusters' } });
+  await page.request.post(`${home}/items/${other}/orders`, { data: { ...data, id: order } });
+  await page.request.put(`${home}/orders/${order}/arrived`, { data: { ...data, daysAgo: 0 } });
+  await page.reload();
   await track(page, 'Scouring pads', 'Something I buy');
   await pick(page, 'Close');
   await page.getByRole('button', { name: 'Running low', exact: true }).click();
@@ -200,7 +208,7 @@ test('who an order is from and what it cost: said, remembered and changed', asyn
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await card.getByRole('button', { name: /^Arrived/ }).click();
   await expect(card).toHaveCount(0);
-  // Asked once, and it can be taken back.
+  // Asked once, about this one even if something else came today, and it can be taken back.
   const timing = page.getByRole('group', { name: 'Did Scouring pads come in time?' });
   await page.screenshot({ path: info.outputPath('timing.png'), animations: 'disabled' });
   await page.waitForTimeout(450);
@@ -259,6 +267,13 @@ test('Orbit offers to change the timing, and changes nothing unless told to', as
     await send('PUT', `/orders/${order}/facts/supplier`, { value: 'Example Homewares' });
   }
   await page.reload();
+  // One thing at a time: whatever has just arrived comes first.
+  const timing = page.getByRole('group', { name: /come in time/ });
+  await expect(page.locator('.asking')).toBeVisible();
+  while (await timing.isVisible()) {
+    await timing.getByRole('button', { name: 'Not sure' }).click();
+    await page.waitForTimeout(450);
+  }
   const lead = page.getByRole('group', { name: /^Lamp oil usually takes about 6 days/ });
   await lead.getByRole('button', { name: 'Keep 3 days' }).click();
   await expect(lead).toHaveCount(0);

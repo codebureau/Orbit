@@ -486,6 +486,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const oneAsk = (about: Item[]) => (
     <OneAsk
       items={about}
+      first={picked}
       today={today}
       onSay={(said, text, back) => act(said, { text, undo: () => act(back) })}
     />

@@ -54,13 +54,22 @@ export const hasTiming = ({ got }: { got?: boolean }, kind: string | null) =>
   !got && kind !== 'service';
 
 /** What has just arrived without anyone saying how its timing went. Asked until the day after. */
-export function justArrived(items: Item[], today: DateOnly): { item: Item; one: Past } | undefined {
+export function justArrived(
+  items: Item[],
+  today: DateOnly,
+  /** The Item to ask about before any other. */
+  first?: string,
+): { item: Item; one: Past } | undefined {
   const yesterday = addDays(today, -1);
   const day = ({ arrivedOn }: Past) => arrivedOn ?? '';
   return items
     .flatMap((item) => (item.past ?? []).map((one) => ({ item, one })))
     .filter(({ item, one }) => day(one) >= yesterday && !one.timing && hasTiming(one, item.kind))
-    .sort((a, b) => day(b.one).localeCompare(day(a.one)))[0];
+    .sort(
+      (a, b) =>
+        Number(b.item.id === first) - Number(a.item.id === first) ||
+        day(b.one).localeCompare(day(a.one)),
+    )[0];
 }
 
 /** The fact as it should be kept, or undefined if it isn't one. Null takes it back. */

@@ -15,13 +15,15 @@ type Doing = Without<ItemChange>;
 interface Props {
   /** Those it may be about. */
   items: Item[];
+  /** The one last touched, which comes before the rest. */
+  first?: string;
   today: string;
   onSay: (said: Doing[], text: string, back: Doing[]) => void;
 }
 
 /** The one thing most worth asking about timing, if any. More would crowd out what needs doing. */
-export function OneAsk({ items, today, onSay }: Props) {
-  const { item, one } = justArrived(items, today) ?? {};
+export function OneAsk({ items, first, today, onSay }: Props) {
+  const { item, one } = justArrived(items, today, first) ?? {};
   if (item && one) {
     const timing = (value: Timing | null): Doing[] => [
       { kind: 'fact', itemId: item.id, orderId: one.id, what: 'timing', value },
@@ -39,7 +41,8 @@ export function OneAsk({ items, today, onSay }: Props) {
       </div>
     );
   }
-  const [offer] = items.flatMap((each) => suggest(each) ?? []);
+  const offers = items.flatMap((each) => suggest(each) ?? []);
+  const offer = offers.find(({ id }) => id === first) ?? offers[0];
   const about = items.find(({ id }) => id === offer?.id);
   if (!offer || !about) return null;
   const { ask, yes, no } = suggestionWords(offer);
