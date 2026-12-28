@@ -17,29 +17,49 @@ export interface Advice {
   soon: boolean;
   headline: string;
   detail: string;
+  /** The headline alone would sound like something someone had noticed. */
+  estimated?: boolean;
 }
 
-/** What to tell someone about an Item that is Running low. `leadDays` 0 means bought locally. */
-export function advise(low: RunningLow, leadDays: number | null, today: DateOnly): Advice {
+/** The headline where there is no room for the detail, which is what says it is an estimate. */
+export const inShort = ({ headline, estimated }: Pick<Advice, 'headline' | 'estimated'>) =>
+  estimated ? `${headline} (estimate)` : headline;
+
+/**
+ * What to tell someone about an Item that is Running low. `leadDays` 0 means bought locally.
+ * `estimated`: nobody has noticed. This is only what Orbit works out, and says so.
+ */
+export function advise(
+  low: RunningLow,
+  leadDays: number | null,
+  today: DateOnly,
+  estimated = false,
+): Advice {
   const neededBy = addDays(low.noticedOn, low.lastsDays);
   const actBy = leadDays === null ? undefined : addDays(neededBy, -leadDays);
   const soon = daysFrom(today, actBy ?? neededBy) < 7;
-  const runsOut = `${sentence(willRunOut(neededBy, today))}.`;
+  const runsOut = estimated
+    ? `Estimated to run out ${about(neededBy, today)}.`
+    : `${sentence(willRunOut(neededBy, today))}.`;
   const say = (headline: string, detail: string): Advice => ({
     neededBy,
     actBy,
     soon,
     headline,
     detail,
+    ...(estimated && !headline.startsWith('may ') && { estimated }),
   });
 
   if (daysFrom(today, neededBy) < 0) {
-    const expected = `Expected to run out ${dayName(neededBy, today)}.`;
-    if (leadDays === 0) return say('probably run out', `${expected} Buy it today.`);
-    return say('probably run out', `${expected} Buy it locally, or order today.`);
+    const headline = estimated ? 'may have run out' : 'probably run out';
+    const expected = `${estimated ? 'Estimated' : 'Expected'} to run out ${dayName(neededBy, today)}.`;
+    if (leadDays === 0) return say(headline, `${expected} Buy it today.`);
+    return say(headline, `${expected} Buy it locally, or order today.`);
   }
   if (leadDays === null || actBy === undefined) {
-    return say(willRunOut(neededBy, today), '');
+    return estimated
+      ? say(`may run out ${about(neededBy, today)}`, 'That is an estimate.')
+      : say(willRunOut(neededBy, today), '');
   }
   if (leadDays === 0) return say(`buy ${by(actBy, today)}`, runsOut);
   if (daysFrom(today, actBy) < 0) {
@@ -56,10 +76,35 @@ function willRunOut(date: DateOnly, today: DateOnly): string {
   return `${near ? 'probably runs out' : 'runs out about'} ${dayName(date, today)}`;
 }
 
-function duration(days: number): string {
+/** "about Monday", but "today" and "tomorrow" as they are. */
+export function about(date: DateOnly, today: DateOnly): string {
+  const near = Math.abs(daysFrom(today, date)) < 2;
+  return `${near ? '' : 'about '}${dayName(date, today)}`;
+}
+
+const NUMBERS = [
+  'no',
+  'one',
+  'two',
+  'three',
+  'four',
+  'five',
+  'six',
+  'seven',
+  'eight',
+  'nine',
+  'ten',
+];
+
+export function duration(days: number): string {
   if (days === 1) return 'a day';
   if (days === 7) return 'a week';
-  return days === 14 ? 'two weeks' : `${days} days`;
+  if (days === 30) return 'a month';
+  if (days === 365) return 'a year';
+  const count = (size: number) => NUMBERS[days / size] ?? days / size;
+  if (days > 0 && days % 30 === 0) return `${count(30)} months`;
+  if (days > 0 && days % 7 === 0) return `${count(7)} weeks`;
+  return `${days} days`;
 }
 
 function by(date: DateOnly, today: DateOnly): string {

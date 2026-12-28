@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Item } from '../src/api.ts';
+import { askArrived } from '../src/onItsWay.ts';
 import { dueNow, nudge, summary } from '../src/reminders.ts';
 
 const kinds = (zone: string, at: string) => dueNow(zone, new Date(at)).map(({ kind }) => kind);
@@ -35,7 +36,13 @@ const item = (name: string, lastsDays: number | null, leadDays: number | null = 
   name,
   leadDays,
   usualDays: 7,
+  kind: null,
+  orderLasts: null,
+  pack: null,
+  packs: null,
+  supply: null,
   low: lastsDays === null ? null : { id: `low ${name}`, noticedOn: today, lastsDays },
+  order: null,
 });
 
 test('the summary says one thing in full, or lists several with the soonest first', () => {
@@ -43,11 +50,23 @@ test('the summary says one thing in full, or lists several with the soonest firs
   expect(summary([item('Cat litter', 7), item('Tea', null)], today)).toEqual({
     title: 'Cat litter: order by Friday',
     body: 'Runs out about Mon 9 Mar. Usually takes about 3 days to arrive.',
+    canOrder: { itemId: 'Cat litter', label: 'Ordered' },
   });
   expect(summary([item('Cat litter', 7), item('Tea', 3), item('Soap', 5, null)], today)).toEqual({
     title: '3 things need you',
     body: 'Tea: order today\nCat litter: order by Friday\nSoap: runs out about Saturday',
   });
+});
+
+test('a list says which of it is only estimated', () => {
+  const estimated = {
+    ...item('Bin bags', null),
+    orderLasts: 60,
+    supply: { on: today, left: 8, orders: 0 },
+  };
+  expect(summary([estimated, item('Tea', 3)], today)?.body).toBe(
+    'Tea: order today\nBin bags: order by Saturday (estimate)',
+  );
 });
 
 test('a long summary is cut short, so it always fits in one message', () => {
@@ -82,10 +101,43 @@ test('the nudge is only for the Act by date itself', () => {
   expect(nudge(tea, '2026-03-06')).toEqual({
     title: 'Last day for Tea',
     body: 'Order today. Runs out about Monday. Usually takes about 3 days to arrive.',
+    canOrder: { itemId: 'Tea', label: 'Ordered' },
   });
   expect(nudge(tea, '2026-03-07')).toBeUndefined();
   expect(nudge(item('Tea', null), today)).toBeUndefined();
   // Without a Lead time there is no Act by date.
   expect(nudge(item('Tea', 0, null), today)).toBeUndefined();
   expect(nudge(item('Milk', 0, 0), today)?.body).toMatch(/^Buy today\./);
+  expect(nudge(item('Milk', 0, 0), today)).not.toHaveProperty('canOrder');
+});
+
+const onOrder = (name: string, lastsDays: number, leadDays: number | null = 3): Item => ({
+  ...item(name, lastsDays, leadDays),
+  order: { id: `order ${name}`, orderedOn: today, expectedOn: null },
+});
+
+test('something On its way is not mentioned, even on its last day', () => {
+  for (const day of ['2026-03-02', '2026-03-05', '2026-03-06']) {
+    expect(summary([onOrder('Tea', 3)], day)).toBeUndefined();
+    expect(nudge(onOrder('Tea', 3), day)).toBeUndefined();
+    expect(nudge(onOrder('Tea', 3), day, true)).toBeUndefined();
+  }
+});
+
+test('it asks whether something late has arrived only in the summary meant to', () => {
+  const tea = onOrder('Tea', 3);
+  const asking = new Set(['order Tea']);
+  expect(askArrived(tea, '2026-03-06')).toBe(false);
+  expect(askArrived(tea, '2026-03-07')).toBe(true);
+  expect(askArrived(tea, '2026-03-20')).toBe(true);
+  // Without a Lead time nothing was expected.
+  expect(askArrived(onOrder('Tea', 3, null), '2026-03-20')).toBe(false);
+  expect(askArrived(item('Tea', 3), '2026-03-20')).toBe(false);
+  expect(summary([tea], '2026-03-07')).toBeUndefined();
+  expect(summary([tea], '2026-03-07', false, asking)).toEqual({
+    title: 'Tea: has it arrived?',
+    body: 'It was expected about Thu 5 Mar.',
+  });
+  // Someone has since said it takes longer.
+  expect(summary([{ ...tea, leadDays: 14 }], '2026-03-07', false, asking)).toBeUndefined();
 });

@@ -12,7 +12,7 @@ service sees only that this server sent something to that device, and when.
 ## Consequences
 
 - The server needs to reach the internet to send. The phone receives a notification away from home
-  without the VPN, but opening Orbit or tapping Remind me later still needs it.
+  without the VPN, but opening Orbit or tapping one of its buttons still needs it.
 - The server only contacts known push services, because the address comes from the phone. A browser
   that uses another one can't have notifications until it is added in `server/src/push.ts`.
 - The server's push identity is made once and kept in the database. If it is lost,

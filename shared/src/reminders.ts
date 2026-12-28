@@ -1,6 +1,8 @@
 import type { Item } from './api.ts';
 import { type DateOnly, daysFrom } from './dates.ts';
-import { advise, sentence } from './runningLow.ts';
+import { onItsWay } from './onItsWay.ts';
+import { type Advice, inShort, sentence } from './runningLow.ts';
+import { attention } from './supply.ts';
 
 export type ReminderKind = 'summary' | 'nudge';
 
@@ -15,6 +17,15 @@ const MOST_LINES = 5;
 export interface Message {
   title: string;
   body: string;
+  /** The one Item it is about, if Ordered would deal with it, and what that button says. */
+  canOrder?: { itemId: string; label: string };
+}
+
+interface Line {
+  item: Item;
+  name: string;
+  advice: Pick<Advice, 'headline' | 'detail'>;
+  day: DateOnly;
 }
 
 /** Reminders that may be sent now, and for how many more minutes. */
@@ -35,28 +46,42 @@ export function dueNow(timeZone: string, now: Date): { kind: ReminderKind; minut
 /**
  * The Daily summary: everything to act on within the week, or nothing. Once the day to act has gone
  * it is left out, because overdue Items show only in the app. One the Person asked to have again also
- * mentions what became overdue at midnight.
+ * mentions what became overdue at midnight. Something On its way needs nothing, unless this is the one
+ * summary that asks whether it has arrived: `asking` has the ids of those orders.
  */
-export function summary(items: Item[], today: DateOnly, askedFor = false): Message | undefined {
+export function summary(
+  items: Item[],
+  today: DateOnly,
+  askedFor = false,
+  asking: ReadonlySet<string> = new Set(),
+): Message | undefined {
   const earliest = askedFor ? -1 : 0;
   const lines = items
-    .flatMap((item) => {
-      if (!item.low) return [];
-      const advice = advise(item.low, item.leadDays, today);
+    .flatMap((item): Line[] => {
+      if (item.order) {
+        const waiting = onItsWay({ ...item, order: item.order }, today);
+        const ask = asking.has(item.order.id) && waiting.late;
+        return ask
+          ? [{ item, name: item.name, advice: waiting, day: waiting.expectedOn ?? today }]
+          : [];
+      }
+      const advice = attention(item, today);
+      if (!advice) return [];
       const day = advice.actBy ?? advice.neededBy;
       if (!advice.soon || daysFrom(today, day) < earliest) return [];
-      return [{ name: item.name, advice, day }];
+      return [{ item, name: item.name, advice, day }];
     })
     .sort((a, b) => a.day.localeCompare(b.day));
   const [first] = lines;
   if (!first) return undefined;
   if (lines.length === 1) {
-    return { title: `${first.name}: ${first.advice.headline}`, body: first.advice.detail };
+    const { item, name, advice } = first;
+    return { title: `${name}: ${advice.headline}`, body: advice.detail, ...canOrder(item) };
   }
   return {
     title: `${lines.length} things need you`,
     body: [
-      ...lines.slice(0, MOST_LINES).map(({ name, advice }) => `${name}: ${advice.headline}`),
+      ...lines.slice(0, MOST_LINES).map(({ name, advice }) => `${name}: ${inShort(advice)}`),
       ...(lines.length > MOST_LINES ? [`And ${lines.length - MOST_LINES} more`] : []),
     ].join('\n'),
   };
@@ -67,16 +92,22 @@ export function summary(items: Item[], today: DateOnly, askedFor = false): Messa
  * Person asked to have again arrives even if that day has since ended.
  */
 export function nudge(item: Item, today: DateOnly, askedFor = false): Message | undefined {
-  if (!item.low) return undefined;
-  const advice = advise(item.low, item.leadDays, today);
-  if (!advice.actBy) return undefined;
+  const advice = attention(item, today);
+  if (!advice?.actBy) return undefined;
   const left = daysFrom(today, advice.actBy);
   if (askedFor && left < 0) {
-    return { title: `${item.name}: ${advice.headline}`, body: advice.detail };
+    return { title: `${item.name}: ${advice.headline}`, body: advice.detail, ...canOrder(item) };
   }
   if (left !== 0) return undefined;
   return {
     title: `Last day for ${item.name}`,
     body: `${sentence(advice.headline)}. ${advice.detail}`,
+    ...canOrder(item),
   };
 }
+
+/** Not for something bought locally, or already On its way. */
+const canOrder = (item: Item) =>
+  item.order || item.leadDays === 0
+    ? {}
+    : { canOrder: { itemId: item.id, label: item.kind === 'service' ? 'Booked' : 'Ordered' } };

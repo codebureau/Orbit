@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { addDays, dayName, daysFrom, todayIn } from '../src/dates.ts';
-import { advise } from '../src/runningLow.ts';
+import { advise, duration } from '../src/runningLow.ts';
 
 test('today is the date in the Household, not in UTC', () => {
   const now = new Date('2026-03-01T20:00:00Z');
@@ -89,4 +89,20 @@ test('it needs attention within a week of the day to act', () => {
   expect(advise(slow, 7, '2026-03-02').soon).toBe(false);
   expect(advise(slow, 7, '2026-03-02').detail).toContain('takes about a week to arrive');
   expect(advise(slow, 7, '2026-03-03').soon).toBe(true);
+});
+
+test('a length of time is said the way people say it', () => {
+  const said = [1, 3, 7, 14, 30, 35, 42, 60, 84, 365].map(duration);
+  expect(said).toEqual([
+    'a day',
+    '3 days',
+    'a week',
+    'two weeks',
+    'a month',
+    'five weeks',
+    'six weeks',
+    'two months',
+    '12 weeks',
+    'a year',
+  ]);
 });

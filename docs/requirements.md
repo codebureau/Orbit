@@ -27,14 +27,19 @@ built around that moment.
 - Lead time is one value per Item, not per supplier.
 - An Item records its pack size, usual order quantity, and either measured use (Portions per
   Routine) or a rough "an order lasts about this long".
+- Without Portions, Supply is estimated from when an order last came, how long one lasts, and roughly
+  how much was left. Time to order is then a week before Act by.
+- An Item can be removed. What was recorded about it is kept.
 
 ### Ordering
 
 - **Ordered** stops reminders and moves the Item to **On its way**. Supplier and price are optional.
-- **Arrived** records the real date. **Got it** does both at once for a shop purchase.
+- **Arrived** records the real date. Tapped after the day it was expected, it asks which day, and "Not
+  sure" leaves the date unknown. **Got it** does both at once for a shop purchase.
 - If Arrived isn't recorded a couple of days after it was expected, the Daily summary asks once. If
   ignored, the date stays unknown.
-- Services say Booked and Done.
+- Services say Booked and Done. The next is due a set time after the last was done, or on a given day.
+- An order or booking can be given its own day, which is then used instead of the Lead time.
 
 ### Routines
 

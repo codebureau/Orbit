@@ -1,0 +1,296 @@
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import type { Item } from '../../shared/src/api.ts';
+import { daysFrom } from '../../shared/src/dates.ts';
+import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
+import type { Advice } from '../../shared/src/runningLow.ts';
+import { standing, usually } from '../../shared/src/supply.ts';
+import { Choices } from './Choices.tsx';
+import { DayAsk } from './DayAsk.tsx';
+import { DUE_LABEL, LEFT_LABEL, leadQuestion, leftChoices } from './questions.ts';
+
+const LASTS = [
+  { value: 3, label: 'A few days' },
+  { value: 7, label: 'A week' },
+  { value: 14, label: 'Two weeks' },
+];
+
+/** `low` is null if nobody has noticed, and this is only an estimate. */
+export type NeedingItem = Item & { advice: Advice };
+export type ComingItem = Item & { order: NonNullable<Item['order']>; waiting: Waiting };
+
+interface CardProps {
+  name: string;
+  headline: string;
+  detail: string;
+  open: boolean;
+  /** Asking something without being opened. */
+  asking?: boolean;
+  /** Something about it is still only on this phone. */
+  unsent: boolean;
+  onToggle: () => void;
+  onSetUp: () => void;
+}
+
+/** One Item. `questions` sit above the buttons; the likely next action comes first in `actions`. */
+function Card({
+  id,
+  questions,
+  actions,
+  ...props
+}: CardProps & { id: string; questions: ReactNode; actions: ReactNode }) {
+  const { name, headline, detail, open, asking = false, unsent, onToggle, onSetUp } = props;
+  const element = useRef<HTMLElement>(null);
+
+  // A card that has just grown may be under the button at the bottom.
+  const grown = open || asking;
+  useEffect(() => {
+    if (grown) element.current?.scrollIntoView({ block: 'center' });
+  }, [grown]);
+
+  return (
+    <section
+      ref={element}
+      className="card"
+      aria-label={name}
+      style={{ viewTransitionName: `item-${id}` }}
+    >
+      <h3>
+        {name}: {headline}
+      </h3>
+      {detail && <p>{detail}</p>}
+      {unsent && <p className="unsent">Not sent yet</p>}
+      {questions}
+      <div className="row">
+        {actions}
+        {open && (
+          <button className="chip" type="button" aria-label={`Set up: ${name}`} onClick={onSetUp}>
+            Set up
+          </button>
+        )}
+        <button
+          className="quiet"
+          type="button"
+          aria-expanded={open}
+          aria-label={`${open ? 'Close' : 'Change'}: ${name}`}
+          onClick={onToggle}
+        >
+          {open ? 'Close' : 'Change'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+type Common = Pick<CardProps, 'open' | 'unsent' | 'onToggle' | 'onSetUp'> & {
+  onLead: (days: number) => void;
+};
+
+interface NeedingProps extends Common {
+  item: NeedingItem;
+  today: string;
+  onLasts: (days: number) => void;
+  /** What there is will last this long, so the estimate was wrong. */
+  onLeft: (days: number) => void;
+  onOrdered: () => void;
+  onGotIt: () => void;
+}
+
+export function NeedingCard({
+  item,
+  today,
+  onLasts,
+  onLeft,
+  onLead,
+  onOrdered,
+  onGotIt,
+  ...common
+}: NeedingProps) {
+  const { open } = common;
+  const local = item.leadDays === 0;
+  const service = item.kind === 'service';
+  const [ordered, gotIt] = service ? ['Booked', 'Done'] : ['Ordered', 'Got it'];
+  return (
+    <Card
+      id={item.id}
+      name={item.name}
+      headline={item.advice.headline}
+      detail={[item.advice.detail, usually(item)].filter(Boolean).join(' ')}
+      {...common}
+      questions={
+        <>
+          {open && item.low && (
+            <Choices
+              label={
+                service
+                  ? 'How long can it wait from when you noticed?'
+                  : 'How long will it last from when you noticed?'
+              }
+              options={LASTS}
+              chosen={item.low.lastsDays}
+              onChoose={onLasts}
+            />
+          )}
+          {open && !item.low && service && (
+            <DayAsk
+              label={DUE_LABEL}
+              from={today}
+              chosen={item.advice.neededBy}
+              onChoose={(day) => onLeft(daysFrom(today, day))}
+            />
+          )}
+          {open && !item.low && !service && (
+            <Choices
+              label={LEFT_LABEL}
+              options={item.orderLasts ? leftChoices(item.orderLasts) : LASTS}
+              onChoose={onLeft}
+            />
+          )}
+          {(open || item.leadDays === null) && (
+            <Choices {...leadQuestion(item.kind)} chosen={item.leadDays} onChoose={onLead} />
+          )}
+        </>
+      }
+      actions={
+        <>
+          {!local && (
+            <button
+              className="primary"
+              type="button"
+              aria-label={`${ordered}: ${item.name}`}
+              onClick={onOrdered}
+            >
+              {ordered}
+            </button>
+          )}
+          <button
+            className={local ? 'primary' : 'chip'}
+            type="button"
+            aria-label={`${gotIt}: ${item.name}`}
+            onClick={onGotIt}
+          >
+            {gotIt}
+          </button>
+        </>
+      }
+    />
+  );
+}
+
+interface ComingProps extends Common {
+  item: ComingItem;
+  today: string;
+  onExpected: (day: string) => void;
+  onArrived: (daysAgo: number | null) => void;
+  onNotOrdered: () => void;
+}
+
+export function ComingCard({
+  item,
+  today,
+  onLead,
+  onExpected,
+  onArrived,
+  onNotOrdered,
+  ...common
+}: ComingProps) {
+  const [asking, setAsking] = useState(false);
+  const { open } = common;
+  // Late to be recorded, so today would be a guess.
+  const { late } = item.waiting;
+  const service = item.kind === 'service';
+  const arrived = service ? 'Done' : 'Arrived';
+  const { expectedOn } = item.order;
+  const lead = leadQuestion(item.kind);
+  return (
+    <Card
+      id={item.id}
+      name={item.name}
+      {...item.waiting}
+      {...common}
+      asking={asking && late}
+      questions={
+        <>
+          {(open || (asking && late)) && (
+            <Choices
+              label={service ? 'When was it done?' : 'When did it arrive?'}
+              options={arrivalChoices(item.order, today)}
+              onChoose={onArrived}
+            />
+          )}
+          {(open || (service && !expectedOn)) && (
+            <DayAsk
+              label={service ? 'When is it booked for?' : 'Have they said which day?'}
+              from={item.order.orderedOn}
+              chosen={expectedOn}
+              onChoose={onExpected}
+            />
+          )}
+          {!service && (open || (item.leadDays === null && !expectedOn)) && (
+            <Choices
+              label={lead.label}
+              options={lead.options.filter(({ value }) => value > 0)}
+              chosen={item.leadDays}
+              onChoose={onLead}
+            />
+          )}
+          {open && (
+            <div className="row">
+              <button className="quiet" type="button" onClick={onNotOrdered}>
+                {service ? 'Not booked after all' : 'Not ordered after all'}
+              </button>
+            </div>
+          )}
+        </>
+      }
+      actions={
+        !(open && late) && (
+          <button
+            className="primary"
+            type="button"
+            aria-label={`${arrived}: ${item.name}`}
+            aria-expanded={late ? asking : undefined}
+            onClick={() => (late ? setAsking(!asking) : onArrived(0))}
+          >
+            {arrived}
+          </button>
+        )
+      }
+    />
+  );
+}
+
+interface RestingProps {
+  item: Item;
+  today: string;
+  onReport: () => void;
+  onSetUp: () => void;
+}
+
+/** Something that needs nothing now. Only the Orbit view shows one. */
+export function RestingCard({ item, today, onReport, onSetUp }: RestingProps) {
+  return (
+    <section className="card" aria-label={item.name}>
+      <h3>
+        {item.name}: {standing(item, today)}
+      </h3>
+      <div className="row">
+        <button
+          className="chip"
+          type="button"
+          aria-label={`Set up: ${item.name}`}
+          onClick={onSetUp}
+        >
+          Set up
+        </button>
+        <button
+          className="quiet"
+          type="button"
+          aria-label={`${item.kind === 'service' ? 'Needed soon' : 'Running low'}: ${item.name}`}
+          onClick={onReport}
+        >
+          {item.kind === 'service' ? 'Needed soon' : 'Running low'}
+        </button>
+      </div>
+    </section>
+  );
+}

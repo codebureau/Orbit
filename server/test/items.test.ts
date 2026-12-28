@@ -388,7 +388,7 @@ test('a late report does not bring back something since dealt with', async () =>
 });
 
 test('nothing in another Household can be seen or changed', async () => {
-  const [theirItem, theirLow] = [randomUUID(), randomUUID()];
+  const [theirItem, theirLow, theirOrder] = [randomUUID(), randomUUID(), randomUUID()];
   db.exec(`
     INSERT INTO person VALUES ('sam', 'Sam', '2026-03-02');
     INSERT INTO household VALUES ('other', 'Other House', 'Europe/London', '2026-03-02');
@@ -398,10 +398,15 @@ test('nothing in another Household can be seen or changed', async () => {
     INSERT INTO running_low
       (id, item_id, noticed_on, lasts_days, lasts_set_by, reported_at, reported_by, added_item)
       VALUES ('${theirLow}', '${theirItem}', '2026-03-02', 7, 'sam', '2026-03-02', 'sam', 1);
+    INSERT INTO item_order (id, item_id, ordered_on, ordered_at, ordered_by)
+      VALUES ('${theirOrder}', '${theirItem}', '2026-03-02', '2026-03-02', 'sam');
   `);
   const everything = () => [
     db.prepare('SELECT * FROM item').all(),
     db.prepare('SELECT * FROM running_low').all(),
+    db.prepare('SELECT * FROM item_order').all(),
+    db.prepare('SELECT * FROM item_answer').all(),
+    db.prepare('SELECT * FROM supply_check').all(),
   ];
   const before = everything();
   expect((await send('GET', '/items')).json()).toEqual([]);
@@ -413,6 +418,17 @@ test('nothing in another Household can be seen or changed', async () => {
     ['PUT', `/running-low/${theirLow}/got-it`, { ago: 0 }],
     ['DELETE', `/running-low/${theirLow}/got-it`, { ago: 0 }],
     ['DELETE', `/running-low/${theirLow}`],
+    ['PUT', `/items/${theirItem}/answers/packs`, { value: 2, ago: 0 }],
+    ['POST', `/items/${theirItem}/supply`, { id: randomUUID(), days: 3, ago: 0 }],
+    ['PUT', `/items/${theirItem}/removed`, { ago: 0 }],
+    ['DELETE', `/items/${theirItem}/removed`],
+    ['POST', '/tracked', { id: theirItem, name: 'Mine now', ago: 0 }],
+    ['POST', `/items/${theirItem}/orders`, { id: randomUUID(), ago: 0 }],
+    ['PUT', `/orders/${theirOrder}/arrived`, { daysAgo: 0, ago: 0 }],
+    ['DELETE', `/orders/${theirOrder}/arrived`, { ago: 0 }],
+    ['DELETE', `/orders/${theirOrder}`, { everyone: true, ago: 0 }],
+    ['PUT', `/orders/${theirOrder}/expected`, { on: '2026-03-12', ago: 0 }],
+    ['PUT', `/orders/${theirOrder}/kept`, { ago: 0 }],
   ];
   for (const [method, path, payload] of tries) {
     // Through their own Household, and by naming the other one.

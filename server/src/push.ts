@@ -11,6 +11,11 @@ export interface Push {
   tag: string;
   /** Set if it can be put off. */
   reminderId?: string;
+  /**
+   * Set if Ordered can be tapped on it: what the phone sends, and whose phone it was sent to. The id
+   * is made here so that trying again after a lost answer records one order.
+   */
+  order?: { url: string; id: string; personId: string; label: string };
 }
 
 /**

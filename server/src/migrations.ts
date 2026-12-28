@@ -133,4 +133,82 @@ export const migrations: readonly string[] = [
   `
   ALTER TABLE device_code ADD COLUMN device_id TEXT REFERENCES device (id);
   `,
+  // 7: orders
+  `
+  CREATE TABLE item_order (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL REFERENCES item (id),
+    ordered_on TEXT NOT NULL,
+    ordered_at TEXT NOT NULL,
+    ordered_by TEXT NOT NULL REFERENCES person (id),
+    -- The day it arrived. Null with an arrived_at means nobody was sure.
+    arrived_on TEXT,
+    -- When someone said it had arrived.
+    arrived_at TEXT,
+    arrived_by TEXT REFERENCES person (id),
+    -- The report its arrival dealt with, so undoing one brings back the other.
+    low_id TEXT REFERENCES running_low (id),
+    undone_at TEXT,
+    undone_by TEXT REFERENCES person (id),
+    -- When someone last said it was ordered after all.
+    kept_at TEXT
+  ) STRICT;
+  -- An Item is On its way once at a time, however many people order it.
+  CREATE UNIQUE INDEX item_order_current ON item_order (item_id)
+    WHERE arrived_at IS NULL AND undone_at IS NULL;
+  CREATE INDEX item_order_item ON item_order (item_id);
+  -- A row means that Person has been asked whether it arrived, in that summary.
+  CREATE TABLE arrival_question (
+    order_id TEXT NOT NULL REFERENCES item_order (id),
+    person_id TEXT NOT NULL REFERENCES person (id),
+    reminder_id TEXT NOT NULL REFERENCES reminder (id),
+    PRIMARY KEY (order_id, person_id)
+  ) STRICT, WITHOUT ROWID;
+  `,
+  // 8: setting up an Item, and what its Supply is estimated from
+  `
+  CREATE TABLE item_answer (
+    item_id TEXT NOT NULL REFERENCES item (id),
+    question TEXT NOT NULL,
+    -- Null if an answer was taken back.
+    value ANY,
+    set_at TEXT NOT NULL,
+    set_by TEXT NOT NULL REFERENCES person (id),
+    PRIMARY KEY (item_id, question)
+  ) STRICT, WITHOUT ROWID;
+  -- Each time someone said how long what they had would last.
+  CREATE TABLE supply_check (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL REFERENCES item (id),
+    days INTEGER NOT NULL,
+    said_on TEXT NOT NULL,
+    said_at TEXT NOT NULL,
+    said_by TEXT NOT NULL REFERENCES person (id)
+  ) STRICT;
+  CREATE INDEX supply_check_item ON supply_check (item_id);
+  `,
+  // 9: the day given for an order, such as an appointment
+  `
+  ALTER TABLE item_order ADD COLUMN expected_on TEXT;
+  ALTER TABLE item_order ADD COLUMN expected_set_at TEXT;
+  ALTER TABLE item_order ADD COLUMN expected_set_by TEXT REFERENCES person (id);
+  `,
+  // 10: what was known at the time, so changing an answer never changes what came before it
+  `
+  CREATE TABLE past_answer (
+    item_id TEXT NOT NULL REFERENCES item (id),
+    question TEXT NOT NULL,
+    set_at TEXT NOT NULL,
+    value ANY,
+    PRIMARY KEY (item_id, question, set_at)
+  ) STRICT, WITHOUT ROWID;
+  -- When earlier ones changed is not known, so these count as always having been so.
+  INSERT INTO past_answer SELECT item_id, question, '', value FROM item_answer;
+  -- When nobody was sure which day it arrived, the day estimated then.
+  ALTER TABLE item_order ADD COLUMN arrived_about TEXT;
+  `,
+  // 11: the Person whose order it is took it back while someone else's stood
+  `
+  ALTER TABLE item_order ADD COLUMN given_up INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

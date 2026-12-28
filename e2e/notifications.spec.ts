@@ -59,6 +59,8 @@ interface Worker {
   fetch: (url: string, options?: RequestInit) => Promise<Response>;
   shown: Shown[];
   asked: string[];
+  /** What was sent with the last one. */
+  body?: unknown;
   closed: number;
   /** The reminder already showing, if any. */
   earlier?: string;
@@ -111,32 +113,42 @@ async function theWorker(page: Page) {
           how === 'hangs' ? new Promise(() => {}) : Promise.reject(new Error('Not supported'));
       }, how),
     shown: () => worker.evaluate(() => (globalThis as unknown as Worker).shown),
-    /** Presses Remind me later, with the server answering like this, or never for 0. */
-    later: (status: number) =>
-      worker.evaluate((status) => {
-        const self = globalThis as unknown as Worker;
-        self.fetch = async (url, options) => {
-          self.asked.push(`${options?.method} ${url}`);
-          if (status === 0) {
-            // Never answers, so only giving up ends it.
-            await new Promise((_, reject) => {
-              options?.signal?.addEventListener('abort', () => reject(new Error('Gave up')));
-            });
-          }
-          return new Response(null, { status });
-        };
-        const data = {
-          title: 'Last day for Tea',
-          body: 'Order today.',
-          tag: 'nudge tea',
-          reminderId: 'a-reminder',
-        };
-        const notification = { data, close: () => self.closed++ };
-        const click = new Event('notificationclick');
-        self.dispatchEvent(
-          Object.assign(click, { action: 'later', notification, waitUntil: () => {} }),
-        );
-      }, status),
+    /** Presses a button, with the server answering like this, or never for 0. */
+    press: (action: 'later' | 'ordered', status: number) =>
+      worker.evaluate(
+        ({ action, status }) => {
+          const self = globalThis as unknown as Worker;
+          self.fetch = async (url, options) => {
+            self.asked.push(`${options?.method} ${url}`);
+            self.body = options?.body;
+            if (status === 0) {
+              // Never answers, so only giving up ends it.
+              await new Promise((_, reject) => {
+                options?.signal?.addEventListener('abort', () => reject(new Error('Gave up')));
+              });
+            }
+            return new Response(null, { status });
+          };
+          const order = {
+            url: '/api/orders-here',
+            id: 'an-order',
+            personId: 'alex',
+            label: 'Ordered',
+          };
+          const data = {
+            order,
+            title: 'Last day for Tea',
+            body: 'Order today.',
+            tag: 'nudge tea',
+            reminderId: 'a-reminder',
+          };
+          const notification = { data, close: () => self.closed++ };
+          const click = new Event('notificationclick');
+          self.dispatchEvent(Object.assign(click, { action, notification, waitUntil: () => {} }));
+        },
+        { action, status },
+      ),
+    body: () => worker.evaluate(() => (globalThis as unknown as Worker).body),
     did: () =>
       worker.evaluate(() => {
         const { asked, closed } = globalThis as unknown as Worker;
@@ -207,24 +219,39 @@ test('a browser that cannot say what is showing still shows it', async ({ page }
 });
 
 test('Remind me later tells the server, and comes straight back if it cannot', async ({ page }) => {
-  const { later, did, shown } = await theWorker(page);
-  await later(204);
+  const { press, did, shown } = await theWorker(page);
+  await press('later', 204);
   const asked = 'POST /api/reminders/a-reminder/later';
   await expect.poll(did).toEqual({ asked: [asked], closed: 1 });
-  await later(502);
+  await press('later', 502);
   await expect.poll(did).toEqual({ asked: [asked, asked], closed: 2 });
   await expect.poll(async () => (await shown()).length).toBe(1);
   expect((await shown())[0]).toMatchObject({
     title: 'Last day for Tea',
     body: expect.stringContaining("Couldn't put this off"),
-    actions: ['Remind me in 2 hours'],
+    actions: ['Ordered', 'Remind me in 2 hours'],
     result: 'shown',
   });
 });
 
+test('Ordered tells the server, and a second try sends the same order', async ({ page }) => {
+  const { press, did, shown, body } = await theWorker(page);
+  const asked = 'POST /api/orders-here';
+  await press('ordered', 502);
+  await expect.poll(async () => (await shown()).length).toBe(1);
+  expect((await shown())[0]).toMatchObject({
+    body: expect.stringContaining("Couldn't record that"),
+    actions: ['Ordered', 'Remind me in 2 hours'],
+  });
+  await press('ordered', 200);
+  await expect.poll(did).toEqual({ asked: [asked, asked], closed: 2 });
+  expect(await body()).toBe('{"id":"an-order","ago":0}');
+  expect(await shown()).toHaveLength(1);
+});
+
 test('Remind me later does not wait for ever for a server that never answers', async ({ page }) => {
   test.setTimeout(20_000);
-  const { later, shown } = await theWorker(page);
-  await later(0);
+  const { press, shown } = await theWorker(page);
+  await press('later', 0);
   await expect.poll(async () => (await shown()).length, { timeout: 12_000 }).toBe(1);
 });

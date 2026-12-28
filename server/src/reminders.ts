@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { todayIn } from '../../shared/src/dates.ts';
+import { askArrived } from '../../shared/src/onItsWay.ts';
 import {
   dueNow,
   LATER_HOURS,
@@ -9,7 +10,7 @@ import {
   summary,
 } from '../../shared/src/reminders.ts';
 import { type Db, transaction } from './db.ts';
-import { itemsOf } from './items.ts';
+import { itemsOf } from './itemsOf.ts';
 import type { Send } from './push.ts';
 
 const LATER_MS = LATER_HOURS * 60 * 60 * 1000;
@@ -44,7 +45,17 @@ export function planReminders(db: Db, now: Date): void {
           kind === 'summary' ? [null] : items.map((item) => nudge(item, today) && item.id);
         const expires = new Date(now.getTime() + minutesLeft * 60_000);
         for (const itemId of about) {
-          if (itemId !== undefined) addReminder(db, person, household, kind, itemId, now, expires);
+          if (itemId === undefined) continue;
+          const id = addReminder(db, person, household, kind, itemId, now, expires);
+          if (kind !== 'summary') continue;
+          for (const { order } of items.filter((item) => askArrived(item, today))) {
+            // Only if there is a phone to ask on, and only the first time.
+            db.prepare(
+              `INSERT INTO arrival_question (order_id, person_id, reminder_id)
+               SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM reminder_device WHERE reminder_id = ?3)
+               ON CONFLICT DO NOTHING`,
+            ).run(order?.id ?? '', person, id);
+          }
         }
       });
     }
@@ -61,7 +72,7 @@ function addReminder(
   due: Date,
   expires: Date,
   askedFor = false,
-): void {
+): string {
   const id = randomUUID();
   db.prepare(
     `INSERT INTO reminder (id, person_id, household_id, kind, item_id, due_at, expires_at, asked_for)
@@ -80,6 +91,7 @@ function addReminder(
     `INSERT INTO reminder_device (reminder_id, device_id)
      SELECT ?, device_id FROM push_device JOIN device ON device.id = device_id WHERE person_id = ?`,
   ).run(id, person);
+  return id;
 }
 
 /**
@@ -107,9 +119,13 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
       const items = itemsOf(db, String(row.household_id));
       const item = items.find(({ id }) => id === row.item_id);
       const askedFor = row.asked_for === 1;
+      const asking = db
+        .prepare('SELECT order_id FROM arrival_question WHERE reminder_id = ?')
+        .all(String(row.id))
+        .map(({ order_id }) => String(order_id));
       const message: Message | undefined =
         row.kind === 'summary'
-          ? summary(items, today, askedFor)
+          ? summary(items, today, askedFor, new Set(asking))
           : item && nudge(item, today, askedFor);
       const [reminderId, deviceId] = [String(row.id), String(row.device_id)];
       if (message) {
@@ -119,7 +135,20 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
             endpoint: String(row.endpoint),
             keys: { p256dh: String(row.p256dh), auth: String(row.auth) },
           },
-          { ...message, tag: `${row.kind} ${row.item_id ?? row.household_id}`, reminderId },
+          {
+            title: message.title,
+            body: message.body,
+            tag: `${row.kind} ${row.item_id ?? row.household_id}`,
+            reminderId,
+            ...(message.canOrder && {
+              order: {
+                url: `/api/households/${row.household_id}/items/${message.canOrder.itemId}/orders`,
+                id: randomUUID(),
+                personId: String(row.person_id),
+                label: message.canOrder.label,
+              },
+            }),
+          },
           keep,
         );
         if (outcome === 'failed') return;
@@ -156,7 +185,7 @@ export function remindLater(db: Db, personId: string, reminderId: string, now: D
       .run(now.toISOString(), reminderId);
     if (asked.changes === 0) return true;
     const due = new Date(now.getTime() + LATER_MS);
-    addReminder(
+    const again = addReminder(
       db,
       personId,
       String(row.household_id),
@@ -165,6 +194,10 @@ export function remindLater(db: Db, personId: string, reminderId: string, now: D
       due,
       new Date(due.getTime() + LATER_WINDOW_MS),
       true,
+    );
+    db.prepare('UPDATE arrival_question SET reminder_id = ? WHERE reminder_id = ?').run(
+      again,
+      reminderId,
     );
     return true;
   });

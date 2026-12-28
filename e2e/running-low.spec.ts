@@ -18,7 +18,10 @@ const today = (page: Page, plus: number) =>
   );
 
 /** Cards slide to their new place, which would blur a screenshot. */
-const settled = (page: Page) => page.waitForFunction(() => document.getAnimations().length === 0);
+const settled = (page: Page) =>
+  page.waitForFunction(() =>
+    document.getAnimations().every((it) => it.effect?.getComputedTiming().endTime === Infinity),
+  );
 
 async function openSheet(page: Page) {
   await page.getByRole('button', { name: 'Running low' }).click();

@@ -109,6 +109,44 @@ export function sendChange(asking: Asking, change: Change): Promise<Item[]> {
       return send('DELETE', `/running-low/${change.lowId}/got-it`, { ago });
     case 'undoReport':
       return send('DELETE', `/running-low/${change.lowId}`);
+    case 'track':
+      return send('POST', '/tracked', { id: itemId, name: change.name, ago });
+    case 'answer':
+      return send('PUT', `/items/${itemId}/answers/${change.question}`, {
+        value: change.value,
+        ago,
+      });
+    case 'left':
+      return send('POST', `/items/${itemId}/supply`, {
+        id: change.checkId,
+        days: change.days,
+        ago,
+      });
+    case 'remove':
+      return send('PUT', `/items/${itemId}/removed`, { ago });
+    case 'undoRemove':
+      return send('DELETE', `/items/${itemId}/removed`);
+    case 'ordered':
+      return send('POST', `/items/${itemId}/orders`, { id: change.orderId, ago });
+    case 'undoOrdered':
+      return send('DELETE', `/orders/${change.orderId}`, { everyone: change.everyone, ago });
+    case 'keepOrder':
+      return send('PUT', `/orders/${change.orderId}/kept`, { ago });
+    case 'expected':
+      return send('PUT', `/orders/${change.orderId}/expected`, { on: change.on, ago });
+    case 'arrived':
+      return send('PUT', `/orders/${change.orderId}/arrived`, { daysAgo: change.daysAgo, ago });
+    case 'got':
+      return send('POST', `/items/${itemId}/got`, {
+        id: change.orderId,
+        since: change.since,
+        orders: change.orders,
+        ago,
+      });
+    case 'undoGot':
+      return send('DELETE', `/orders/${change.orderId}/got`, { ago });
+    case 'undoArrived':
+      return send('DELETE', `/orders/${change.orderId}/arrived`, { ago });
   }
 }
 

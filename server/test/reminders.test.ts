@@ -366,3 +366,114 @@ test('it keeps checking after something goes wrong', async () => {
   stop();
   complain.mockRestore();
 });
+
+test('once ordered it goes quiet, then asks once if it has not been said to arrive', async () => {
+  await turnOn('phone');
+  const tea = await low('Tea', 7);
+  await at('2026-03-06', '08:00');
+  const id = randomUUID();
+  await call('POST', `/api/households/${home}/items/${tea.id}/orders`, { id, ago: 0 });
+  // Not even what was already planned.
+  expect(await at('2026-03-06', '18:00')).toEqual([]);
+  expect(await at('2026-03-10', '08:00')).toEqual([]);
+  expect(await at('2026-03-11', '08:00')).toEqual(['phone: Tea: has it arrived?']);
+  expect(await at('2026-03-12', '08:00')).toEqual([]);
+});
+
+test('Ordered on a notification about one Item records it, once, for the Person it was sent to', async () => {
+  await turnOn('phone');
+  await turnOn('tablet', anotherDevice(alex()));
+  const tea = await low('Tea', 7);
+  await at('2026-03-06', '18:00');
+  const orders = sent.map(({ push }) => push.order);
+  expect(orders).toHaveLength(2);
+  for (const order of [...orders, orders[0]]) {
+    if (!order) throw new Error('Cannot be ordered');
+    const press = (person: string) =>
+      app.inject({
+        method: 'POST',
+        url: order.url,
+        payload: { id: order.id, ago: 0 },
+        headers: { cookie: phone, 'orbit-person': person },
+      });
+    expect((await press('someone-else')).statusCode).toBe(401);
+    const [item] = (await press(order.personId)).json();
+    expect(item).toMatchObject({ id: tea.id, order: { orderedOn: '2026-03-06' } });
+  }
+  expect(db.prepare('SELECT count(*) n FROM item_order').get()?.n).toBe(1);
+});
+
+test('one about several Items, or one bought locally, does not offer Ordered', async () => {
+  await turnOn('phone');
+  const tea = await low('Tea', 7);
+  await low('Soap', 7);
+  await at('2026-03-02', '08:00');
+  await gotIt(tea);
+  await at('2026-03-03', '08:00');
+  const [soap] = (await call('GET', `/api/households/${home}/items`)).json();
+  await call('PUT', `/api/households/${home}/items/${soap.id}/lead-time`, { days: 0, ago: 0 });
+  await at('2026-03-04', '08:00');
+  expect(sent.map(({ push }) => Boolean(push.order))).toEqual([false, true, false]);
+});
+
+test('an estimate is brought up like anything else, with nobody noticing', async () => {
+  await turnOn('phone');
+  const url = `/api/households/${home}`;
+  const id = randomUUID();
+  await call('POST', `${url}/tracked`, { id, name: 'Cat litter', ago: 0 });
+  await call('PUT', `${url}/items/${id}/lead-time`, { days: 3, ago: 0 });
+  await call('POST', `${url}/items/${id}/supply`, { id: randomUUID(), days: 20, ago: 0 });
+  // Runs out on Sunday 22 March, so order by Thursday 19 March.
+  expect(await at('2026-03-12', '08:00')).toEqual([]);
+  expect(await at('2026-03-13', '08:00')).toEqual(['phone: Cat litter: order by Thursday']);
+  expect(sent.at(-1)?.push.body).toContain('Estimated');
+  expect(await at('2026-03-19', '18:00')).toEqual(['phone: Last day for Cat litter']);
+  expect(await at('2026-03-20', '08:00')).toEqual([]);
+});
+
+/** Light bulbs expected on Thursday 5 March. */
+async function lateOrder() {
+  const bulbs = await low('Light bulbs', 7);
+  const url = `/api/households/${home}/items/${bulbs.id}/orders`;
+  await call('POST', url, { id: randomUUID(), ago: 0 });
+}
+const putOff = () => call('POST', `/api/reminders/${sent.at(-1)?.push.reminderId}/later`);
+
+test('a missed morning only delays the question', async () => {
+  await lateOrder();
+  // Nobody to ask yet.
+  await at('2026-03-07', '08:00');
+  await turnOn('phone');
+  // The server is off on the 8th.
+  expect(await at('2026-03-09', '08:00')).toEqual(['phone: Light bulbs: has it arrived?']);
+  expect(await at('2026-03-10', '08:00')).toEqual([]);
+});
+
+test('putting off the question brings it back once, but not in a later summary', async () => {
+  await turnOn('phone');
+  await lateOrder();
+  await at('2026-03-07', '08:00');
+  clock = sydney('2026-03-07', '22:30');
+  await putOff();
+  expect(await at('2026-03-08', '00:30')).toEqual(['phone: Light bulbs: has it arrived?']);
+  await low('Cat litter', 7);
+  expect(await at('2026-03-09', '08:00')).toEqual(['phone: Cat litter: order by Thursday']);
+  await putOff();
+  expect(await at('2026-03-09', '10:00')).toEqual(['phone: Cat litter: order by Thursday']);
+});
+
+test('a day moved after Orbit has asked about it is asked about again', async () => {
+  await turnOn('phone');
+  const tea = await low('Tea', 7);
+  const id = randomUUID();
+  const orders = `/api/households/${home}`;
+  await call('POST', `${orders}/items/${tea.id}/orders`, { id, ago: 0 });
+  const move = (on: string) => call('PUT', `${orders}/orders/${id}/expected`, { on, ago: 0 });
+  await move('2026-03-04');
+  expect(await at('2026-03-06', '08:00')).toEqual(['phone: Tea: has it arrived?']);
+  await move('2026-03-04'); // The same day is nothing new.
+  expect(await at('2026-03-07', '08:00')).toEqual([]);
+  await move('2026-03-20');
+  expect(await at('2026-03-21', '08:00')).toEqual([]);
+  expect(await at('2026-03-22', '08:00')).toEqual(['phone: Tea: has it arrived?']);
+});

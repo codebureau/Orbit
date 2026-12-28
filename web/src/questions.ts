@@ -1,0 +1,41 @@
+import type { Item } from '../../shared/src/api.ts';
+import { duration, sentence } from '../../shared/src/runningLow.ts';
+
+// Questions asked in more than one place.
+
+export const LEAD_LABEL = 'How long does it usually take to arrive?';
+export const LEAD = [
+  { value: 0, label: 'I buy it locally' },
+  { value: 3, label: 'A few days' },
+  { value: 7, label: 'A week' },
+  { value: 14, label: 'Two weeks' },
+];
+
+/** The same question about something that needs doing. */
+export const AHEAD_LABEL = 'How far ahead do you need to book?';
+export const AHEAD = [
+  { value: 0, label: 'I do it myself' },
+  { value: 3, label: 'A few days' },
+  { value: 7, label: 'A week' },
+  { value: 14, label: 'Two weeks' },
+  { value: 30, label: 'A month' },
+];
+export const leadQuestion = (kind: Item['kind']) =>
+  kind === 'service'
+    ? { label: AHEAD_LABEL, options: AHEAD }
+    : { label: LEAD_LABEL, options: LEAD };
+
+export const DUE_LABEL = 'When is it next due?';
+export const LEFT_LABEL = 'How much is left?';
+/** Rough on purpose: Orbit never asks anyone to count. Each is how many days that much lasts. */
+export const leftChoices = (orderLasts: number) => [
+  { value: orderLasts, label: 'Nearly all of it' },
+  { value: Math.round(orderLasts / 2), label: 'About half' },
+  { value: Math.round(orderLasts / 5), label: 'Not much' },
+];
+
+const lengths = (days: number[]) =>
+  days.map((value) => ({ value, label: sentence(duration(value)) }));
+export const ORDER_LASTS = lengths([14, 30, 60, 90]);
+export const EVERY = lengths([30, 90, 180, 365]);
+export const PACKS = [1, 2, 3, 4, 6].map((value) => ({ value, label: String(value) }));

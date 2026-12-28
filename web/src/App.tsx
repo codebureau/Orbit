@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Session } from '../../shared/src/api.ts';
 import { explain, getSession } from './api.ts';
 import { Home } from './Home.tsx';
+import { Loading } from './Orbit.tsx';
 import { PersonSheet } from './PersonSheet.tsx';
 import { keepPush } from './push.ts';
 import { load as loadSaved, save } from './saved.ts';
@@ -52,6 +53,7 @@ export function App() {
   if (!session) {
     return (
       <main className="home">
+        {!problem && <Loading />}
         {problem && (
           <div className="calm">
             <p role="alert">{problem}</p>
