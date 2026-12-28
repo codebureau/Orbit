@@ -70,6 +70,22 @@ test.each([
   expect(at(' stop ')).toBe(-1);
 });
 
+test('setting up fills an empty folder, and says how to make one it is not allowed to', () => {
+  const empty = server({ 'test -e /srv/orbit/.git': () => fail('') });
+  empty.deployer.setUp();
+  expect(empty.at('git clone')).toBeGreaterThan(0);
+
+  const there = server();
+  there.deployer.setUp();
+  expect(there.at('git clone')).toBe(-1);
+
+  const refused = server({
+    'test -e': () => fail(''),
+    'git clone': () => fail("could not create work tree dir '/srv/orbit': Permission denied", 128),
+  });
+  expect(() => refused.deployer.setUp()).toThrow(/sudo install -d -o "\$USER" \/srv\/orbit/);
+});
+
 test('only a release can be deployed', async () => {
   const { deployer, ran } = server();
   for (const wrong of ['', 'main', 'v1.2', '--upload-pack=x', 'v1.2.3 ; ls']) {

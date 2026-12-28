@@ -20,6 +20,9 @@ Then describe it, on your own computer:
 1. Copy `deploy/target.example.env` to `deploy/target.local.env`. Git ignores the copy. Never commit it.
 2. Fill in everything in angle brackets. `deploy\deploy` names anything you miss.
 
+If Orbit's folder is somewhere only root can write, such as `/opt/orbit`, make it on the server first
+and give it to the user who signs in: `sudo install -d -o "$USER" /opt/orbit`.
+
 ## Releases
 
 There is nothing to do first. When you deploy a version that doesn't exist yet, it is made from the

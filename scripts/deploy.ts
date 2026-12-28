@@ -153,12 +153,17 @@ export class Deployer {
       this.#must(`The server needs Git and Docker. ${tool.join(' ')}`, tool, { anywhere: true });
     }
     const { folder, repo } = this.target;
-    if (this.host(['test', '-e', folder], { anywhere: true }).code === 0) {
+    if (this.host(['test', '-e', `${folder}/.git`], { anywhere: true }).code === 0) {
       this.say(`Orbit's folder is already on the server.`);
       return;
     }
     this.say('Getting the code ...');
-    this.#must('Getting the code', ['git', 'clone', '--quiet', repo, folder], { anywhere: true });
+    const got = this.host(['git', 'clone', '--quiet', repo, folder], { anywhere: true });
+    if (got.code === 0) return;
+    const hint = /permission denied/i.test(got.err)
+      ? `\nMake the folder on the server first, then run this again:\n  sudo install -d -o "$USER" ${quote(folder)}`
+      : '';
+    throw new Problem(`Getting the code failed.\n${got.err}${hint}`);
   }
 
   /** What /health says, or undefined if Orbit isn't answering. */
