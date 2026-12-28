@@ -87,6 +87,12 @@ export interface Item {
         expectedOn: string | null;
       } & Facts)
     | null;
+  /** How long before Act by to bring it up, in days. A week if nobody has said. */
+  soon?: number | null;
+  /** When someone last settled that. Only what has arrived since says whether it is right. */
+  soonAsked?: string | null;
+  /** The usual delivery time someone chose not to allow for. */
+  leadKept?: number | null;
   /** The last few that arrived, newest first. Missing if there are none. */
   past?: Past[];
 }

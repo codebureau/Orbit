@@ -3,7 +3,8 @@ import { type Answers, LONGEST_ORDER_DAYS, PACK_LENGTH } from '../../shared/src/
 import type { Item } from '../../shared/src/api.ts';
 import { dayName, daysFrom } from '../../shared/src/dates.ts';
 import { duration, sentence } from '../../shared/src/runningLow.ts';
-import { plan, runsOutOn } from '../../shared/src/supply.ts';
+import { leadChanges } from '../../shared/src/suggest.ts';
+import { plan, runsOutOn, soonDays } from '../../shared/src/supply.ts';
 import { Choices } from './Choices.tsx';
 import { type Counting, countSteps, unitStep } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
@@ -15,6 +16,7 @@ import {
   leftChoices,
   ORDER_LASTS,
   PACKS,
+  SOON,
 } from './questions.ts';
 import { type Step, Steps } from './Steps.tsx';
 
@@ -63,9 +65,9 @@ export function ItemSheet({
       title={item.name}
       plan={plan(item, today)}
       steps={(answered) =>
-        stepsFor(item, today, onRoutine, (change) => {
+        stepsFor(item, today, onRoutine, (...changes) => {
           answered();
-          onDo(change);
+          for (const change of changes) onDo(change);
         })
       }
       onHistory={onHistory}
@@ -81,7 +83,7 @@ function stepsFor(
   item: Item,
   today: string,
   onRoutine: () => void,
-  say: (change: Doing) => void,
+  say: (...changes: Doing[]) => void,
 ): Step[] {
   const { kind, orderLasts, leadDays, pack, packs } = item;
   const until = runsOutOn(item);
@@ -199,7 +201,31 @@ function stepsFor(
       id: 'lead',
       fact: leadDays === 0 ? 'You buy it' : 'It arrives in about',
       known: known(leadDays, (days) => (days === 0 ? 'locally' : duration(days))),
-      ask: <Choices {...lead} chosen={leadDays} onChoose={(days) => say({ kind: 'lead', days })} />,
+      ask: (
+        <Choices
+          {...lead}
+          chosen={leadDays}
+          onChoose={(days) => say(...leadChanges(item, days, today))}
+        />
+      ),
+    },
+    {
+      id: 'soon',
+      fact: 'Orbit brings it up',
+      known: `${sentence(duration(soonDays(item)))} ahead`,
+      ask: (
+        <Choices
+          label="How long before it needs ordering should Orbit bring it up?"
+          options={SOON}
+          chosen={soonDays(item)}
+          onChoose={(value) =>
+            say(
+              { kind: 'answer', question: 'soon', value },
+              { kind: 'answer', question: 'soonAsked', value: today },
+            )
+          }
+        />
+      ),
     },
     {
       id: 'pack',

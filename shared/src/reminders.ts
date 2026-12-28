@@ -52,7 +52,7 @@ export function dueNow(timeZone: string, now: Date): { kind: Daily; minutesLeft:
 }
 
 /**
- * The Daily summary: everything to act on within the week, or nothing. Once the day to act has gone
+ * The Daily summary: everything brought up by now, or nothing. Once the day to act has gone
  * it is left out, because overdue Items show only in the app. One the Person asked to have again also
  * mentions what became overdue at midnight. Something On its way needs nothing, unless this is the one
  * summary that asks whether it has arrived: `asking` has the ids of those orders. `doing` is from

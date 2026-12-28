@@ -22,6 +22,8 @@ interface Props {
   asking: Asking;
   /** Everything in the Household if missing. */
   of?: { id: string; name: string };
+  /** What it all adds up to, if anything. */
+  note?: string;
   today: string;
   /** Anything that changes when what is recorded may have, so this is looked up again. */
   version: unknown;
@@ -53,6 +55,7 @@ const same = (a: Doing, b: Change) =>
 export function HistorySheet({
   asking,
   of,
+  note,
   today,
   version,
   isUsed,
@@ -126,6 +129,7 @@ export function HistorySheet({
           )}
         </div>
       )}
+      {note && <p>{note}</p>}
       {history?.happened.length === 0 && <p>Nothing yet.</p>}
       {history?.happened.map((one) => {
         const { what, detail } = historyWords(one, today);

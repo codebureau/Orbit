@@ -3,6 +3,9 @@ import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
 /** Used the first time an Item is Running low. After that, what the Person said last time. */
 export const FIRST_LASTS_DAYS = 7;
 
+/** How long before its Act by date something is brought up, unless someone has said otherwise. */
+export const SOON_DAYS = 7;
+
 export interface RunningLow {
   noticedOn: DateOnly;
   /** How long the Person expects it to last from the day they noticed. */
@@ -13,7 +16,7 @@ export interface Advice {
   neededBy: DateOnly;
   /** Missing until the Item has a Lead time: Orbit asks rather than guessing. */
   actBy?: DateOnly;
-  /** Needs attention within the week, rather than later. */
+  /** Needs attention now or soon, rather than later. */
   soon: boolean;
   headline: string;
   detail: string;
@@ -34,12 +37,13 @@ export function advise(
   leadDays: number | null,
   today: DateOnly,
   estimate: boolean | string = false,
+  soonDays = SOON_DAYS,
 ): Advice {
   const estimated = estimate !== false;
   const why = typeof estimate === 'string' ? estimate : undefined;
   const neededBy = addDays(low.noticedOn, low.lastsDays);
   const actBy = leadDays === null ? undefined : addDays(neededBy, -leadDays);
-  const soon = daysFrom(today, actBy ?? neededBy) < 7;
+  const soon = daysFrom(today, actBy ?? neededBy) < soonDays;
   const runsOut =
     why ??
     (estimated

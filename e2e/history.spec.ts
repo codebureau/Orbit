@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
 
 const sheet = (page: Page) => page.getByRole('dialog');
-const pick = (page: Page, name: string) =>
+const pick = (page: Page, name: string | RegExp) =>
   sheet(page).getByRole('button', { name, exact: true }).click();
 const open = async (page: Page, name: RegExp) => {
   await page.getByRole('button', { name: 'Everything' }).click();
@@ -230,4 +231,51 @@ test('who an order is from and what it cost: said, remembered and changed', asyn
   await pick(page, 'Did it come in time?');
   await pick(page, 'In time');
   await expect(happened(page, 'Arrived')).toContainText('It came in time.');
+});
+
+test('Orbit offers to change the timing, and changes nothing unless told to', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/');
+  const { households } = await (await page.request.get('/api/session')).json();
+  const send = async (method: string, path: string, data: object) => {
+    const url = `/api/households/${households[0].id}${path}`;
+    const reply = await page.request.fetch(url, { method, data: { ago: 0, ...data } });
+    expect(reply.status(), await reply.text()).toBe(200);
+  };
+  const DAY = 24 * 60 * 60;
+  const id = randomUUID();
+  await send('POST', '/tracked', { id, name: 'Lamp oil' });
+  await send('PUT', `/items/${id}/answers/kind`, { value: 'buy' });
+  await send('PUT', `/items/${id}/lead-time`, { days: 3 });
+  for (const [ordered, timing] of [
+    [90, 'inTime'],
+    [60, 'ranOut'],
+    [30, 'ranOut'],
+  ] as const) {
+    const order = randomUUID();
+    await send('POST', `/items/${id}/orders`, { id: order, ago: ordered * DAY });
+    await send('PUT', `/orders/${order}/arrived`, { daysAgo: 0, ago: (ordered - 6) * DAY });
+    await send('PUT', `/orders/${order}/facts/timing`, { value: timing });
+    await send('PUT', `/orders/${order}/facts/supplier`, { value: 'Example Homewares' });
+  }
+  await page.reload();
+  const lead = page.getByRole('group', { name: /^Lamp oil usually takes about 6 days/ });
+  await lead.getByRole('button', { name: 'Keep 3 days' }).click();
+  await expect(lead).toHaveCount(0);
+  await page.waitForTimeout(450);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForTimeout(450);
+  await lead.getByRole('button', { name: 'Allow 6 days' }).click();
+  // Those were slow, which this has just allowed for, so nothing more is offered.
+  await expect(page.getByRole('group', { name: /^Lamp oil/ })).toHaveCount(0);
+
+  await page.waitForTimeout(450);
+  await open(page, /^Lamp oil/);
+  await expect(page.getByRole('dialog')).toContainText('It arrives in about6 days');
+  await pick(page, /^Orbit brings it up/);
+  await pick(page, 'Two weeks');
+  await expect(page.getByRole('dialog')).toContainText('Two weeks ahead');
+  await pick(page, 'What has happened');
+  await expect(sheet(page)).toContainText('Lately it has taken about 6 days to arrive.');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

@@ -6,7 +6,7 @@ import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
 import { orbit } from '../../shared/src/orbit.ts';
-import { justArrived, suppliers, TIMINGS, type Timing } from '../../shared/src/past.ts';
+import { suppliers } from '../../shared/src/past.ts';
 import {
   adviseRoutine,
   dueNow,
@@ -15,6 +15,7 @@ import {
   type Routine,
 } from '../../shared/src/routines.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
+import { deliveryWords, leadChanges } from '../../shared/src/suggest.ts';
 import { attention } from '../../shared/src/supply.ts';
 import { UNREACHABLE } from './api.ts';
 import { Backup } from './Backup.tsx';
@@ -31,6 +32,7 @@ import { Choices } from './Choices.tsx';
 import { HistorySheet } from './HistorySheet.tsx';
 import { ItemSheet } from './ItemSheet.tsx';
 import { ItemsSheet } from './ItemsSheet.tsx';
+import { OneAsk } from './OneAsk.tsx';
 import { Loading, Orbit } from './Orbit.tsx';
 import { OrbitView } from './OrbitView.tsx';
 import { ReportSheet } from './ReportSheet.tsx';
@@ -284,7 +286,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       setPicked(item.id);
     },
     unsent: problem !== undefined && waiting.some((c) => 'itemId' in c && c.itemId === item.id),
-    onLead: (days: number) => act({ kind: 'lead', itemId: item.id, days }),
+    onLead: (days: number) =>
+      act(leadChanges(item, days, today).map((each) => ({ ...each, itemId: item.id }))),
     onSetUp: () => setAbout(item),
   });
 
@@ -480,29 +483,13 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   }
 
   /** In the Orbit view, only about the one picked. */
-  function timingAsk(about: Item[]) {
-    const { item, one } = justArrived(about, today) ?? {};
-    if (!item || !one) return null;
-    const say = (value: Timing | null) => ({
-      kind: 'fact' as const,
-      itemId: item.id,
-      orderId: one.id,
-      what: 'timing' as const,
-      value,
-    });
-    return (
-      <div className="card asking" key={`timing-${one.id}`}>
-        <Choices
-          label={`Did ${item.name} come in time?`}
-          options={TIMINGS}
-          onChoose={(value) => {
-            const { label } = TIMINGS.find((timing) => timing.value === value) ?? {};
-            act(say(value), { text: `${item.name}: ${label}`, undo: () => act(say(null)) }, '');
-          }}
-        />
-      </div>
-    );
-  }
+  const oneAsk = (about: Item[]) => (
+    <OneAsk
+      items={about}
+      today={today}
+      onSay={(said, text, back) => act(said, { text, undo: () => act(back) })}
+    />
+  );
 
   const needed = soon.length + due.length;
   const quiet = needing.length + coming.length + due.length === 0;
@@ -546,7 +533,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             }}
           />
           {chosen && cardOf(chosen.id)}
-          {timingAsk((items ?? []).filter(({ id }) => id === chosen?.id))}
+          {oneAsk((items ?? []).filter(({ id }) => id === chosen?.id))}
           {sky.more > 0 && <p>And {sky.more} more in Everything.</p>}
           {allItems}
         </div>
@@ -559,7 +546,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           </h1>
           <p>Nothing needs you right now.</p>
           {connection}
-          {timingAsk(items)}
+          {oneAsk(items)}
           {allItems}
         </div>
       )}
@@ -573,7 +560,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           {soon.map(card)}
           {bought.length > 0 && <h2>On its way</h2>}
           {bought.map(comingCard)}
-          {timingAsk(items)}
+          {oneAsk(items)}
           {booked.length > 0 && <h2>Booked</h2>}
           {booked.map(comingCard)}
           {later.length > 0 && <h2>Coming up</h2>}
@@ -686,6 +673,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
         <HistorySheet
           asking={{ personId: person.id, householdId: household.id }}
           of={history.of}
+          note={deliveryWords(items?.find(({ id }) => id === history.of?.id) ?? { kind: null })}
           today={today}
           version={items}
           isUsed={({ kind, name }) =>

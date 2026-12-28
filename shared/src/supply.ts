@@ -14,11 +14,14 @@ import {
 import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
 import { adviseDue } from './due.ts';
 import { onItsWay } from './onItsWay.ts';
-import { type Advice, advise, inShort, sentence } from './runningLow.ts';
+import { type Advice, advise, inShort, SOON_DAYS, sentence } from './runningLow.ts';
 
-/** An estimate is worth showing this long before its Act by date, and needs someone in the last 7. */
-const COMING_UP_DAYS = 14;
-const SOON_DAYS = 7;
+/** An estimate is worth showing this long before it is brought up as needing someone. */
+const COMING_UP_DAYS = 7;
+
+/** How long before its Act by date it is brought up. */
+export const soonDays = ({ soon, kind }: Pick<Item, 'soon' | 'kind'>) =>
+  (kind !== 'service' && soon) || SOON_DAYS;
 
 /** What was left the last time Orbit learned something, plus any order that came in then. */
 export type Supply = NonNullable<Item['supply']>;
@@ -135,13 +138,13 @@ export function arrivedAbout(
 export function attention(item: Item, today: DateOnly): Advice | undefined {
   if (item.order) return undefined;
   if (item.low) {
-    const say = item.kind === 'service' ? adviseDue : advise;
-    return say(item.low, item.leadDays, today);
+    if (item.kind === 'service') return adviseDue(item.low, item.leadDays, today);
+    return advise(item.low, item.leadDays, today, false, soonDays(item));
   }
   const advice = estimate(item, today);
   if (!advice) return undefined;
   const day = advice.actBy ?? advice.neededBy;
-  return daysFrom(today, day) < COMING_UP_DAYS ? advice : undefined;
+  return daysFrom(today, day) < soonDays(item) + COMING_UP_DAYS ? advice : undefined;
 }
 
 function estimate(item: Item, today: DateOnly): Advice | undefined {
@@ -150,7 +153,7 @@ function estimate(item: Item, today: DateOnly): Advice | undefined {
   const { on } = item.supply;
   const low = { noticedOn: on, lastsDays: daysFrom(on, until) };
   if (item.kind === 'service') return adviseDue(low, item.leadDays, today);
-  return advise(low, item.leadDays, today, whyShort(item, until, today) ?? true);
+  return advise(low, item.leadDays, today, whyShort(item, until, today) ?? true, soonDays(item));
 }
 
 function whyShort(item: Item, until: DateOnly, today: DateOnly): string | undefined {
@@ -190,7 +193,7 @@ export function plan(item: Item, today: DateOnly): string {
   const advice = estimate(item, today);
   if (!advice && service) return 'Say when it is next due, and Orbit can bring it up in time.';
   if (!advice) return 'Say how much is left, and Orbit can tell you when to order.';
-  const mention = addDays(advice.actBy ?? advice.neededBy, 1 - SOON_DAYS);
+  const mention = addDays(advice.actBy ?? advice.neededBy, 1 - soonDays(item));
   const until = known
     ? `${sentence(standing(item, today))}, enough until ${dayName(advice.neededBy, today)}`
     : `${service ? 'It is due' : 'It should last until'} about ${dayName(advice.neededBy, today)}`;

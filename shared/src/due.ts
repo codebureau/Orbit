@@ -1,5 +1,5 @@
 import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
-import { type Advice, about, duration, type RunningLow } from './runningLow.ts';
+import { type Advice, about, duration, type RunningLow, SOON_DAYS } from './runningLow.ts';
 
 /**
  * What to tell someone about something that needs doing, rather than buying. `leadDays` is how far
@@ -8,7 +8,7 @@ import { type Advice, about, duration, type RunningLow } from './runningLow.ts';
 export function adviseDue(low: RunningLow, leadDays: number | null, today: DateOnly): Advice {
   const neededBy = addDays(low.noticedOn, low.lastsDays);
   const actBy = leadDays === null ? undefined : addDays(neededBy, -leadDays);
-  const soon = daysFrom(today, actBy ?? neededBy) < 7;
+  const soon = daysFrom(today, actBy ?? neededBy) < SOON_DAYS;
   const due = `due ${about(neededBy, today)}`;
   const say = (headline: string, detail = ''): Advice => ({
     neededBy,

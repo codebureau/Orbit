@@ -91,6 +91,9 @@ export function itemsOf(
         packs = null,
         unit = null,
         holds = null,
+        soon,
+        soonAsked,
+        leadKept,
       } = JSON.parse(String(row.answers));
       return {
         id,
@@ -122,6 +125,9 @@ export function itemsOf(
                 expectedOn: row.expected_on === null ? null : String(row.expected_on),
                 ...facts.get(String(row.order_id)),
               },
+        ...(soon && { soon }),
+        ...(soonAsked && { soonAsked }),
+        ...(leadKept && { leadKept }),
         ...(past.has(id) && { past: past.get(id) }),
       };
     });

@@ -132,6 +132,11 @@ test('it says what the answers will mean', () => {
 test('only real answers are kept, and any can be taken back', () => {
   expect(checkAnswer('orderLasts', 35)).toBe(35);
   expect(checkAnswer('pack', '  box of 80 ')).toBe('box of 80');
+  expect(checkAnswer('soon', 14)).toBe(14);
+  expect(checkAnswer('soon', 61)).toBeUndefined();
+  expect(checkAnswer('soonAsked', '2026-02-30')).toBeUndefined();
+  expect(checkAnswer('soonAsked', '2026-02-28')).toBe('2026-02-28');
+  expect(checkAnswer('leadKept', 1.5)).toBeUndefined();
   expect(checkAnswer('kind', 'service')).toBe('service');
   for (const question of ['kind', 'orderLasts', 'pack', 'packs']) {
     expect(checkAnswer(question, null)).toBeNull();
@@ -221,4 +226,23 @@ test('a day far off has its year', () => {
   expect(standing({ ...litter, orderLasts: 730 }, '2026-03-02')).toBe(
     'should last until about Wed 1 Mar 2028',
   );
+});
+
+test('it is brought up as long before as someone chose, or a week', () => {
+  // Order by 3 April.
+  const on = (day: string, more: Partial<Item> = {}) => attention({ ...litter, ...more }, day);
+  expect(on('2026-03-27')?.soon).toBe(false);
+  expect(on('2026-03-28')?.soon).toBe(true);
+  expect(on('2026-03-20')).toBeUndefined();
+  expect(on('2026-03-20', { soon: 14 })?.soon).toBe(false);
+  expect(on('2026-03-21', { soon: 14 })?.soon).toBe(true);
+  expect(on('2026-03-31', { soon: 3 })?.soon).toBe(false);
+  expect(on('2026-04-01', { soon: 3 })?.soon).toBe(true);
+  expect(plan({ ...litter, soon: 14 }, '2026-03-03')).toContain('bring it up about Sat 21 Mar');
+  const low = { id: 'low', noticedOn: '2026-03-20', lastsDays: 14 };
+  expect(on('2026-03-20', { low })?.soon).toBe(false);
+  expect(on('2026-03-20', { low, soon: 14 })?.soon).toBe(true);
+  // Something that needs doing has no such answer, even if it was once thought to be bought.
+  expect(on('2026-03-21', { kind: 'service', soon: 14 })?.soon).toBe(false);
+  expect(on('2026-03-20', { kind: 'service', soon: 14 })).toBeUndefined();
 });

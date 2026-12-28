@@ -28,7 +28,9 @@ built around that moment.
 - An Item records its pack size, usual order quantity, and either measured use (Portions per
   Routine) or a rough "an order lasts about this long".
 - Without Portions, Supply is estimated from when an order last came, how long one lasts, and roughly
-  how much was left. Time to order is then a week before Act by.
+  how much was left.
+- An Item is brought up a week before Act by, unless someone chose sooner or later for it. The Daily
+  summary follows.
 - An Item can be removed. What was recorded about it is kept.
 
 ### Ordering
@@ -45,6 +47,18 @@ built around that moment.
   ignored, the date stays unknown.
 - Services say Booked and Done. The next is due a set time after the last was done, or on a given day.
 - An order or booking can be given its own day, which is then used instead of the Lead time.
+
+### Better timing
+
+- After three orders with a known arrival day, an Item whose usual delivery time is two days or more away
+  from its Lead time offers to change it. Usual is the middle one of the last few, so one very late order
+  doesn't count for more.
+- After two of the last three came after it had run out, though within the Lead time, Orbit offers to bring
+  it up earlier. After two of the last three came too early, later.
+- Nothing changes unless accepted. Once turned down, it isn't offered again until there is something new.
+- Orbit asks one thing about timing at a time, never as a notification.
+- What has happened to an Item says how long its orders have been taking, for each supplier if there has
+  been more than one.
 
 ### Routines
 

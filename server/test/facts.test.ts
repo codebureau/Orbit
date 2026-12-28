@@ -5,6 +5,7 @@ import type { Everything, Item } from '../../shared/src/api.ts';
 import { applyTo, type Change, type Fix } from '../../shared/src/changes.ts';
 import { todayIn } from '../../shared/src/dates.ts';
 import { type History, historyWords } from '../../shared/src/history.ts';
+import { summary } from '../../shared/src/reminders.ts';
 import { buildApp } from '../src/app.ts';
 import { type Db, openDb } from '../src/db.ts';
 import { createDeviceCode, redeemDeviceCode, setUp } from '../src/people.ts';
@@ -205,4 +206,29 @@ test('how the timing went goes with the arrival, and not without one', async () 
   await send('DELETE', `/orders/${id}/arrived`, { ago: 0 });
   await arrive(id);
   expect((await item()).past?.[0]).not.toHaveProperty('timing');
+});
+
+test('what was settled about timing is kept, taken back, and moves the Daily summary', async () => {
+  const say = (question: string, value: unknown, status = 200) =>
+    send('PUT', `/items/${litter}/answers/${question}`, { value, ago: 0 }, alex, status);
+  const phone = await send('GET', '/items');
+  let shown = phone;
+  for (const [question, value] of [
+    ['soon', 14],
+    ['soonAsked', '2026-02-02'],
+    ['leadKept', 5],
+  ] as const) {
+    const kept = { itemId: litter, id: 'x', at: clock.getTime(), kind: 'answer', question, value };
+    shown = applyTo(shown, kept as Change, zone);
+    expect(await say(question, value)).toEqual(shown);
+  }
+  await say('soonAsked', 'yesterday', 400);
+  // Lasts 15 more days and takes 3, so it needs ordering by 14 February.
+  await send('PUT', `/items/${litter}/lead-time`, { days: 3, ago: 0 });
+  await send('POST', `/items/${litter}/supply`, { id: randomUUID(), days: 15, ago: 0 });
+  const daily = async () => summary((await send('GET', '/items')).items, today());
+  expect((await daily())?.title).toMatch(/^Cat litter: order by /);
+  await say('soon', null);
+  expect(await item()).not.toHaveProperty('soon');
+  expect(await daily()).toBeUndefined();
 });
