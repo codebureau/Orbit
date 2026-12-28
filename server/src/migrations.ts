@@ -359,4 +359,8 @@ export const migrations: readonly string[] = [
   ALTER TABLE routine ADD COLUMN note_set_at TEXT;
   ALTER TABLE routine ADD COLUMN note_set_by TEXT REFERENCES person (id);
   `,
+  // 20: a one-off that has been done, and so is no longer kept track of: the order that says so
+  `
+  ALTER TABLE item ADD COLUMN finished TEXT REFERENCES item_order (id);
+  `,
 ];

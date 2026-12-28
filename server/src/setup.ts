@@ -137,7 +137,8 @@ export function registerSetup(
       const name = String(item.name);
       if (itemsOf(db, household, now()).some((other) => sameName(other.name, name))) return true;
       db.prepare(
-        `UPDATE item SET removed_at = NULL, removed_by = NULL WHERE ${HOUSE_ITEM} AND removed_by = ?`,
+        `UPDATE item SET removed_at = NULL, removed_by = NULL
+         WHERE ${HOUSE_ITEM} AND removed_by = ? AND finished IS NULL`,
       ).run(...own, person.id);
       return true;
     });

@@ -94,6 +94,8 @@ export function itemsOf(
         soon,
         soonAsked,
         leadKept,
+        oneOff,
+        by,
         note,
       } = JSON.parse(String(row.answers));
       return {
@@ -129,6 +131,8 @@ export function itemsOf(
         ...(soon && { soon }),
         ...(soonAsked && { soonAsked }),
         ...(leadKept && { leadKept }),
+        ...(oneOff && { oneOff }),
+        ...(by && { by }),
         ...(note && { note }),
         ...(past.has(id) && { past: past.get(id) }),
       };

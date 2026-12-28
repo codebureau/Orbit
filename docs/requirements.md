@@ -72,6 +72,17 @@ built around that moment.
 - A Routine that uses an Item reduces its Supply whether or not it was confirmed. The Person can
   correct the Supply at any time.
 
+### One-offs
+
+- A One-off is something to do once. It can be Booked, or just Done.
+- It asks one thing: when it needs doing by. "When I have time" is as good an answer as a day.
+- With a day, it comes up and reminds like any other Service. Until someone says it needs booking, that day is
+  its Act by date.
+- With no day, it waits under "When you have time" at the end of the home screen. It is never put in a
+  notification, never called overdue, and doesn't stop the screen being quiet. A few show, and the rest
+  are in Everything.
+- Once Done it goes (ADR-0008). What has happened keeps it, and "This didn't happen" there brings it back.
+
 ### Notes
 
 - An Item or a Routine can have a Note. It is added from its card or where it is set up, and never asked for.

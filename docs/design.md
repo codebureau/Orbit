@@ -30,6 +30,7 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 
 - The likely next action is first.
 - **The pencil opens everything about it.** It is on every card, in both views, in the same corner.
+- Something with no hurry has no solid button: only light ones, at the end of the screen.
 - **Change opens a few quick answers in place:** what is likely to be different this time, and the Note.
 - What can be seen on a card can be changed from there, without going through Everything.
 

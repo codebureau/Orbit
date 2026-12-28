@@ -88,7 +88,12 @@ const ordered = (push) =>
 const done = (push) =>
   tell(push, "Couldn't record that", push.done.url, {
     headers: { 'Content-Type': 'application/json', 'Orbit-Person': push.done.personId },
-    body: JSON.stringify({ id: push.done.id, on: push.done.on, ago: 0 }),
+    // A one-off has no day of its own, so it was done today.
+    body: JSON.stringify({
+      id: push.done.id,
+      ...(push.done.on ? { on: push.done.on } : { daysAgo: 0 }),
+      ago: 0,
+    }),
   });
 
 /** So the server doesn't clear it from here later. If it never hears, that is harmless. */

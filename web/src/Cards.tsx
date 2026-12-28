@@ -11,7 +11,7 @@ import {
   routineStanding,
 } from '../../shared/src/routines.ts';
 import { type Advice, duration } from '../../shared/src/runningLow.ts';
-import { standing, usually } from '../../shared/src/supply.ts';
+import { oneOffBy, standing, usually } from '../../shared/src/supply.ts';
 import { type Asked, Asks } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
 import { CountAsk } from './counting.tsx';
@@ -19,6 +19,7 @@ import { DayAsk } from './DayAsk.tsx';
 import { Glyph } from './Glyph.tsx';
 import { Note } from './Note.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
+import { ByAsk } from './OneOff.tsx';
 import { factAsks } from './OrderFacts.tsx';
 import { DUE_LABEL, LEFT_LABEL, leadQuestion, leftChoices } from './questions.ts';
 
@@ -101,7 +102,7 @@ function Card({
       style={{ viewTransitionName: `item-${id}` }}
     >
       <Top name={name} onEdit={onEdit}>
-        {name}: {headline}
+        {headline ? `${name}: ${headline}` : name}
       </Top>
       {detail && <p>{detail}</p>}
       <Note name={name} note={note} />
@@ -230,6 +231,82 @@ export function NeedingCard({
           >
             {gotIt}
           </button>
+        </>
+      }
+    />
+  );
+}
+
+interface OneOffProps extends Common {
+  item: Item;
+  /** Missing while nothing needs doing yet. */
+  advice?: Advice;
+  /** Where it is already says there is no hurry. */
+  plain?: boolean;
+  today: string;
+  onBy: (by: string) => void;
+  onBooked: () => void;
+  onDone: () => void;
+}
+
+/** Something to do once, which nobody has booked. */
+export function OneOffCard({
+  item,
+  advice,
+  plain = false,
+  today,
+  onBy,
+  onLead,
+  onBooked,
+  onDone,
+  ...common
+}: OneOffProps) {
+  const { open } = common;
+  const by = oneOffBy(item);
+  const books = Boolean(item.leadDays);
+  // Nobody has said they do it themselves, so booking it is still possible.
+  const mayBook = books || (open && item.leadDays === null);
+  const booked = mayBook && (
+    <button
+      className={books && advice ? 'primary' : 'chip'}
+      type="button"
+      aria-label={`Booked: ${item.name}`}
+      onClick={onBooked}
+    >
+      Booked
+    </button>
+  );
+  return (
+    <Card
+      id={item.id}
+      name={item.name}
+      headline={advice?.headline ?? (plain ? '' : standing(item, today))}
+      detail={advice?.detail ?? ''}
+      note={item.note}
+      noted={Boolean(item.note)}
+      {...common}
+      questions={
+        open && (
+          <>
+            <ByAsk today={today} chosen={by ?? item.by ?? null} onChoose={onBy} />
+            {by && (
+              <Choices {...leadQuestion(item.kind)} chosen={item.leadDays} onChoose={onLead} />
+            )}
+          </>
+        )
+      }
+      actions={
+        <>
+          {books && booked}
+          <button
+            className={advice && !books ? 'primary' : 'chip'}
+            type="button"
+            aria-label={`Done: ${item.name}`}
+            onClick={onDone}
+          >
+            Done
+          </button>
+          {!books && booked}
         </>
       }
     />

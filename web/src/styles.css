@@ -275,6 +275,11 @@ button {
   grid-row: 2;
 }
 
+.calm .cards {
+  margin-top: 1.5rem;
+  text-align: start;
+}
+
 .glyph {
   flex: none;
   width: 1.375rem;

@@ -23,6 +23,19 @@ const COMING_UP_DAYS = 7;
 export const soonDays = ({ soon, kind }: Pick<Item, 'soon' | 'kind'>) =>
   (kind !== 'service' && soon) || SOON_DAYS;
 
+/** Needs doing once, rather than every so often. Once done, it is no longer kept track of. */
+export const isOneOff = ({ kind, oneOff }: Pick<Item, 'kind' | 'oneOff'>) =>
+  kind === 'service' && Boolean(oneOff);
+
+/** The day a one-off needs doing by. Null if any day will do, or nobody has said. */
+export function oneOffBy({ by, low }: Pick<Item, 'by' | 'low'>): DateOnly | null {
+  if (by) return by === 'any' ? null : by;
+  return low ? addDays(low.noticedOn, low.lastsDays) : null;
+}
+
+/** For whenever there is time, so it is never brought up. */
+export const isWhenever = (item: Item) => isOneOff(item) && !item.order && !oneOffBy(item);
+
 /** What was left the last time Orbit learned something, plus any order that came in then. */
 export type Supply = NonNullable<Item['supply']>;
 
@@ -137,17 +150,29 @@ export function arrivedAbout(
 /** What to say about an Item that needs ordering, now or soon. Running low overrides the estimate. */
 export function attention(item: Item, today: DateOnly): Advice | undefined {
   if (item.order) return undefined;
+  if (isOneOff(item)) {
+    const advice = estimate(item, today);
+    return advice && isNear(item, advice, today) ? advice : undefined;
+  }
   if (item.low) {
     if (item.kind === 'service') return adviseDue(item.low, item.leadDays, today);
     return advise(item.low, item.leadDays, today, false, soonDays(item));
   }
   const advice = estimate(item, today);
-  if (!advice) return undefined;
-  const day = advice.actBy ?? advice.neededBy;
-  return daysFrom(today, day) < soonDays(item) + COMING_UP_DAYS ? advice : undefined;
+  return advice && isNear(item, advice, today) ? advice : undefined;
 }
 
+const isNear = (item: Item, { actBy, neededBy }: Advice, today: DateOnly) =>
+  daysFrom(today, actBy ?? neededBy) < soonDays(item) + COMING_UP_DAYS;
+
 function estimate(item: Item, today: DateOnly): Advice | undefined {
+  if (isOneOff(item)) {
+    const on = oneOffBy(item);
+    // Until someone says it needs booking, the day it needs doing is the day to act.
+    return on
+      ? adviseDue({ noticedOn: on, lastsDays: 0 }, item.leadDays ?? 0, today, true)
+      : undefined;
+  }
   const until = runsOutOn(item);
   if (!until || !item.supply) return undefined;
   const { on } = item.supply;
@@ -168,6 +193,10 @@ export function standing(item: Item, today: DateOnly): string {
   if (item.order) return onItsWay({ ...item, order: item.order }, today).headline;
   const now = attention(item, today);
   if (now) return inShort(now);
+  if (isOneOff(item)) {
+    const on = oneOffBy(item);
+    return on ? `to do by ${dayName(on, today)}` : 'for when you have time';
+  }
   const known = counted(item);
   if (known) return leftName(leftNow(known.count, known.uses, today), item.unit);
   const until = runsOutOn(item);
@@ -180,13 +209,18 @@ export function plan(item: Item, today: DateOnly): string {
   if (item.order || attention(item, today)) {
     return sentence(standing(item, today)).replace(/[^?]$/, '$&.');
   }
+  if (isWhenever(item)) {
+    return item.by
+      ? 'It waits under “When you have time”, and Orbit won’t remind you.'
+      : 'Say when it needs doing, and Orbit can bring it up in time.';
+  }
   const service = item.kind === 'service';
   const known = counted(item);
   if (!known && item.uses?.length && !estimate(item, today)) {
     return 'Say about how many are left, and Orbit can tell you when to order.';
   }
   if (known && !estimate(item, today)) return `${sentence(standing(item, today))}.`;
-  if (!known && !item.orderLasts && !(service && item.supply)) {
+  if (!known && !item.orderLasts && !(service && item.supply) && !isOneOff(item)) {
     if (service) return 'Say how often it needs doing, and Orbit can tell you when it is due.';
     return 'Say how long an order lasts, and Orbit can tell you when to order before you notice.';
   }
@@ -194,9 +228,11 @@ export function plan(item: Item, today: DateOnly): string {
   if (!advice && service) return 'Say when it is next due, and Orbit can bring it up in time.';
   if (!advice) return 'Say how much is left, and Orbit can tell you when to order.';
   const mention = addDays(advice.actBy ?? advice.neededBy, 1 - soonDays(item));
-  const until = known
-    ? `${sentence(standing(item, today))}, enough until ${dayName(advice.neededBy, today)}`
-    : `${service ? 'It is due' : 'It should last until'} about ${dayName(advice.neededBy, today)}`;
+  const until = isOneOff(item)
+    ? `It needs doing by ${dayName(advice.neededBy, today)}`
+    : known
+      ? `${sentence(standing(item, today))}, enough until ${dayName(advice.neededBy, today)}`
+      : `${service ? 'It is due' : 'It should last until'} about ${dayName(advice.neededBy, today)}`;
   return `${until}. Orbit will bring it up about ${dayName(mention, today)}.`;
 }
 

@@ -272,6 +272,7 @@ export function registerFixes(
           edits.push(reopen(String(low.id), String(row.arrived_at)));
         }
         if (fix.what !== 'low' && !already) edits.push(reopenLast(String(row.item_id)));
+        if (fix.what === 'order' && !already) edits.push(unfinish(row, household.id));
         return all(...edits);
       }
       case 'notDone': {
@@ -302,7 +303,7 @@ export function registerFixes(
       case 'bringBack': {
         if (!kept) return undefined;
         const { table, row } = kept;
-        if (!row || newer(row.removed_at)) return null;
+        if (!row || newer(row.removed_at) || row.finished) return null;
         if (nameUsed(table, household.id, String(row.name), about)) throw new Refusal('name_used');
         return all(
           edit(table, about, { removed_at: null, removed_by: null }),
@@ -312,6 +313,16 @@ export function registerFixes(
         );
       }
     }
+  }
+
+  /** A one-off that wasn't done after all still needs doing, unless it had been removed anyway. */
+  function unfinish(order: Row, householdId: string): Edit | undefined {
+    const itemId = String(order.item_id);
+    const item = get('item', itemId);
+    if (!item || item.finished !== order.id) return undefined;
+    if (item.removed_at !== order.arrived_at) return edit('item', itemId, { finished: null });
+    if (nameUsed('item', householdId, String(item.name), itemId)) throw new Refusal('name_used');
+    return edit('item', itemId, { finished: null, removed_at: null, removed_by: null });
   }
 
   /** While a Routine was removed nothing was due and nothing used. */

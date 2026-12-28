@@ -98,6 +98,12 @@ export type ItemChange = Kept & { itemId: string } & (
     | { kind: 'left'; checkId: string; days: number }
     /** There are this many now, in halves. */
     | { kind: 'count'; checkId: string; halves: number }
+    /**
+     * Did a one-off, so it is no longer kept track of. `orderId` is its booking's, or new. `daysAgo`
+     * null: nobody is sure when.
+     */
+    | { kind: 'finish'; orderId: string; daysAgo: number | null }
+    | { kind: 'undoFinish'; orderId: string; item: Item }
     | { kind: 'remove' }
     | { kind: 'undoRemove'; item: Item }
   );
@@ -108,7 +114,8 @@ export function applyTo(all: Everything, change: Change, timeZone: string): Ever
   if ('itemId' in change) {
     const items = applyChange(all.items, change, timeZone);
     // One brought back may have been taken from differently since.
-    return change.kind === 'undoRemove' ? joined({ ...all, items }) : { ...all, items };
+    const back = change.kind === 'undoRemove' || change.kind === 'undoFinish';
+    return back ? joined({ ...all, items }) : { ...all, items };
   }
   const next = joined({ ...all, routines: applyToRoutines(all.routines, change, timeZone) });
   if (change.kind !== 'removeRoutine') return next;
@@ -418,8 +425,10 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         ...item,
         supply: afterCounting(change.halves, item.uses ?? [], day),
       }));
+    case 'finish':
     case 'remove':
       return items.filter((item) => item.id !== change.itemId);
+    case 'undoFinish':
     case 'undoRemove':
       return items.some(({ name }) => sameName(name, change.item.name))
         ? items

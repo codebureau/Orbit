@@ -1,12 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import type { ApiError, Household, Person } from '../../shared/src/api.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
+import { sameName } from '../../shared/src/names.ts';
 import { arrivalDay, dealsWith } from '../../shared/src/onItsWay.ts';
 import { checkFact, MOST_PAST } from '../../shared/src/past.ts';
-import { arrivedAbout } from '../../shared/src/supply.ts';
+import { arrivedAbout, isOneOff } from '../../shared/src/supply.ts';
 import { acting, body } from './auth.ts';
 import { afterLast, ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
+import { itemsOf } from './itemsOf.ts';
 
 // Every statement below names the Household, so an id from someone else's never matches.
 const HOUSE_ORDER = 'id = ? AND item_id IN (SELECT id FROM item WHERE household_id = ?)';
@@ -98,6 +100,16 @@ export function registerOrders(
       `UPDATE item_order SET arrived_on = ?, arrived_about = ?, arrived_at = ?, arrived_by = ?,
          low_id = ? WHERE id = ?`,
     ).run(arrivedOn, arrivedOn ? null : about, arrivedAt, person.id, lowId, orderId);
+  }
+
+  /** Arrived from the start, so it never meets the rule of one On its way at a time. */
+  function getNow(orderId: string, itemId: string, at: Date, by: By) {
+    const time = at.toISOString();
+    db.prepare(
+      `INSERT INTO item_order (id, item_id, ordered_on, ordered_at, ordered_by, arrived_at, got)
+       VALUES (?, ?, ?, ?, ?, ?, 1)`,
+    ).run(orderId, itemId, todayIn(by.household.timeZone, at), time, by.person.id, time);
+    arrive(orderId, 0, at, by);
   }
 
   /** Unless it already is On its way, or an order made after this one has since arrived. */
@@ -374,19 +386,7 @@ export function registerOrders(
           sameAs(given, by.household, same.id);
           return true;
         }
-        // Arrived from the start, so it never meets the rule of one On its way at a time.
-        db.prepare(
-          `INSERT INTO item_order (id, item_id, ordered_on, ordered_at, ordered_by, arrived_at, got)
-           VALUES (?, ?, ?, ?, ?, ?, 1)`,
-        ).run(
-          given,
-          itemId,
-          todayIn(by.household.timeZone, at),
-          at.toISOString(),
-          by.person.id,
-          at.toISOString(),
-        );
-        arrive(given, 0, at, by);
+        getNow(given, itemId, at, by);
         if (same) {
           // Both dealt with the same report, so together they count once, and either can be undone.
           db.prepare('UPDATE item_order SET low_id = ? WHERE id = ?').run(String(same.id), given);
@@ -420,6 +420,102 @@ export function registerOrders(
         }
       });
       // Nothing to undo if it turned out to have been got already.
+      return answer(request, reply, true);
+    },
+  );
+
+  /**
+   * A one-off was done, so it is no longer kept track of. The first Person to say so is the one
+   * remembered. It counts even if someone had removed it by then, because it still happened.
+   */
+  app.post<{
+    Params: { itemId: string };
+    Body: { id: string; daysAgo: number | null; ago: number };
+  }>(
+    `${base}/items/:itemId/finished`,
+    {
+      schema: body({
+        id,
+        daysAgo: { type: 'integer', minimum: 0, maximum: 365, nullable: true },
+        ago,
+      }),
+    },
+    (request, reply) => {
+      const by = acting(request);
+      const { id: given, daysAgo, ago: seconds } = request.body;
+      const at = before(seconds);
+      const itemId = meaning(request, request.params.itemId);
+      const found = transaction(db, () => {
+        const item = db
+          .prepare(
+            `SELECT finished, (SELECT json_group_object(question, value) FROM item_answer
+               WHERE item_id = item.id) AS answers
+             FROM item WHERE id = ? AND household_id = ?`,
+          )
+          .get(itemId, by.household.id);
+        if (!item) return false;
+        if (item.finished !== null) {
+          if (!seen(given)) sameAs(given, by.household, String(item.finished));
+          return true;
+        }
+        const booked = db
+          .prepare(
+            'SELECT id FROM item_order WHERE item_id = ? AND arrived_at IS NULL AND undone_at IS NULL',
+          )
+          .get(itemId);
+        // Sent again after it was undone.
+        if (seen(given) && booked?.id !== meaning(request, given)) return true;
+        const orderId = booked ? String(booked.id) : given;
+        if (booked) {
+          sameAs(given, by.household, orderId);
+          arrive(orderId, daysAgo, at, by);
+        } else getNow(given, itemId, at, by);
+        // Someone has since said it needs doing again and again, so this was only the first time.
+        if (!isOneOff({ kind: null, ...JSON.parse(String(item.answers)) })) return true;
+        db.prepare(
+          `UPDATE item SET finished = ?1, removed_by = coalesce(removed_by, ?2),
+             removed_at = coalesce(removed_at, (SELECT arrived_at FROM item_order WHERE id = ?1))
+           WHERE id = ?3`,
+        ).run(orderId, by.person.id, itemId);
+        return true;
+      });
+      return answer(request, reply, found);
+    },
+  );
+
+  /**
+   * Undoes the Person's own, unless something of that name has been added since. A booking goes back
+   * to being booked.
+   */
+  app.delete<{ Params: { orderId: string }; Body: { ago: number } }>(
+    `${base}/orders/:orderId/finished`,
+    { schema: body({ ago }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const at = before(request.body.ago);
+      transaction(db, () => {
+        const order = db
+          .prepare(
+            `SELECT * FROM item_order WHERE ${OWN_ORDER} AND arrived_by = ? AND arrived_at <= ?`,
+          )
+          .get(meaning(request, request.params.orderId), household.id, person.id, orJustAfter(at));
+        if (!order) return;
+        const item = db.prepare('SELECT * FROM item WHERE finished = ?').get(String(order.id));
+        if (!item) return;
+        const others = itemsOf(db, household, now());
+        if (others.some(({ name }) => sameName(name, String(item.name)))) return;
+        db.prepare(
+          order.got === 1
+            ? 'UPDATE item_order SET undone_at = ?, undone_by = ? WHERE id = ?'
+            : `UPDATE item_order SET arrived_on = NULL, arrived_about = NULL, arrived_at = NULL,
+                 arrived_by = NULL, low_id = NULL WHERE id = ?`,
+        ).run(...(order.got === 1 ? [at.toISOString(), person.id] : []), String(order.id));
+        if (order.low_id !== null) reopen(String(order.low_id), person);
+        // Someone may have removed it before that.
+        const back =
+          item.removed_at === order.arrived_at ? ', removed_at = NULL, removed_by = NULL' : '';
+        db.prepare(`UPDATE item SET finished = NULL${back} WHERE id = ?`).run(String(item.id));
+      });
       return answer(request, reply, true);
     },
   );

@@ -16,8 +16,8 @@ export interface Push {
    * is made here so that trying again after a lost answer records one order.
    */
   order?: { url: string; id: string; personId: string; label: string };
-  /** The same for Done, and the day it is for. */
-  done?: { url: string; id: string; on: string; personId: string };
+  /** The same for Done, and the day a Routine's is for. */
+  done?: { url: string; id: string; on?: string; personId: string };
   /** Only takes the place of one that no longer matters: silent, and not shown if that one is gone. */
   over?: true;
 }

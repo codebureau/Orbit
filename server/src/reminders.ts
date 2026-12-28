@@ -246,7 +246,7 @@ const tagOf = (row: Row) => `${row.kind} ${row.item_id ?? row.routine_id ?? row.
 
 /** What the phone sends for each. The ids are made here, so trying again records it once. */
 function buttons(
-  { canOrder, canDo }: Message,
+  { canOrder, canDo, canFinish }: Message,
   household: string,
   personId: string,
 ): Pick<Push, 'order' | 'done'> {
@@ -267,6 +267,9 @@ function buttons(
         on: canDo.on,
         personId,
       },
+    }),
+    ...(canFinish && {
+      done: { url: `${base}/items/${canFinish.itemId}/finished`, id: randomUUID(), personId },
     }),
   };
 }

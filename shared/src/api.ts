@@ -101,6 +101,10 @@ export interface Item {
   soonAsked?: string | null;
   /** The usual delivery time someone chose not to allow for. */
   leadKept?: number | null;
+  /** 1 for a service that needs doing only once. Missing for anything else. */
+  oneOff?: 1 | null;
+  /** The day a one-off needs doing by, or "any" if any day will do. Missing until someone says. */
+  by?: string | null;
   /** Anything else worth knowing, in someone's own words. Missing if there is nothing. */
   note?: string | null;
   /** The last few that arrived, newest first. Missing if there are none. */
