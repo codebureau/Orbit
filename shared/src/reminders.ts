@@ -1,6 +1,7 @@
 import type { Item } from './api.ts';
 import { type DateOnly, daysFrom } from './dates.ts';
-import { advise, sentence } from './runningLow.ts';
+import { ASK_AFTER_DAYS, onItsWay } from './onItsWay.ts';
+import { type Advice, advise, sentence } from './runningLow.ts';
 
 export type ReminderKind = 'summary' | 'nudge';
 
@@ -35,18 +36,29 @@ export function dueNow(timeZone: string, now: Date): { kind: ReminderKind; minut
 /**
  * The Daily summary: everything to act on within the week, or nothing. Once the day to act has gone
  * it is left out, because overdue Items show only in the app. One the Person asked to have again also
- * mentions what became overdue at midnight.
+ * mentions what became overdue at midnight. Something On its way needs nothing, until it is a couple
+ * of days late: then this asks once whether it has arrived.
  */
 export function summary(items: Item[], today: DateOnly, askedFor = false): Message | undefined {
   const earliest = askedFor ? -1 : 0;
   const lines = items
-    .flatMap((item) => {
-      if (!item.low) return [];
-      const advice = advise(item.low, item.leadDays, today);
-      const day = advice.actBy ?? advice.neededBy;
-      if (!advice.soon || daysFrom(today, day) < earliest) return [];
-      return [{ name: item.name, advice, day }];
-    })
+    .flatMap(
+      (item): { name: string; advice: Pick<Advice, 'headline' | 'detail'>; day: DateOnly }[] => {
+        if (item.order) {
+          const waiting = onItsWay(item.order, item.low, item.leadDays, today);
+          const late = waiting.expectedOn ? daysFrom(waiting.expectedOn, today) : 0;
+          const ask = late === ASK_AFTER_DAYS || (askedFor && late === ASK_AFTER_DAYS + 1);
+          return ask
+            ? [{ name: item.name, advice: waiting, day: waiting.expectedOn ?? today }]
+            : [];
+        }
+        if (!item.low) return [];
+        const advice = advise(item.low, item.leadDays, today);
+        const day = advice.actBy ?? advice.neededBy;
+        if (!advice.soon || daysFrom(today, day) < earliest) return [];
+        return [{ name: item.name, advice, day }];
+      },
+    )
     .sort((a, b) => a.day.localeCompare(b.day));
   const [first] = lines;
   if (!first) return undefined;
@@ -67,7 +79,7 @@ export function summary(items: Item[], today: DateOnly, askedFor = false): Messa
  * Person asked to have again arrives even if that day has since ended.
  */
 export function nudge(item: Item, today: DateOnly, askedFor = false): Message | undefined {
-  if (!item.low) return undefined;
+  if (!item.low || item.order) return undefined;
   const advice = advise(item.low, item.leadDays, today);
   if (!advice.actBy) return undefined;
   const left = daysFrom(today, advice.actBy);

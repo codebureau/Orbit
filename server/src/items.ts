@@ -1,9 +1,10 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { ApiError, Household, Item, Person } from '../../shared/src/api.ts';
 import { todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { acting, body, text } from './auth.ts';
+import { ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 
 export function itemsOf(db: Db, householdId: string): Item[] {
@@ -11,12 +12,15 @@ export function itemsOf(db: Db, householdId: string): Item[] {
     .prepare(
       `SELECT item.id, item.name, item.lead_days,
          low.id AS low_id, low.noticed_on, low.lasts_days,
+         item_order.id AS order_id, item_order.ordered_on,
          (SELECT lasts_days FROM running_low
           WHERE item_id = item.id AND undone_at IS NULL
           ORDER BY reported_at DESC, rowid DESC LIMIT 1) AS usual_days
        FROM item
        LEFT JOIN running_low AS low
          ON low.item_id = item.id AND low.got_at IS NULL AND low.undone_at IS NULL
+       LEFT JOIN item_order ON item_order.item_id = item.id
+         AND item_order.arrived_at IS NULL AND item_order.undone_at IS NULL
        WHERE item.household_id = ? AND item.removed_at IS NULL
        ORDER BY item.name COLLATE NOCASE, item.id`,
     )
@@ -34,14 +38,13 @@ export function itemsOf(db: Db, householdId: string): Item[] {
               noticedOn: String(row.noticed_on),
               lastsDays: Number(row.lasts_days),
             },
+      order:
+        row.order_id === null
+          ? null
+          : { id: String(row.order_id), orderedOn: String(row.ordered_on) },
     }));
 }
 
-const id = { type: 'string', format: 'uuid' };
-/** Seconds since it was done. Unlike a time, this is right even if the phone's clock is wrong. */
-const ago = { type: 'integer', minimum: 0, maximum: 366 * 24 * 60 * 60 };
-/** The phone gives up after 10 seconds, so nothing arrives much later than that. */
-const SLOWEST_REQUEST_MS = 15_000;
 const days = (minimum: number) => ({ type: 'integer', minimum, maximum: 365 });
 
 // Every statement below names the Household, so an id from someone else's never matches.
@@ -55,34 +58,9 @@ export function registerItems(
 ): void {
   const base = '/api/households/:householdId';
 
-  /** Ids come from the phone, so a request sent twice changes nothing the second time. */
-  function answer(request: FastifyRequest, reply: FastifyReply, found: boolean) {
-    if (!found) return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
-    return reply.send(itemsOf(db, acting(request).household.id));
-  }
+  const { answer, before, meaning, sameAs, withdraw } = changesTo(db, now);
 
   app.get(`${base}/items`, async (request) => itemsOf(db, acting(request).household.id));
-
-  const before = (seconds: number) => new Date(now().getTime() - seconds * 1000);
-  /**
-   * The latest time something else can have been done and still count as before `at`. A slow request
-   * makes a change look later than it was, so close calls go to whichever arrived last.
-   */
-  const orJustAfter = (at: Date) => new Date(at.getTime() + SLOWEST_REQUEST_MS).toISOString();
-
-  const meaning = (request: FastifyRequest, given: string): string => {
-    const row = db
-      .prepare('SELECT real_id FROM same_as WHERE id = ? AND household_id = ?')
-      .get(given, acting(request).household.id);
-    return row ? String(row.real_id) : given;
-  };
-  const sameAs = (given: string, household: Household, real: string) =>
-    given !== real &&
-    db
-      .prepare(
-        'INSERT INTO same_as (id, household_id, real_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
-      )
-      .run(given, household.id, real);
 
   /**
    * Reports an Item Running low, unless it already is, or this report has been seen before, or it was
@@ -251,20 +229,19 @@ export function registerItems(
   );
 
   /**
-   * Undoes a report, unless someone else has reported the same thing: theirs stands. If it also added the Item, and nobody has reported it since, that goes too.
+   * Undoes a report, unless someone else has reported the same thing: theirs stands. If it also
+   * added the Item, and nobody has reported or ordered it since, that goes too.
    */
   app.delete<{ Params: { lowId: string } }>(`${base}/running-low/:lowId`, (request, reply) => {
     const { person, household } = acting(request);
     const at = now().toISOString();
     const own = [request.params.lowId, household.id];
     const found = transaction(db, () => {
-      const mine = db
-        .prepare('UPDATE same_as SET withdrawn = 1 WHERE id = ? AND household_id = ?')
-        .run(...own);
+      const mine = withdraw(request.params.lowId, household);
       const shared = db
         .prepare('SELECT 1 FROM same_as WHERE real_id = ? AND household_id = ? AND withdrawn = 0')
         .get(...own);
-      if (mine.changes > 0 || shared) return true;
+      if (mine || shared) return true;
       const row = db
         .prepare(
           `UPDATE running_low
@@ -276,7 +253,9 @@ export function registerItems(
         db.prepare(
           `UPDATE item SET removed_at = ?, removed_by = ?
            WHERE id = ? AND removed_at IS NULL AND NOT EXISTS
-             (SELECT 1 FROM running_low WHERE item_id = item.id AND undone_at IS NULL)`,
+             (SELECT 1 FROM running_low WHERE item_id = item.id AND undone_at IS NULL)
+             AND NOT EXISTS
+             (SELECT 1 FROM item_order WHERE item_id = item.id AND undone_at IS NULL)`,
         ).run(at, person.id, String(row.item_id));
       }
       return row !== undefined;

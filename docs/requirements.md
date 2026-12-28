@@ -31,7 +31,8 @@ built around that moment.
 ### Ordering
 
 - **Ordered** stops reminders and moves the Item to **On its way**. Supplier and price are optional.
-- **Arrived** records the real date. **Got it** does both at once for a shop purchase.
+- **Arrived** records the real date. Tapped after the day it was expected, it asks which day, and "Not
+  sure" leaves the date unknown. **Got it** does both at once for a shop purchase.
 - If Arrived isn't recorded a couple of days after it was expected, the Daily summary asks once. If
   ignored, the date stays unknown.
 - Services say Booked and Done.

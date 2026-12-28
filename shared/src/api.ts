@@ -47,6 +47,8 @@ export interface Item {
   /** What one tap on Running low assumes. */
   usualDays: number;
   low: { id: string; noticedOn: string; lastsDays: number } | null;
+  /** Set while it is On its way. */
+  order: { id: string; orderedOn: string } | null;
 }
 
 export interface PushState {

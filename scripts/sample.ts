@@ -26,14 +26,20 @@ const session = await (await fetch(`${address}/api/session`, { headers: { cookie
 const home = `/households/${session.households[0].id}`;
 
 /** Lasts and leads are in days. */
-async function item(name: string, lasts: number, leads: number, gotIt = false) {
+async function item(name: string, lasts: number, leads: number, then?: 'got it' | 'ordered') {
   const [id, lowId] = [randomUUID(), randomUUID()];
   await send('POST', `${home}/items`, { id, name, lowId, ago: 0 });
   await send('PUT', `${home}/items/${id}/lead-time`, { days: leads, ago: 0 });
   await send('PUT', `${home}/running-low/${lowId}/lasts`, { days: lasts, ago: 0 });
-  if (gotIt) await send('PUT', `${home}/running-low/${lowId}/got-it`, { ago: 0 });
+  if (then === 'got it') await send('PUT', `${home}/running-low/${lowId}/got-it`, { ago: 0 });
+  if (then === 'ordered') {
+    // Four days ago, so it is late and Orbit asks whether it has arrived.
+    const ago = 4 * 24 * 60 * 60;
+    await send('POST', `${home}/items/${id}/orders`, { id: randomUUID(), ago });
+  }
 }
 await item('Cat litter', 3, 3); // Order today.
 await item('Cat treatment', 7, 3); // Order within the week.
 await item('Tea', 21, 7); // Coming up.
-await item('Dish soap', 7, 0, true); // Known, but not low.
+await item('Dish soap', 7, 0, 'got it'); // Known, but not low.
+await item('Light bulbs', 14, 2, 'ordered'); // On its way, and late.

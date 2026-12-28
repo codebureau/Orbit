@@ -133,4 +133,27 @@ export const migrations: readonly string[] = [
   `
   ALTER TABLE device_code ADD COLUMN device_id TEXT REFERENCES device (id);
   `,
+  // 7: orders
+  `
+  CREATE TABLE item_order (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL REFERENCES item (id),
+    ordered_on TEXT NOT NULL,
+    ordered_at TEXT NOT NULL,
+    ordered_by TEXT NOT NULL REFERENCES person (id),
+    -- The day it arrived. Null with an arrived_at means nobody was sure.
+    arrived_on TEXT,
+    -- When someone said it had arrived.
+    arrived_at TEXT,
+    arrived_by TEXT REFERENCES person (id),
+    -- The report its arrival dealt with, so undoing one brings back the other.
+    low_id TEXT REFERENCES running_low (id),
+    undone_at TEXT,
+    undone_by TEXT REFERENCES person (id)
+  ) STRICT;
+  -- An Item is On its way once at a time, however many people order it.
+  CREATE UNIQUE INDEX item_order_current ON item_order (item_id)
+    WHERE arrived_at IS NULL AND undone_at IS NULL;
+  CREATE INDEX item_order_item ON item_order (item_id);
+  `,
 ];

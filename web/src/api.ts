@@ -109,6 +109,16 @@ export function sendChange(asking: Asking, change: Change): Promise<Item[]> {
       return send('DELETE', `/running-low/${change.lowId}/got-it`, { ago });
     case 'undoReport':
       return send('DELETE', `/running-low/${change.lowId}`);
+    case 'ordered':
+      return send('POST', `/items/${itemId}/orders`, { id: change.orderId, ago });
+    case 'undoOrdered':
+      return send('DELETE', `/orders/${change.orderId}`);
+    case 'keepOrder':
+      return send('PUT', `/orders/${change.orderId}/kept`);
+    case 'arrived':
+      return send('PUT', `/orders/${change.orderId}/arrived`, { daysAgo: change.daysAgo, ago });
+    case 'undoArrived':
+      return send('DELETE', `/orders/${change.orderId}/arrived`, { ago });
   }
 }
 

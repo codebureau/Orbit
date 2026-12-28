@@ -366,3 +366,16 @@ test('it keeps checking after something goes wrong', async () => {
   stop();
   complain.mockRestore();
 });
+
+test('once ordered it goes quiet, then asks once if it has not been said to arrive', async () => {
+  await turnOn('phone');
+  const tea = await low('Tea', 7);
+  await at('2026-03-06', '08:00');
+  const id = randomUUID();
+  await call('POST', `/api/households/${home}/items/${tea.id}/orders`, { id, ago: 0 });
+  // Not even what was already planned.
+  expect(await at('2026-03-06', '18:00')).toEqual([]);
+  expect(await at('2026-03-10', '08:00')).toEqual([]);
+  expect(await at('2026-03-11', '08:00')).toEqual(['phone: Tea: has it arrived?']);
+  expect(await at('2026-03-12', '08:00')).toEqual([]);
+});

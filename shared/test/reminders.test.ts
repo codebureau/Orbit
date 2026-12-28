@@ -36,6 +36,7 @@ const item = (name: string, lastsDays: number | null, leadDays: number | null = 
   leadDays,
   usualDays: 7,
   low: lastsDays === null ? null : { id: `low ${name}`, noticedOn: today, lastsDays },
+  order: null,
 });
 
 test('the summary says one thing in full, or lists several with the soonest first', () => {
@@ -88,4 +89,31 @@ test('the nudge is only for the Act by date itself', () => {
   // Without a Lead time there is no Act by date.
   expect(nudge(item('Tea', 0, null), today)).toBeUndefined();
   expect(nudge(item('Milk', 0, 0), today)?.body).toMatch(/^Buy today\./);
+});
+
+const onOrder = (name: string, lastsDays: number, leadDays: number | null = 3): Item => ({
+  ...item(name, lastsDays, leadDays),
+  order: { id: `order ${name}`, orderedOn: today },
+});
+
+test('something On its way is not mentioned, even on its last day', () => {
+  for (const day of ['2026-03-02', '2026-03-05', '2026-03-06']) {
+    expect(summary([onOrder('Tea', 3)], day)).toBeUndefined();
+    expect(nudge(onOrder('Tea', 3), day)).toBeUndefined();
+    expect(nudge(onOrder('Tea', 3), day, true)).toBeUndefined();
+  }
+});
+
+test('two days after it was expected, the summary asks once whether it has arrived', () => {
+  const tea = onOrder('Tea', 3);
+  expect(summary([tea], '2026-03-07')).toEqual({
+    title: 'Tea: has it arrived?',
+    body: 'It was expected about Thu 5 Mar.',
+  });
+  expect(summary([tea], '2026-03-08')).toBeUndefined();
+  expect(summary([tea], '2026-03-08', true)).toBeDefined();
+  expect(summary([tea], '2026-03-09', true)).toBeUndefined();
+  // Without a Lead time nothing was expected.
+  expect(summary([onOrder('Tea', 3, null)], '2026-03-04')).toBeUndefined();
+  expect(summary([item('Soap', 6), tea], '2026-03-07')?.body.split('\n')).toHaveLength(1);
 });

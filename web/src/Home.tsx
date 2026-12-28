@@ -1,8 +1,16 @@
-import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { flushSync } from 'react-dom';
 import type { Household, Item, Person } from '../../shared/src/api.ts';
 import { todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
+import { arrivalChoices, onItsWay, type Waiting } from '../../shared/src/onItsWay.ts';
 import { type Advice, advise } from '../../shared/src/runningLow.ts';
 import { UNREACHABLE } from './api.ts';
 import { Choices } from './Choices.tsx';
@@ -21,10 +29,12 @@ const LEAD = [
   { value: 7, label: 'A week' },
   { value: 14, label: 'Two weeks' },
 ];
+const LEAD_LABEL = 'How long does it usually take to arrive?';
 const NOTICE_MS = 8000;
 const MINUTE_MS = 60_000;
 
 type LowItem = Item & { low: NonNullable<Item['low']>; advice: Advice };
+type ComingItem = Item & { order: NonNullable<Item['order']>; waiting: Waiting };
 interface Notice {
   text: string;
   undo?: () => void;
@@ -85,12 +95,12 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  function act(change: Parameters<Store['do']>[0], next?: Notice, opened?: string) {
+  function act(change: Parameters<Store['do']>[0], next?: Notice, opened = open) {
     moving(() => {
       acted.current = true;
       store.do(change);
       setNotice(next);
-      if (opened) setOpen(opened);
+      setOpen(opened);
     });
   }
 
@@ -113,7 +123,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   /** Someone typing the name of an Item they already have means that Item. */
   function reportNamed(name: string) {
     const known = items?.find((item) => sameName(item.name, name));
-    if (known?.low) {
+    if (known?.low || known?.order) {
       setReporting(false);
       setOpen(known.id);
     } else if (known) reportItem(known);
@@ -122,19 +132,35 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
 
   const low = (items ?? [])
     .flatMap((item): LowItem[] =>
-      item.low ? [{ ...item, low: item.low, advice: advise(item.low, item.leadDays, today) }] : [],
+      item.low && !item.order
+        ? [{ ...item, low: item.low, advice: advise(item.low, item.leadDays, today) }]
+        : [],
     )
     .sort((a, b) => urgency(a.advice).localeCompare(urgency(b.advice)));
   const soon = low.filter((item) => item.advice.soon);
   const later = low.filter((item) => !item.advice.soon);
 
+  const coming = (items ?? [])
+    .flatMap((item): ComingItem[] =>
+      item.order
+        ? [
+            {
+              ...item,
+              order: item.order,
+              waiting: onItsWay(item.order, item.low, item.leadDays, today),
+            },
+          ]
+        : [],
+    )
+    .sort((a, b) => expected(a).localeCompare(expected(b)));
+
   const { reported } = notice ?? {};
-  const settled = !waiting.some((c) => c.kind !== 'lead' && c.lowId === reported?.lowId);
+  const settled = !waiting.some((c) => 'lowId' in c && c.lowId === reported?.lowId);
   const alreadyLow =
-    settled && !low.some((item) => item.low.id === reported?.lowId) ? reported : undefined;
+    settled && !items?.some((item) => item.low?.id === reported?.lowId) ? reported : undefined;
 
   const tooLate = (name: string) =>
-    low.some((item) => sameName(item.name, name))
+    items?.some((item) => item.low && sameName(item.name, name))
       ? `${name} was already running low`
       : `${name} has already been dealt with`;
 
@@ -144,15 +170,66 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     </p>
   );
 
-  const card = (item: LowItem) => (
-    <Card
+  const common = (item: Item) => ({
+    open: open === item.id,
+    onToggle: () => setOpen(open === item.id ? undefined : item.id),
+    unsent: problem !== undefined && waiting.some((change) => change.itemId === item.id),
+    onLead: (days: number) => act({ kind: 'lead', itemId: item.id, days }),
+  });
+
+  function ordered({ id: itemId, name }: Item) {
+    const orderId = crypto.randomUUID();
+    act(
+      { kind: 'ordered', itemId, orderId },
+      {
+        text: `Ordered: ${name}`,
+        undo: () => act({ kind: 'undoOrdered', itemId, orderId }),
+      },
+      '',
+    );
+  }
+
+  function arrived({ id: itemId, name, order, low }: ComingItem, daysAgo: number | null) {
+    act(
+      { kind: 'arrived', itemId, orderId: order.id, daysAgo },
+      {
+        text: `Arrived: ${name}`,
+        undo: () => act({ kind: 'undoArrived', itemId, orderId: order.id, order, low }),
+      },
+      '',
+    );
+  }
+
+  const comingCard = (item: ComingItem) => (
+    <ComingCard
       key={item.id}
       item={item}
-      open={open === item.id}
-      onToggle={() => setOpen(open === item.id ? undefined : item.id)}
-      unsent={problem !== undefined && waiting.some((change) => change.itemId === item.id)}
+      today={today}
+      {...common(item)}
+      onArrived={(daysAgo) => arrived(item, daysAgo)}
+      onNotOrdered={() =>
+        act(
+          { kind: 'undoOrdered', itemId: item.id, orderId: item.order.id },
+          {
+            text: `Not ordered: ${item.name}`,
+            undo: () => {
+              const { id: itemId, order } = item;
+              act({ kind: 'keepOrder', itemId, orderId: order.id, order });
+            },
+          },
+          '',
+        )
+      }
+    />
+  );
+
+  const card = (item: LowItem) => (
+    <LowCard
+      key={item.id}
+      item={item}
+      {...common(item)}
+      onOrdered={() => ordered(item)}
       onLasts={(days) => act({ kind: 'lasts', itemId: item.id, lowId: item.low.id, days })}
-      onLead={(days) => act({ kind: 'lead', itemId: item.id, days })}
       onGotIt={() =>
         act(
           { kind: 'gotIt', itemId: item.id, lowId: item.low.id },
@@ -176,7 +253,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           </button>
         </div>
       )}
-      {items && low.length === 0 && (
+      {items && low.length + coming.length === 0 && (
         <div className="calm">
           <Orbit />
           <h1 ref={heading} tabIndex={-1}>
@@ -186,13 +263,15 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           {connection}
         </div>
       )}
-      {low.length > 0 && (
+      {low.length + coming.length > 0 && (
         <div className="cards">
           <h1 ref={heading} tabIndex={-1}>
             {needsYou(soon.length)}
           </h1>
           {connection}
           {soon.map(card)}
+          {coming.length > 0 && <h2>On its way</h2>}
+          {coming.map(comingCard)}
           {later.length > 0 && <h2>Coming up</h2>}
           {later.map(card)}
         </div>
@@ -218,7 +297,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       </div>
       {reporting && (
         <ReportSheet
-          items={(items ?? []).filter((item) => !item.low)}
+          items={(items ?? []).filter((item) => !item.low && !item.order)}
           onPick={reportItem}
           onName={reportNamed}
           onClose={() => setReporting(false)}
@@ -235,6 +314,7 @@ function connectionWords(problem: NonNullable<View['problem']>, waiting: number)
   return `${what} ${changes} will be sent when it’s back.`;
 }
 
+const expected = ({ order, waiting }: ComingItem) => waiting.expectedOn ?? order.orderedOn;
 const urgency = (advice: Advice) => advice.actBy ?? advice.neededBy;
 
 function needsYou(count: number): string {
@@ -245,72 +325,180 @@ function needsYou(count: number): string {
 }
 
 interface CardProps {
-  item: LowItem;
+  name: string;
+  headline: string;
+  detail: string;
   open: boolean;
+  /** Asking something without being opened. */
+  asking?: boolean;
   /** Something about it is still only on this phone. */
   unsent: boolean;
   onToggle: () => void;
-  onLasts: (days: number) => void;
-  onLead: (days: number) => void;
-  onGotIt: () => void;
 }
 
-function Card({ item, open, unsent, onToggle, onLasts, onLead, onGotIt }: CardProps) {
+/** One Item. `questions` sit above the buttons; the likely next action comes first in `actions`. */
+function Card({
+  id,
+  questions,
+  actions,
+  ...props
+}: CardProps & { id: string; questions: ReactNode; actions: ReactNode }) {
+  const { name, headline, detail, open, asking = false, unsent, onToggle } = props;
   const element = useRef<HTMLElement>(null);
 
-  // A card that has just opened may be under the button at the bottom.
+  // A card that has just grown may be under the button at the bottom.
+  const grown = open || asking;
   useEffect(() => {
-    if (open) element.current?.scrollIntoView({ block: 'center' });
-  }, [open]);
+    if (grown) element.current?.scrollIntoView({ block: 'center' });
+  }, [grown]);
 
   return (
     <section
       ref={element}
       className="card"
-      aria-label={item.name}
-      style={{ viewTransitionName: `item-${item.id}` }}
+      aria-label={name}
+      style={{ viewTransitionName: `item-${id}` }}
     >
       <h3>
-        {item.name}: {item.advice.headline}
+        {name}: {headline}
       </h3>
-      {item.advice.detail && <p>{item.advice.detail}</p>}
+      {detail && <p>{detail}</p>}
       {unsent && <p className="unsent">Not sent yet</p>}
-      {open && (
-        <Choices
-          label="How long will it last from when you noticed?"
-          options={LASTS}
-          chosen={item.low.lastsDays}
-          onChoose={onLasts}
-        />
-      )}
-      {(open || item.leadDays === null) && (
-        <Choices
-          label="How long does it usually take to arrive?"
-          options={LEAD}
-          chosen={item.leadDays}
-          onChoose={onLead}
-        />
-      )}
+      {questions}
       <div className="row">
-        <button
-          className="primary"
-          type="button"
-          aria-label={`Got it: ${item.name}`}
-          onClick={onGotIt}
-        >
-          Got it
-        </button>
+        {actions}
         <button
           className="quiet"
           type="button"
           aria-expanded={open}
-          aria-label={`${open ? 'Close' : 'Change'}: ${item.name}`}
+          aria-label={`${open ? 'Close' : 'Change'}: ${name}`}
           onClick={onToggle}
         >
           {open ? 'Close' : 'Change'}
         </button>
       </div>
     </section>
+  );
+}
+
+type Common = Pick<CardProps, 'open' | 'unsent' | 'onToggle'> & { onLead: (days: number) => void };
+
+interface LowProps extends Common {
+  item: LowItem;
+  onLasts: (days: number) => void;
+  onOrdered: () => void;
+  onGotIt: () => void;
+}
+
+function LowCard({ item, onLasts, onLead, onOrdered, onGotIt, ...common }: LowProps) {
+  const { open } = common;
+  const local = item.leadDays === 0;
+  return (
+    <Card
+      id={item.id}
+      name={item.name}
+      {...item.advice}
+      {...common}
+      questions={
+        <>
+          {open && (
+            <Choices
+              label="How long will it last from when you noticed?"
+              options={LASTS}
+              chosen={item.low.lastsDays}
+              onChoose={onLasts}
+            />
+          )}
+          {(open || item.leadDays === null) && (
+            <Choices label={LEAD_LABEL} options={LEAD} chosen={item.leadDays} onChoose={onLead} />
+          )}
+        </>
+      }
+      actions={
+        <>
+          {!local && (
+            <button
+              className="primary"
+              type="button"
+              aria-label={`Ordered: ${item.name}`}
+              onClick={onOrdered}
+            >
+              Ordered
+            </button>
+          )}
+          <button
+            className={local ? 'primary' : 'chip'}
+            type="button"
+            aria-label={`Got it: ${item.name}`}
+            onClick={onGotIt}
+          >
+            Got it
+          </button>
+        </>
+      }
+    />
+  );
+}
+
+interface ComingProps extends Common {
+  item: ComingItem;
+  today: string;
+  onArrived: (daysAgo: number | null) => void;
+  onNotOrdered: () => void;
+}
+
+function ComingCard({ item, today, onLead, onArrived, onNotOrdered, ...common }: ComingProps) {
+  const [asking, setAsking] = useState(false);
+  const { open } = common;
+  // Late to be recorded, so today would be a guess.
+  const { late } = item.waiting;
+  return (
+    <Card
+      id={item.id}
+      name={item.name}
+      {...item.waiting}
+      {...common}
+      asking={asking && late}
+      questions={
+        <>
+          {(open || (asking && late)) && (
+            <Choices
+              label="When did it arrive?"
+              options={arrivalChoices(item.order.orderedOn, today)}
+              onChoose={onArrived}
+            />
+          )}
+          {(open || item.leadDays === null) && (
+            <Choices
+              label={LEAD_LABEL}
+              options={LEAD.filter(({ value }) => value > 0)}
+              chosen={item.leadDays}
+              onChoose={onLead}
+            />
+          )}
+          {open && (
+            <div className="row">
+              <button className="quiet" type="button" onClick={onNotOrdered}>
+                Not ordered after all
+              </button>
+            </div>
+          )}
+        </>
+      }
+      actions={
+        !(open && late) && (
+          <button
+            className="primary"
+            type="button"
+            aria-label={`Arrived: ${item.name}`}
+            aria-expanded={late ? asking : undefined}
+            onClick={() => (late ? setAsking(!asking) : onArrived(0))}
+          >
+            Arrived
+          </button>
+        )
+      }
+    />
   );
 }
 

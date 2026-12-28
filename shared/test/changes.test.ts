@@ -4,7 +4,7 @@ import { applyChange, type Change } from '../src/changes.ts';
 
 const zone = 'Australia/Sydney';
 const at = Date.parse('2026-03-01T20:00:00Z'); // Already Monday 2 March in Sydney.
-const tea: Item = { id: 'tea', name: 'Tea', leadDays: 3, usualDays: 14, low: null };
+const tea: Item = { id: 'tea', name: 'Tea', leadDays: 3, usualDays: 14, low: null, order: null };
 const base = { id: 'c', at, itemId: 'tea' };
 const after = (items: Item[], ...changes: Change[]) =>
   changes.reduce((all, change) => applyChange(all, change, zone), items);
@@ -50,7 +50,13 @@ test('something new can be added and undone, and a known name is not added twice
 });
 
 test('a change to a report that has been replaced leaves the newer one alone', () => {
-  const newer = [{ ...tea, low: { ...low, id: 'newer' } }];
+  const newer = [
+    {
+      ...tea,
+      low: { ...low, id: 'newer' },
+      order: { id: 'newer', orderedOn: '2026-03-02' },
+    },
+  ];
   const stale: Change[] = [
     report,
     { ...base, kind: 'gotIt', lowId: 'low' },
@@ -58,6 +64,44 @@ test('a change to a report that has been replaced leaves the newer one alone', (
     { ...base, kind: 'undoGotIt', lowId: 'low', low },
     { ...base, kind: 'undoReport', lowId: 'low', addedItem: false },
     { ...base, kind: 'undoReport', lowId: 'low', addedItem: true },
+    { ...base, kind: 'undoOrdered', orderId: 'order' },
+    { ...base, kind: 'arrived', orderId: 'order', daysAgo: 0 },
+    { ...base, kind: 'ordered', orderId: 'order' },
   ];
   for (const change of stale) expect(after(newer, change)).toEqual(newer);
+});
+
+const ordered: Change = { ...base, kind: 'ordered', orderId: 'order' };
+const order = { id: 'order', orderedOn: '2026-03-02' };
+const arrived = (daysAgo: number | null, days = 0): Change => ({
+  ...base,
+  at: at + days * 86_400_000,
+  kind: 'arrived',
+  orderId: 'order',
+  daysAgo,
+});
+
+test('Ordered keeps the report until it arrives, and each undo goes back', () => {
+  expect(after([tea], report, ordered)).toEqual([{ ...tea, low, order }]);
+  const undo: Change = { ...base, kind: 'undoOrdered', orderId: 'order' };
+  const keep: Change = { ...base, kind: 'keepOrder', orderId: 'order', order };
+  expect(after([tea], report, ordered, undo)).toEqual([{ ...tea, low }]);
+  expect(after([tea], report, ordered, undo, keep)).toEqual([{ ...tea, low, order }]);
+  expect(after([tea], report, ordered, arrived(0))).toEqual([tea]);
+  const undoArrived: Change = { ...base, kind: 'undoArrived', orderId: 'order', order, low };
+  expect(after([tea], report, ordered, arrived(null), undoArrived)).toEqual([
+    { ...tea, low, order },
+  ]);
+});
+
+test('undoing the report that added something leaves it if it has been ordered', () => {
+  const undo: Change = { ...base, kind: 'undoReport', lowId: 'low', addedItem: true };
+  expect(after([tea], report, ordered, undo)).toEqual([{ ...tea, order }]);
+});
+
+test('an arrival does not deal with something noticed after that day', () => {
+  const later = { id: 'later', noticedOn: '2026-03-05', lastsDays: 14 };
+  const items = [{ ...tea, order, low: later }];
+  expect(after(items, arrived(2, 4))).toEqual([{ ...tea, low: later }]);
+  expect(after(items, arrived(1, 4))).toEqual([tea]);
 });

@@ -1,6 +1,7 @@
 import type { Item } from './api.ts';
 import { todayIn } from './dates.ts';
 import { sameName } from './names.ts';
+import { arrivalDay, dealsWith } from './onItsWay.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
 
 /** Something a Person did, kept on their phone until the server has it. */
@@ -17,6 +18,18 @@ export type Change = {
   | { kind: 'gotIt'; lowId: string }
   | { kind: 'undoGotIt'; lowId: string; low: NonNullable<Item['low']> }
   | { kind: 'undoReport'; lowId: string; addedItem: boolean }
+  | { kind: 'ordered'; orderId: string }
+  | { kind: 'undoOrdered'; orderId: string }
+  /** Takes back an undoOrdered. */
+  | { kind: 'keepOrder'; orderId: string; order: NonNullable<Item['order']> }
+  /** `daysAgo` null: nobody is sure when. */
+  | { kind: 'arrived'; orderId: string; daysAgo: number | null }
+  | {
+      kind: 'undoArrived';
+      orderId: string;
+      order: NonNullable<Item['order']>;
+      low: Item['low'];
+    }
 );
 
 /**
@@ -26,10 +39,11 @@ export type Change = {
 export function applyChange(items: Item[], change: Change, timeZone: string): Item[] {
   const edit = (update: (item: Item) => Item) =>
     items.map((item) => (item.id === change.itemId ? update(item) : item));
+  const day = todayIn(timeZone, new Date(change.at));
   const lowFor = (item: Item, lowId: string) =>
     item.low ?? {
       id: lowId,
-      noticedOn: todayIn(timeZone, new Date(change.at)),
+      noticedOn: day,
       lastsDays: item.usualDays,
     };
 
@@ -46,6 +60,7 @@ export function applyChange(items: Item[], change: Change, timeZone: string): It
         leadDays: null,
         usualDays: FIRST_LASTS_DAYS,
         low: null,
+        order: null,
       };
       return [...items, { ...added, low: lowFor(added, change.lowId) }];
     }
@@ -65,8 +80,31 @@ export function applyChange(items: Item[], change: Change, timeZone: string): It
       return edit((item) => ({ ...item, low: item.low ?? change.low }));
     case 'undoReport':
       if (change.addedItem) {
-        return items.filter((item) => item.id !== change.itemId || item.low?.id !== change.lowId);
+        return items.flatMap((item) => {
+          if (item.id !== change.itemId || item.low?.id !== change.lowId) return [item];
+          return item.order ? [{ ...item, low: null }] : [];
+        });
       }
       return edit((item) => (item.low?.id === change.lowId ? { ...item, low: null } : item));
+    case 'ordered':
+      return edit((item) => ({
+        ...item,
+        order: item.order ?? { id: change.orderId, orderedOn: day },
+      }));
+    case 'undoOrdered':
+      return edit((item) => (item.order?.id === change.orderId ? { ...item, order: null } : item));
+    case 'keepOrder':
+      return edit((item) => ({ ...item, order: item.order ?? change.order }));
+    case 'arrived':
+      return edit((item) => {
+        if (item.order?.id !== change.orderId) return item;
+        const arrivedOn = arrivalDay(item.order.orderedOn, day, change.daysAgo);
+        const dealtWith = item.low && dealsWith(arrivedOn, item.low.noticedOn);
+        return { ...item, order: null, low: dealtWith ? null : item.low };
+      });
+    case 'undoArrived':
+      return edit((item) =>
+        item.order ? item : { ...item, order: change.order, low: item.low ?? change.low },
+      );
   }
 }

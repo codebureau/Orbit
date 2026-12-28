@@ -1,0 +1,72 @@
+import { expect, type Page, test } from '@playwright/test';
+
+test.describe.configure({ mode: 'serial' });
+test.use({ serviceWorkers: 'block' });
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const card = (page: Page, name: string) => page.getByRole('region', { name });
+const press = (page: Page, name: string, button: string) =>
+  card(page, name).getByRole('button', { name: button }).click();
+const settled = (page: Page) => page.waitForFunction(() => document.getAnimations().length === 0);
+
+test('Ordered moves it to On its way, and Arrived finishes it', async ({ page }, info) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Running low', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel(/What is it|Something else/).fill('Light bulbs');
+  await sheet.getByRole('button', { name: 'Add' }).click();
+  await card(page, 'Light bulbs')
+    .getByRole('group', { name: /take to arrive/ })
+    .getByRole('button', { name: 'A few days' })
+    .click();
+
+  await press(page, 'Light bulbs', 'Ordered');
+  await expect(page.getByRole('heading', { name: 'On its way' })).toBeVisible();
+  await expect(card(page, 'Light bulbs')).toContainText('should arrive about');
+  await settled(page);
+  await card(page, 'Light bulbs').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('on-its-way.png') });
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('heading', { name: 'On its way' })).toBeHidden();
+  await press(page, 'Light bulbs', 'Ordered');
+  await press(page, 'Light bulbs', 'Arrived');
+  await expect(card(page, 'Light bulbs')).toBeHidden();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(card(page, 'Light bulbs')).toContainText('should arrive about');
+  await page.reload();
+  await expect(card(page, 'Light bulbs')).toContainText('should arrive about');
+});
+
+test('an order can be taken back, and that can be undone', async ({ page }) => {
+  await page.goto('/');
+  await press(page, 'Light bulbs', 'Change');
+  await press(page, 'Light bulbs', 'Not ordered after all');
+  await expect(card(page, 'Light bulbs')).toContainText('order by');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(card(page, 'Light bulbs')).toContainText('should arrive about');
+});
+
+test('typing the name of something On its way shows where it is', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Running low', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel(/What is it|Something else/).fill('light bulbs');
+  await sheet.getByRole('button', { name: 'Add' }).click();
+  await expect(card(page, 'Light bulbs')).toContainText('When did it arrive?');
+});
+
+test('when it is late to be recorded, Orbit asks which day rather than assuming', async ({
+  page,
+}, info) => {
+  await page.clock.install({ time: Date.now() + 10 * DAY_MS });
+  await page.goto('/');
+  const bulbs = card(page, 'Light bulbs');
+  await expect(bulbs).toContainText('has it arrived?');
+  await bulbs.getByRole('button', { name: 'Arrived' }).click();
+  await expect(bulbs).toContainText('When did it arrive?');
+  await page.clock.runFor(1000);
+  await page.screenshot({ path: info.outputPath('when.png') });
+  await bulbs.getByRole('button', { name: 'Not sure' }).click();
+  await expect(bulbs).toBeHidden();
+});

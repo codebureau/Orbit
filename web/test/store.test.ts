@@ -5,7 +5,7 @@ import { Store } from '../src/store.ts';
 const alex = { id: 'alex', name: 'Alex' };
 const sam = { id: 'sam', name: 'Sam' };
 const home = { id: 'home', name: 'Sample House', timeZone: 'Australia/Sydney' };
-const tea: Item = { id: 'tea', name: 'Tea', leadDays: 3, usualDays: 7, low: null };
+const tea: Item = { id: 'tea', name: 'Tea', leadDays: 3, usualDays: 7, low: null, order: null };
 const report = { kind: 'report', itemId: 'tea', lowId: 'low' } as const;
 const gotIt = { kind: 'gotIt', itemId: 'tea', lowId: 'low' } as const;
 
