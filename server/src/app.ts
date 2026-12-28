@@ -2,9 +2,12 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
+import type { BackupState } from '../../shared/src/api.ts';
 import { registerAuth } from './auth.ts';
 import type { Db } from './db.ts';
 import { registerDevices } from './devices.ts';
+import { registerFixes } from './fixes.ts';
+import { registerHistory } from './history.ts';
 import { registerItems } from './items.ts';
 import { registerOrders } from './orders.ts';
 import type { Send } from './push.ts';
@@ -24,6 +27,8 @@ export interface AppOptions {
   send?: Send;
   /** Needed to create the first Person. Without one, setup is refused. */
   setupCode?: string;
+  /** Missing for an instance that keeps nothing. */
+  backup?: () => BackupState;
 }
 
 const CSP = [
@@ -56,12 +61,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
 
   const now = options.now ?? (() => new Date());
-  registerAuth(app, { db, now, setupCode: options.setupCode });
+  registerAuth(app, { db, now, setupCode: options.setupCode, backup: options.backup });
   registerDevices(app, { db });
   registerItems(app, { db, now });
   registerOrders(app, { db, now });
   registerSetup(app, { db, now });
   registerRoutines(app, { db, now });
+  registerFixes(app, { db, now });
+  registerHistory(app, { db, now });
   registerPush(app, { db, now, send: options.send ?? (async () => 'failed') });
 
   const root = options.staticDir ? resolve(options.staticDir) : undefined;

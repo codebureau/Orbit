@@ -26,19 +26,30 @@ const session = await (await fetch(`${address}/api/session`, { headers: { cookie
 const home = `/households/${session.households[0].id}`;
 
 /** Lasts and leads are in days. */
-async function item(name: string, lasts: number, leads: number, then?: 'got it' | 'ordered') {
+const DAY = 24 * 60 * 60;
+async function item(
+  name: string,
+  lasts: number,
+  leads: number,
+  then?: 'got it' | 'ordered' | 'had before',
+) {
   const [id, lowId] = [randomUUID(), randomUUID()];
   await send('POST', `${home}/items`, { id, name, lowId, ago: 0 });
   await send('PUT', `${home}/items/${id}/lead-time`, { days: leads, ago: 0 });
   await send('PUT', `${home}/running-low/${lowId}/lasts`, { days: lasts, ago: 0 });
   if (then === 'got it') await send('PUT', `${home}/running-low/${lowId}/got-it`, { ago: 0 });
+  if (then === 'had before') {
+    const orderId = randomUUID();
+    await send('POST', `${home}/items/${id}/orders`, { id: orderId, ago: 36 * DAY });
+    await send('PUT', `${home}/orders/${orderId}/arrived`, { daysAgo: 1, ago: 32 * DAY });
+  }
   if (then === 'ordered') {
     // Four days ago, so it is late and Orbit asks whether it has arrived.
-    const ago = 4 * 24 * 60 * 60;
+    const ago = 4 * DAY;
     await send('POST', `${home}/items/${id}/orders`, { id: randomUUID(), ago });
   }
 }
-await item('Cat litter', 3, 3); // Order today.
+await item('Cat litter', 3, 3, 'had before'); // Order today.
 await item('Printer ink', 7, 3); // Order within the week.
 await item('Tea', 21, 7); // Coming up.
 await item('Dish soap', 7, 0, 'got it'); // Known, but not low.
@@ -62,7 +73,7 @@ await estimated('Bin bags', 60, 8, 3); // Order within the week.
 await estimated('Window clean', 84, 18, 14, 'service'); // Book within the week.
 await item('Light bulbs', 14, 2, 'ordered'); // On its way, and late.
 
-/** Whatever day it is, collected tomorrow. */
+/** Whatever day it is, collected tomorrow and for the last two weeks. */
 const bins = randomUUID();
 const inDays = (days: number) => {
   const day = new Date();
@@ -71,15 +82,18 @@ const inDays = (days: number) => {
 };
 await send('POST', `${home}/routines`, { id: bins, name: 'Bins', ago: 0 });
 for (const [name, every, startsOn] of [
-  ['general waste', 1, inDays(1)],
-  ['recycling', 2, inDays(1)],
-  ['garden waste', 2, inDays(8)],
+  ['general waste', 1, inDays(-13)],
+  ['recycling', 2, inDays(-13)],
+  ['garden waste', 2, inDays(-6)],
 ] as const) {
   const part = { version: randomUUID(), name, every, unit: 'week', startsOn, ago: 0 };
   await send('PUT', `${home}/routines/${bins}/parts/${randomUUID()}`, part);
 }
 await send('PUT', `${home}/routines/${bins}/reminder`, { daysBefore: 1, at: '19:00', ago: 0 });
 await send('PUT', `${home}/routines/${bins}/cut-off`, { value: '10:00', ago: 0 });
+// Last week's was done. Nobody said about the one before.
+const done = { id: randomUUID(), on: inDays(-6), ago: 7 * DAY };
+await send('POST', `${home}/routines/${bins}/done`, done);
 
 /** Monthly, in three days, for two cats. There is enough for that one but not the next. */
 const [treatment, tablets] = [randomUUID(), randomUUID()];

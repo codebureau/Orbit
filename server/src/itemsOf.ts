@@ -8,10 +8,11 @@ import {
   usesOf,
 } from '../../shared/src/counting.ts';
 import { addDays, type DateOnly, todayIn } from '../../shared/src/dates.ts';
+import type { Away } from '../../shared/src/routines.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { arrivedAbout, type SupplyEvent, supplyFrom } from '../../shared/src/supply.ts';
 import type { Db } from './db.ts';
-import { type Home, onceOf, partOf, portionOf, routinesOf } from './routinesOf.ts';
+import { awayOf, type Home, onceOf, partOf, portionOf, routinesOf } from './routinesOf.ts';
 
 export function everythingOf(db: Db, household: Home, now: Date): Everything {
   const routines = routinesOf(db, household, now);
@@ -40,7 +41,11 @@ export function itemsOf(
     // Worked out to today, so the phone needn't know what the Routines were like before.
     const uses = own.map((taker) => asOf(taker));
     if (!inUse(uses)) {
-      const ends = uses.flatMap(({ portions }) => portions.map(({ until }) => until ?? today));
+      const ends = uses.flatMap(({ portions, away = [], done }) => {
+        const gone = away.find(({ until }) => !until);
+        const end = gone ? changesFrom(done, gone.from) : today;
+        return portions.map(({ until }) => earlier(until, end));
+      });
       const last = ends.sort().at(-1) ?? supply.count.on;
       return { ...supply, count: countOn(supply.count, uses, last) };
     }
@@ -128,29 +133,26 @@ interface Taker {
   portions: (Use['portions'][number] & Said)[];
   done: { on: DateOnly; at: string }[];
   removedAt: string | null;
-  /** The day it was removed. */
-  removedOn: DateOnly | null;
+  /** Each time it was removed. */
+  away: (Away & { removedAt: string })[];
 }
 
 /** What it took as things stood at a time, or as they are now. */
 function asOf(taker: Taker, at?: string): Use {
   const by = (time: string) => !at || time <= at;
   const done = taker.done.filter((one) => by(one.at)).map(({ on }) => on);
-  const gone =
-    taker.removedOn && taker.removedAt && by(taker.removedAt)
-      ? changesFrom(done, taker.removedOn)
-      : null;
+  const away = taker.away
+    .filter(({ removedAt }) => by(removedAt))
+    .map(({ from, until }) => ({ from, until }));
   const then = <T extends Said & { until: DateOnly | null }>(all: T[]) =>
     all
       .filter(({ setAt }) => by(setAt))
-      .map((one) => {
-        const until = one.endedAt && !by(one.endedAt) ? null : one.until;
-        return { ...one, until: gone ? earlier(until, gone) : until };
-      });
+      .map((one) => ({ ...one, until: one.endedAt && !by(one.endedAt) ? null : one.until }));
   return {
     parts: then(taker.parts),
     portions: then(taker.portions),
     once: taker.once.filter(({ setAt }) => by(setAt)),
+    away,
     done,
   };
 }
@@ -162,8 +164,10 @@ function everyUse(db: Db, { id: householdId, timeZone }: Home): Map<string, Take
     setAt: String(row.set_at),
     endedAt: row.ended_at === null ? null : String(row.ended_at),
   });
-  const rows = (from: string, routineId: unknown) =>
-    db.prepare(`SELECT * FROM ${from} WHERE routine_id = ? ORDER BY set_at`).all(String(routineId));
+  const rows = (from: string, routineId: unknown, where = 'true', by = 'set_at') =>
+    db
+      .prepare(`SELECT * FROM ${from} WHERE routine_id = ? AND ${where} ORDER BY ${by}`)
+      .all(String(routineId));
   for (const routine of db
     .prepare(
       `SELECT id, removed_at FROM routine WHERE household_id = ?
@@ -182,7 +186,21 @@ function everyUse(db: Db, { id: householdId, timeZone }: Home): Map<string, Take
         .all(String(routine.id))
         .map((one) => ({ on: String(one.on_date), at: String(one.done_at) })),
       removedAt,
-      removedOn: removedAt && todayIn(timeZone, new Date(removedAt)),
+      away: [
+        ...rows('routine_away', routine.id, 'undone_at IS NULL', 'from_on').map((row) => ({
+          ...awayOf(row),
+          removedAt: String(row.removed_at),
+        })),
+        ...(removedAt
+          ? [
+              {
+                from: todayIn(timeZone, new Date(removedAt)),
+                until: null,
+                removedAt,
+              },
+            ]
+          : []),
+      ],
     };
     const portions = rows('routine_portion', routine.id).map((row) => ({
       ...portionOf(row),
@@ -253,7 +271,7 @@ function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
     const [day, at] = [String(low.noticed_on), String(low.reported_at)];
     const got = String(low.got_at);
     add(low.item_id, { day, at, kind: 'left', days: Number(low.lasts_days), dealtWith: got });
-    if (low.by_order) continue;
+    if (low.by_order || low.not_got) continue;
     add(low.item_id, { day: dayOf(got), at: got, kind: 'got' });
   }
   for (const order of rows(
@@ -277,7 +295,7 @@ function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
     add(order.item_id, { day, at, kind: 'got' });
   }
   for (const check of rows(
-    'SELECT supply_check.* FROM supply_check JOIN item ON item.id = item_id WHERE 1 = 1',
+    'SELECT supply_check.* FROM supply_check JOIN item ON item.id = item_id WHERE undone_at IS NULL',
   )) {
     const [day, at] = [String(check.said_on), String(check.said_at)];
     add(

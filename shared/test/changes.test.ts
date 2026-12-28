@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Item } from '../src/api.ts';
-import { applyChange, type ItemChange as Change } from '../src/changes.ts';
+import { applyChange, applyTo, type ItemChange as Change, type Fix } from '../src/changes.ts';
 
 const zone = 'Australia/Sydney';
 const at = Date.parse('2026-03-01T20:00:00Z'); // Already Monday 2 March in Sydney.
@@ -156,4 +156,17 @@ test('a day given for an order shows at once, unless it is about another order',
   const given: Change = { ...base, kind: 'expected', orderId: 'order', on: '2026-03-12' };
   expect(after([tea], ordered, given)[0]?.order?.expectedOn).toBe('2026-03-12');
   expect(after([tea], ordered, { ...given, orderId: 'other' })[0]?.order?.expectedOn).toBeNull();
+});
+
+test('putting something right shows at once, and leaves everything else alone', () => {
+  const all = { items: after([tea], report, ordered), routines: [] };
+  const fix = (about: string, what: Fix) =>
+    applyTo(all, { id: 'f', at, kind: 'fix', fixId: 'f', about, fix: what }, zone).items[0];
+  const dates: Fix = { kind: 'dates', orderedOn: '2026-02-27', arrivedOn: null };
+  expect(fix('order', dates)?.order?.orderedOn).toBe('2026-02-27');
+  expect(fix('older', dates)).toEqual({ ...all.items[0], uses: [] });
+  expect(fix('order', { kind: 'notSo', what: 'order' })?.order).toBeNull();
+  expect(fix('low', { kind: 'notSo', what: 'low' })?.low).toBeNull();
+  expect(fix('tea', { kind: 'rename', name: ' Green  tea ' })?.name).toBe('Green tea');
+  expect(fix('tea', { kind: 'rename', name: ' ' })?.name).toBe('Tea');
 });

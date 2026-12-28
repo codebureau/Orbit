@@ -33,7 +33,7 @@ const SLOW_MS = 3_000;
  * can safely be sent twice, so one stays until the server is known to have it.
  */
 export class Store {
-  onRefused: (message: string) => void = () => {};
+  onRefused: (message: string, change: Change) => void = () => {};
   onSignedOut: () => void = () => {};
   readonly #household: Household;
   /** Kept apart for each Person, so nobody's changes are ever sent as someone else's. */
@@ -125,10 +125,11 @@ export class Store {
         if (!refused || !error.final || !next) break;
         // It can never succeed, usually because someone else got there first.
         latest = false;
-        const about = 'itemId' in next ? next.itemId : next.routineId;
+        const about =
+          'fixId' in next ? next.about : 'itemId' in next ? next.itemId : next.routineId;
         const { items = [], routines } = this.#view;
         const name = [...items, ...routines].find(({ id }) => id === about)?.name;
-        this.onRefused(name ? `${name}: ${explain(error)}` : explain(error));
+        this.onRefused(name ? `${name}: ${explain(error)}` : explain(error), next);
       } finally {
         clearTimeout(slow);
       }

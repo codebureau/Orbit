@@ -1,0 +1,163 @@
+import { expect, type Page, test } from '@playwright/test';
+
+test.describe.configure({ mode: 'serial' });
+test.use({ serviceWorkers: 'block' });
+
+const sheet = (page: Page) => page.getByRole('dialog');
+const pick = (page: Page, name: string) =>
+  sheet(page).getByRole('button', { name, exact: true }).click();
+const open = async (page: Page, name: RegExp) => {
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await sheet(page).getByRole('button', { name }).click();
+};
+async function track(page: Page, name: string, kind: string) {
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await sheet(page).getByLabel('Something to keep track of').fill(name);
+  await pick(page, 'Add');
+  await pick(page, kind);
+}
+
+test('what has happened to one thing, and to everything, is two taps away', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/');
+  await track(page, 'Hand soap', 'Something I buy');
+  await pick(page, 'What has happened');
+  await expect(sheet(page)).toContainText('Nothing yet.');
+  await pick(page, 'Close');
+  await page.getByRole('button', { name: 'Running low', exact: true }).click();
+  await pick(page, 'Hand soap');
+  await page
+    .getByRole('region', { name: 'Hand soap' })
+    .getByRole('button', { name: 'Got it' })
+    .click();
+  await page.waitForTimeout(450); // Any sooner may be the second half of a double tap.
+  await open(page, /^Hand soap/);
+  await pick(page, 'What has happened');
+  await expect(sheet(page)).toContainText('Running lowSaid by Alex. Got today.');
+  await pick(page, 'Close');
+
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await pick(page, 'What has happened');
+  await expect(sheet(page)).toContainText('Hand soap: running low');
+  await page.screenshot({ path: info.outputPath('all.png'), animations: 'disabled' });
+  expect(await sheet(page).evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);
+});
+
+test('without a connection it says so, and can be tried again', async ({ page }) => {
+  await page.goto('/');
+  await page.route('**/history*', (route) => route.abort());
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await pick(page, 'What has happened');
+  await expect(sheet(page)).toContainText("Can't reach Orbit");
+  await page.unroute('**/history*');
+  await pick(page, 'Try again');
+  await expect(sheet(page)).toContainText('Hand soap: running low');
+});
+
+const day = (from: number) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(
+    new Date(Date.now() + from * 24 * 60 * 60 * 1000),
+  );
+const happened = (page: Page, words: string) =>
+  sheet(page).locator('.happened').filter({ hasText: words });
+const change = (page: Page, words: string) =>
+  happened(page, words)
+    .getByRole('button', { name: /^Change/ })
+    .click();
+const undo = async (page: Page) => {
+  await page.waitForTimeout(450);
+  await sheet(page).getByRole('status').getByRole('button', { name: 'Undo' }).click();
+};
+
+test('the days of an order, and one that didn’t happen, can be put right and undone', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/');
+  await track(page, 'Sponges', 'Something I buy');
+  await pick(page, 'Close');
+  await page.getByRole('button', { name: 'Running low', exact: true }).click();
+  await pick(page, 'Sponges');
+  const card = page.getByRole('region', { name: 'Sponges' });
+  await card.getByRole('button', { name: 'Ordered' }).click();
+  await page.waitForTimeout(450);
+  await open(page, /^Sponges/);
+  await pick(page, 'What has happened');
+  await change(page, 'Ordered');
+  await sheet(page).getByLabel('When was it ordered?').fill(day(-3));
+  await page.screenshot({ path: info.outputPath('order.png'), animations: 'disabled' });
+  expect(await sheet(page).evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);
+  await pick(page, 'Save');
+  await expect(happened(page, 'Ordered')).toContainText('Corrected by Alex.');
+  await undo(page);
+  await expect(happened(page, 'Ordered')).not.toContainText('Corrected');
+
+  await change(page, 'Ordered');
+  await pick(page, 'This didn’t happen');
+  await expect(happened(page, 'Ordered')).toHaveCount(0);
+  await expect(happened(page, 'Running low')).toBeVisible();
+  await undo(page);
+  await expect(happened(page, 'Ordered')).toHaveCount(1);
+  await pick(page, 'Close');
+});
+
+test('something is renamed, but not to a name in use', async ({ page }) => {
+  await page.goto('/');
+  await open(page, /^Sponges/);
+  await sheet(page)
+    .getByRole('button', { name: /^Called/ })
+    .click();
+  const name = sheet(page).getByLabel(/called/i);
+  await name.fill('hand SOAP');
+  await pick(page, 'Save');
+  await expect(sheet(page)).toContainText('Something else already has that name.');
+  await name.fill('Kitchen sponges');
+  await pick(page, 'Save');
+  await expect(page.getByRole('dialog', { name: 'Kitchen sponges' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Kitchen sponges' })).toBeVisible();
+});
+
+test('something removed is brought back from what has happened', async ({ page }) => {
+  await page.goto('/');
+  await open(page, /^Hand soap/);
+  await sheet(page)
+    .getByRole('button', { name: /^(Remove|Stop)/ })
+    .click();
+  await page.waitForTimeout(450);
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await pick(page, 'What has happened');
+  await change(page, 'Hand soap: removed');
+  await pick(page, 'Bring it back');
+  await expect(happened(page, 'Hand soap: removed')).toHaveCount(0);
+  await pick(page, 'Close');
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await expect(sheet(page).getByRole('button', { name: /^Hand soap/ })).toBeVisible();
+});
+
+test('a Routine’s past day can be said to be done after all, and not done', async ({ page }) => {
+  await page.goto('/');
+  const session = await (await page.request.get('/api/session')).json();
+  const home = `/api/households/${session.households[0].id}`;
+  const id = crypto.randomUUID();
+  const routine = { id, name: 'Water filter check', ago: 0 };
+  expect((await page.request.post(`${home}/routines`, { data: routine })).ok()).toBe(true);
+  const part = { version: crypto.randomUUID(), name: null, every: 4, unit: 'week', ago: 0 };
+  const url = `${home}/routines/${id}/parts/${crypto.randomUUID()}`;
+  const put = await page.request.put(url, { data: { ...part, startsOn: day(-10) } });
+  expect(put.ok()).toBe(true);
+  await page.reload();
+  await open(page, /^Water filter check/);
+  await pick(page, 'What has happened');
+  await change(page, 'Not confirmed');
+  await pick(page, 'It was done');
+  await expect(sheet(page)).toContainText('DoneSaid by Alex.');
+  await page.waitForTimeout(450);
+  await change(page, 'Done');
+  await pick(page, 'It wasn’t done');
+  await expect(happened(page, 'Not confirmed')).toBeVisible();
+  await undo(page);
+  await expect(sheet(page)).toContainText('DoneSaid by Alex.');
+});

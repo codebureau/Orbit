@@ -255,7 +255,7 @@ export function registerItems(
              AND NOT EXISTS
              (SELECT 1 FROM item_answer WHERE item_id = item.id AND set_by <> ?2)
              AND NOT EXISTS
-             (SELECT 1 FROM supply_check WHERE item_id = item.id AND said_by <> ?2)`,
+             (SELECT 1 FROM supply_check WHERE item_id = item.id AND undone_at IS NULL AND said_by <> ?2)`,
         ).run(at, person.id, String(row.item_id));
       }
       return row !== undefined;

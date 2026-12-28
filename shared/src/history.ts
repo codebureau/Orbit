@@ -1,0 +1,119 @@
+import { amount } from './counting.ts';
+import { type DateOnly, dayName, daysFrom } from './dates.ts';
+import { sentence } from './runningLow.ts';
+
+/** What it happened to. */
+export interface Subject {
+  id: string;
+  name: string;
+  kind: 'buy' | 'service' | 'routine';
+  unit: string | null;
+  /** No longer kept track of. */
+  removed: boolean;
+}
+
+/** One thing that was recorded, or one day a Routine came round. `day` is when, for the order. */
+export type Happened = { id: string; of: Subject; day: DateOnly } & (
+  | {
+      kind: 'low';
+      by: string;
+      /** Null if nobody has yet, or an order dealt with it, which says so itself. */
+      gotOn: DateOnly | null;
+      gotBy: string | null;
+    }
+  | {
+      kind: 'order';
+      by: string;
+      orderedOn: DateOnly;
+      arrived: boolean;
+      /** Null when nobody was sure. */
+      arrivedOn: DateOnly | null;
+      arrivedBy: string | null;
+      /** Who last put its days right. */
+      fixedBy: string | null;
+      /** Bought there and then, so ordering it was never a step. */
+      got: boolean;
+    }
+  | { kind: 'left'; by: string; until: DateOnly }
+  | { kind: 'count'; by: string; halves: number }
+  | { kind: 'day'; parts: string; was: DateOnly | null; doneBy: string[] }
+  | { kind: 'removed'; by: string }
+);
+
+export interface History {
+  happened: Happened[];
+  /** Whether there is anything older. */
+  more: boolean;
+}
+
+/** Newest first. Of one day, what was said last comes first. */
+export const newestFirst = (a: { day: DateOnly; at: string }, b: { day: DateOnly; at: string }) =>
+  b.day.localeCompare(a.day) || b.at.localeCompare(a.at);
+
+/** In plain words. A day a Routine wasn't marked done is never called missed. */
+export function historyWords(one: Happened, today: DateOnly): { what: string; detail: string } {
+  const on = (day: DateOnly) => dayName(day, today);
+  const service = one.of.kind === 'service';
+  switch (one.kind) {
+    case 'low':
+      return {
+        what: service ? 'Needs doing soon' : 'Running low',
+        detail: join(
+          `Said by ${one.by}.`,
+          one.gotOn && `${service ? 'Done' : 'Got'} ${on(one.gotOn)}${other(one.gotBy, one.by)}.`,
+        ),
+      };
+    case 'order': {
+      const fixed = one.fixedBy && `Corrected by ${one.fixedBy}.`;
+      if (one.got) {
+        return { what: service ? 'Done' : 'Got it', detail: join(`Said by ${one.by}.`, fixed) };
+      }
+      const ordered = `${service ? 'Booked' : 'Ordered'} ${on(one.orderedOn)} by ${one.by}`;
+      if (!one.arrived) {
+        return {
+          what: service ? 'Booked' : 'Ordered',
+          detail: join(`By ${one.by}.`, !service && 'On its way.', fixed),
+        };
+      }
+      const said = one.arrivedBy !== one.by && `Said by ${one.arrivedBy}.`;
+      if (!one.arrivedOn) {
+        return {
+          what: service
+            ? 'Done, on a day nobody was sure of'
+            : 'Arrived, on a day nobody was sure of',
+          detail: join(`${ordered}.`, said, fixed),
+        };
+      }
+      const took = daysFrom(one.orderedOn, one.arrivedOn);
+      const later =
+        took === 0 ? 'the same day' : took === 1 ? 'a day before' : `${took} days before`;
+      return {
+        what: service ? 'Done' : 'Arrived',
+        detail: join(`${ordered}, ${later}.`, said, fixed),
+      };
+    }
+    case 'left':
+      return service
+        ? { what: `Said to be due about ${on(one.until)}`, detail: `By ${one.by}.` }
+        : { what: `Said to last until about ${on(one.until)}`, detail: `By ${one.by}.` };
+    case 'count':
+      return {
+        what: one.halves > 0 ? `About ${amount(one.halves, one.of.unit)} left` : 'None left',
+        detail: `Said by ${one.by}.`,
+      };
+    case 'day':
+      return {
+        what: one.doneBy.length > 0 ? 'Done' : 'Not confirmed',
+        detail: join(
+          one.parts && `${sentence(one.parts)}.`,
+          one.doneBy.length > 0 && `Said by ${one.doneBy.join(' and ')}.`,
+          one.was && `Moved from ${on(one.was)}.`,
+        ),
+      };
+    case 'removed':
+      return { what: 'Removed', detail: `By ${one.by}.` };
+  }
+}
+
+const join = (...parts: (string | false | null)[]) => parts.filter(Boolean).join(' ');
+const other = (who: string | null, by: string) => (who && who !== by ? ` by ${who}` : '');

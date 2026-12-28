@@ -3,14 +3,17 @@
 //   deploy\deploy setup v0.1.0              the first time: get the code, then deploy
 //   deploy\deploy v0.2.0                    back up, build, start and check
 //   deploy\deploy restore v0.1.0 <backup>   go back to a release and its data
+//   deploy\deploy backup                    back up, and bring a copy to this computer
 //   deploy\deploy https                     give phones an HTTPS address, with Tailscale
 //
 // A version that doesn't exist yet is made from the latest main.
 // The server builds from its own copy of the public repo. Its details come from
 // deploy/target.local.env, which is never committed.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
+import { rehearse } from '../server/src/backups.ts';
+import { migrations } from '../server/src/migrations.ts';
 import {
   command,
   findSetupCode,
@@ -24,6 +27,7 @@ import {
 
 const TAG = /^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/;
 const BACKUP = /^orbit-[\w-]+\.sqlite$/;
+const MADE = /^Backed up to (orbit-[\w-]+-schema(\d+)\.sqlite)$/m;
 const HEALTH =
   "fetch('http://127.0.0.1:8460/health').then(r=>r.text()).then(console.log,e=>{console.error(e.message);process.exit(1)})";
 
@@ -35,6 +39,8 @@ export interface Target {
   repo: string;
   httpsPort: string;
   publishPort: string;
+  /** Where `deploy backup` puts copies on this computer. */
+  backups?: string;
   /** Written to the server's .env for docker compose. */
   settings: Record<string, string>;
 }
@@ -59,6 +65,7 @@ export function readTarget(text: string): Target {
     repo: values.DEPLOY_REPO || 'https://github.com/codebureau/Orbit.git',
     httpsPort: values.DEPLOY_HTTPS_PORT || '8460',
     publishPort: values.ORBIT_PUBLISH_PORT || '8460',
+    backups: values.DEPLOY_BACKUPS || undefined,
     settings: Object.fromEntries(
       Object.entries(values).filter(([name]) => name.startsWith('ORBIT_')),
     ),
@@ -226,6 +233,35 @@ export class Deployer {
     await this.#start(tag, commit, previous, text);
   }
 
+  /** Makes a backup, brings it here, and proves this copy could be restored. */
+  backup(folder: string): void {
+    const { text } = this.#backUp();
+    const [, name, schema] = MADE.exec(text) ?? [];
+    if (!name) throw new Problem(text);
+    this.say(`${text.split('\n')[0]}. Copying it here ...`);
+    const read = ['run', '--rm', '-T', '--no-deps', 'orbit', 'base64', `/data/backups/${name}`];
+    const copy = Buffer.from(this.#must('Copying it', this.#compose(...read)), 'base64');
+    mkdirSync(folder, { recursive: true });
+    const path = join(folder, name);
+    // Named only once it is all here, so half a copy never looks like a whole one.
+    writeFileSync(`${path}.part`, copy);
+    renameSync(`${path}.part`, path);
+    this.say(`Copied to ${path}`);
+    if (Number(schema) > migrations.length) {
+      throw new Problem(
+        'It was not tested, because the server runs a newer Orbit than this folder has. Update this folder, then run it again.',
+      );
+    }
+    try {
+      const { households, items, routines } = rehearse(path);
+      this.say(
+        `Tested by restoring it to a temporary folder: Households: ${households}, Items: ${items}, Routines: ${routines}.`,
+      );
+    } catch (error) {
+      throw new Problem(`This copy can't be restored. ${(error as Error).message}`);
+    }
+  }
+
   /** Everything that can go wrong without touching the running app. */
   #build(tag: string): { previous?: string; commit: string } {
     if (!TAG.test(tag)) throw new Problem(`${tag} is not a release. They look like v1.2.3.`);
@@ -346,6 +382,9 @@ if (import.meta.main) {
     if (first === 'restore') return deployer.restore(second, third);
     // Before making a release, which can't be undone.
     deployer.hello();
+    if (first === 'backup') {
+      return deployer.backup(target.backups ?? join(repo, 'private', 'backups'));
+    }
     if (first === 'setup') {
       if (!TAG.test(second)) throw new Problem('Use: deploy setup v1.2.3');
       deployer.setUp();

@@ -1,7 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
+import { takeBackup } from '../../server/src/backups.ts';
+import { openDb } from '../../server/src/db.ts';
 import { Deployer, type Host, makeRelease, quote, readTarget } from '../deploy.ts';
 import { must, type Result } from '../shell.ts';
 
@@ -126,6 +128,36 @@ test('restoring stops Orbit first, and starts it again as it was if it fails', a
   expect(bad.at(' start ')).toBeGreaterThan(bad.at('restore.ts'));
   expect(bad.at(' up ')).toBe(-1);
   await expect(bad.deployer.restore('v0.2.0', '../../etc')).rejects.toThrow(/not the name/);
+});
+
+test('a backup is brought here whole, and only said to be good once it has been restored', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'orbit-'));
+  try {
+    openDb(join(dir, 'server')).close();
+    const made = takeBackup(join(dir, 'server'), new Date('2026-03-02T07:00:00Z'))?.name ?? '';
+    const file = readFileSync(join(dir, 'server', 'backups', made));
+    const here = join(dir, 'here');
+    const answers = {
+      'backup.ts': () => ok(`Backed up to ${made}`),
+      base64: () => ok(file.toString('base64').replace(/.{76}/g, '$&\n')),
+    };
+    const good = server(answers);
+    good.deployer.backup(here);
+    expect(readFileSync(join(here, made)).equals(file)).toBe(true);
+    expect(good.said.at(-1)).toContain('Tested by restoring it');
+    expect(good.at(' stop ')).toBe(-1);
+
+    const cut = server({ ...answers, base64: () => ok(file.toString('base64').slice(0, 9000)) });
+    expect(() => cut.deployer.backup(here)).toThrow(/can't be restored/);
+    const newer = made.replace(/schema\d+/, 'schema999');
+    const ahead = server({ ...answers, 'backup.ts': () => ok(`Backed up to ${newer}`) });
+    expect(() => ahead.deployer.backup(here)).toThrow(/not tested/);
+    const lost = server({ ...answers, base64: () => fail('no such file') });
+    expect(() => lost.deployer.backup(join(dir, 'none'))).toThrow(/no such file/);
+    expect(readdirSync(dir)).not.toContain('none');
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });
 
 test('a new server is told its setup code', async () => {

@@ -41,7 +41,18 @@ export interface Routine {
   portions?: Portion[];
   /** Occurrences moved or swapped, just that time. */
   once?: Once[];
+  /** When it wasn't due, because it had been removed. */
+  away?: Away[];
 }
+
+export interface Away {
+  from: DateOnly;
+  /** The day it was brought back. Null while it is still removed. */
+  until: DateOnly | null;
+}
+
+export const isAway = ({ away = [] }: Pick<Routine, 'away'>, day: DateOnly) =>
+  away.some(({ from, until }) => day >= from && (!until || day < until));
 
 /** One occurrence that is different from the pattern, which carries on as before. */
 export interface Once {
@@ -96,7 +107,7 @@ function daysOf(part: Part, from: DateOnly, to: DateOnly): DateOnly[] {
 
 /** Every time it comes round from one day to another, both included, soonest first. */
 export function occurrences(
-  { parts, once = [] }: Pick<Routine, 'parts' | 'once'>,
+  { parts, once = [], away }: Pick<Routine, 'parts' | 'once' | 'away'>,
   from: DateOnly,
   to: DateOnly,
 ): Occurrence[] {
@@ -126,7 +137,10 @@ export function occurrences(
         : next,
     );
   }
-  return [...all.values()].sort((a, b) => a.on.localeCompare(b.on));
+  // By the day it is really on, so one moved out of the time away still counts.
+  return [...all.values()]
+    .filter(({ on }) => !isAway({ away }, on))
+    .sort((a, b) => a.on.localeCompare(b.on));
 }
 
 const both = (some: Part[], others: Part[]) => [
@@ -163,7 +177,10 @@ export const nextDay = (parts: Part[], from: DateOnly): DateOnly | undefined =>
  * The one to do now, if there is one: today's, then one brought up early, then one still waiting from
  * before. Once another has come round, an older one is Not confirmed.
  */
-export function dueNow(routine: Routine, clock: Clock): Occurrence | undefined {
+export function dueNow(
+  routine: Omit<Routine, 'id' | 'name'>,
+  clock: Clock,
+): Occurrence | undefined {
   const { today } = clock;
   const { remind, cutOff, done } = routine;
   const ahead = addDays(today, remind?.daysBefore ?? 0);
@@ -187,7 +204,11 @@ export function upNext(routine: Routine, clock: Clock): Occurrence | undefined {
 }
 
 /** Whether the Cut-off for that day has passed. */
-export function isOver({ cutOff }: Routine, on: DateOnly, { today, minutes }: Clock): boolean {
+export function isOver(
+  { cutOff }: Pick<Routine, 'cutOff'>,
+  on: DateOnly,
+  { today, minutes }: Clock,
+): boolean {
   if (!cutOff || cutOff === 'never') return false;
   return on < today || (on === today && minutes >= minutesOf(cutOff));
 }

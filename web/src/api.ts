@@ -7,6 +7,7 @@ import type {
   Session,
 } from '../../shared/src/api.ts';
 import type { Change, RoutineChange } from '../../shared/src/changes.ts';
+import type { History } from '../../shared/src/history.ts';
 
 const GIVE_UP_MS = 10_000;
 
@@ -83,6 +84,15 @@ async function ask(asking: Asking, path: string, method?: string, body?: object)
   return Array.isArray(answer) ? { items: answer, routines: [] } : answer;
 }
 
+/** The most recent, about one Item or Routine or, without `of`, everything. */
+export const getHistory = (asking: Asking, of: string | undefined, most: number) =>
+  call<History>(
+    `/api/households/${asking.householdId}/history?most=${most}${of ? `&of=${of}` : ''}`,
+    'GET',
+    undefined,
+    asking.personId,
+  );
+
 export const getEverything = (asking: Asking) => ask(asking, '/items');
 
 const YEAR_SECONDS = 365 * 24 * 60 * 60;
@@ -135,6 +145,11 @@ function sendRoutineChange(send: Sending, change: RoutineChange, ago: number) {
 export function sendChange(asking: Asking, change: Change): Promise<Everything> {
   const send: Sending = (method, path, body) => ask(asking, path, method, body);
   const ago = since(change.at);
+  if ('fixId' in change) {
+    const path = `/fixes/${change.fixId}`;
+    if (change.kind === 'undoFix') return send('DELETE', path, { ago });
+    return send('PUT', path, { about: change.about, fix: change.fix, ago });
+  }
   if ('routineId' in change) return sendRoutineChange(send, change, ago);
   const { itemId } = change;
   switch (change.kind) {
@@ -210,6 +225,12 @@ export function explain(error: unknown): string {
   if (reason === 'signed_out') return 'This device is signed out. Reload to sign in.';
   if (reason === 'not_found') return 'That changed on another device. This is the latest.';
   if (reason === 'notifications_off') return 'Notifications are off. Turn them on again.';
+  if (reason === 'name_used') return 'Something else already has that name.';
+  if (reason === 'not_a_date')
+    return 'That day doesn’t fit with the rest. Check it, then try again.';
+  if (reason === 'newer_since') {
+    return 'That can’t be undone, because of what has been recorded since.';
+  }
   if (reason === 'no_name') return 'That needs a name.';
   return 'Something went wrong. Try again.';
 }

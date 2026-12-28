@@ -13,6 +13,7 @@ interface Props {
   onPick: (item: Item) => void;
   onPickRoutine: (routine: Routine) => void;
   onName: (name: string) => void;
+  onHistory: () => void;
   onClose: () => void;
 }
 
@@ -24,6 +25,7 @@ export function ItemsSheet({
   onPick,
   onPickRoutine,
   onName,
+  onHistory,
   onClose,
 }: Props) {
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -60,6 +62,9 @@ export function ItemsSheet({
           Add
         </button>
       </form>
+      <button className="quiet" type="button" onClick={onHistory}>
+        What has happened
+      </button>
     </Sheet>
   );
 }

@@ -53,6 +53,17 @@ test('setup creates the first Person and Household and signs in the device', asy
   expect((await get('/api/session')).json()).toEqual({ state: 'signed_out' });
 });
 
+test('how recently Orbit was backed up is told only to someone signed in', async () => {
+  const backup = { at: '2026-03-02T07:00:00.000Z', late: false };
+  const cookie = await signedIn();
+  const kept = await buildApp({ db, backup: () => backup });
+  const session = async (headers = {}) =>
+    (await kept.inject({ url: '/api/session', headers })).json();
+  expect(await session({ cookie })).toMatchObject({ backup });
+  expect(await session()).toEqual({ state: 'signed_out' });
+  await kept.close();
+});
+
 test('setup works once only, even with the right code', async () => {
   await signedIn();
   const again = await post('/api/setup', { ...setup, personName: 'Sam' });

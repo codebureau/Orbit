@@ -39,11 +39,25 @@ interface Props {
   onDo: (change: Doing) => void;
   /** It turns out to be a Routine, so it starts again as one. */
   onRoutine: () => void;
+  onHistory: () => void;
+  onRename: (name: string) => string | undefined;
+  /** What the server wouldn't accept. */
+  problem?: string;
   onRemove: () => void;
   onClose: () => void;
 }
 
-export function ItemSheet({ item, today, onDo, onRoutine, onRemove, onClose }: Props) {
+export function ItemSheet({
+  item,
+  today,
+  onDo,
+  onRoutine,
+  onHistory,
+  onRename,
+  problem,
+  onRemove,
+  onClose,
+}: Props) {
   return (
     <Steps
       title={item.name}
@@ -54,6 +68,9 @@ export function ItemSheet({ item, today, onDo, onRoutine, onRemove, onClose }: P
           onDo(change);
         })
       }
+      onHistory={onHistory}
+      onRename={onRename}
+      problem={problem}
       onRemove={onRemove}
       onClose={onClose}
     />

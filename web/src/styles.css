@@ -296,6 +296,11 @@ button {
   color: var(--ink-soft);
 }
 
+.backup {
+  margin: 0 0 1.125rem;
+  color: var(--ink-soft);
+}
+
 .cards .connection {
   margin: 0 0 1.125rem;
   color: var(--ink-soft);
@@ -395,6 +400,7 @@ button {
 }
 
 .notice p {
+  color: inherit;
   flex: 1 1 9rem;
   display: -webkit-box;
   overflow: hidden;
@@ -480,6 +486,20 @@ button {
 .add {
   display: grid;
   gap: 0.75rem;
+}
+
+/* One thing that happened. A line joins it to what came before. */
+.happened {
+  width: 100%;
+  padding-inline-start: 1.125rem;
+  border-inline-start: 2.5px solid var(--ring);
+  overflow-wrap: anywhere;
+}
+
+.put-right {
+  display: grid;
+  justify-items: start;
+  gap: 0.875rem;
 }
 
 /* Something known, that can be tapped to change it. */

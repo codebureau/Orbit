@@ -1,10 +1,18 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { schemaVersion } from './db.ts';
+import type { BackupState } from '../../shared/src/api.ts';
+import { openDb, schemaVersion } from './db.ts';
+import { everythingOf } from './itemsOf.ts';
 import { migrations } from './migrations.ts';
 
-const KEEP = 10;
+/** One a day is about two weeks. */
+const KEEP = 14;
+const HOUR_MS = 60 * 60 * 1000;
+const EVERY_MS = 24 * HOUR_MS;
+/** Long enough that a server switched off for a weekend says nothing. */
+const LATE_MS = 3 * EVERY_MS;
 const NAME = /^orbit-\d{8}T\d{6}Z-schema(\d+)\.sqlite$/;
 
 const folder = (dataDir: string) => join(dataDir, 'backups');
@@ -24,8 +32,91 @@ export const readable = (dataDir: string) =>
   listBackups(dataDir).find((name) => schemaOf(name) <= migrations.length);
 
 /**
- * Copies the database, which may be in use, and checks the copy. It never changes the database's
- * structure, so an older or newer release can run it. Undefined if there is no database yet.
+ * When the newest was made. Only a good one gets a name, so this is when Orbit was last safe. One
+ * made while the server's clock was ahead says nothing.
+ */
+export const lastBackup = (dataDir: string, now: Date): Date | undefined =>
+  listBackups(dataDir)
+    .map(madeAt)
+    .find((at) => at && at <= now);
+
+function madeAt(name: string): Date | undefined {
+  const [, date, time] = /-(\d{8})T(\d{6})Z/.exec(name) ?? [];
+  if (!date || !time) return undefined;
+  const pairs = time.match(/../g)?.join(':');
+  return new Date(`${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}T${pairs}Z`);
+}
+
+export function backupState(dataDir: string, now: Date): BackupState {
+  try {
+    const last = lastBackup(dataDir, now);
+    return {
+      at: last?.toISOString() ?? null,
+      late: !last || now.getTime() - last.getTime() > LATE_MS,
+    };
+  } catch {
+    // They can't be read, so nobody can say that there is one. The rest of Orbit still works.
+    return { at: null, late: true };
+  }
+}
+
+/** Backs up once a day while Orbit runs, and soon after it starts if it has been longer than that. */
+export function startBackups(dataDir: string, clock: () => Date, everyMs = HOUR_MS / 6) {
+  const check = () => {
+    try {
+      const last = lastBackup(dataDir, clock());
+      if (last && clock().getTime() - last.getTime() < EVERY_MS) return;
+      const made = takeBackup(dataDir, clock());
+      if (made) console.log(`Backed up to ${made.name}`);
+    } catch (error) {
+      console.error('The backup failed, and will be tried again:', error);
+    }
+  };
+  check();
+  const timer = setInterval(check, everyMs);
+  return () => clearInterval(timer);
+}
+
+export interface Rehearsal {
+  households: number;
+  items: number;
+  routines: number;
+}
+
+/**
+ * Restores a copy somewhere else and opens it as this release would, which is the only way to know
+ * that it could be used. Throws if it can't.
+ */
+export function rehearse(path: string): Rehearsal {
+  const folder = mkdtempSync(join(tmpdir(), 'orbit-rehearsal-'));
+  try {
+    putBack(path, join(folder, 'orbit.sqlite'));
+    const db = openDb(folder);
+    try {
+      const all = db
+        .prepare('SELECT id, time_zone FROM household')
+        .all()
+        .map((row) => {
+          const home = { id: String(row.id), timeZone: String(row.time_zone) };
+          return everythingOf(db, home, new Date());
+        });
+      return {
+        households: all.length,
+        items: all.flatMap(({ items }) => items).length,
+        routines: all.flatMap(({ routines }) => routines).length,
+      };
+    } finally {
+      db.close();
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Copies the database, which may be in use, and proves the copy can be restored before it counts. It
+ * never changes the database's structure, so an older or newer release can run it, but only a release
+ * that can read it can prove it. Undefined if there is no database yet.
  */
 export function takeBackup(
   dataDir: string,
@@ -42,6 +133,7 @@ export function takeBackup(
     db.exec('PRAGMA busy_timeout = 5000');
     db.prepare('VACUUM INTO ?').run(part);
     schema = check(part);
+    if (schema <= migrations.length) rehearse(part);
   } finally {
     db.close();
   }
@@ -85,9 +177,13 @@ export function restoreBackup(dataDir: string, name: string): void {
     throw new Error(`${name} was made by a newer release, which this one can't read`);
   }
   const path = join(dataDir, 'orbit.sqlite');
+  putBack(join(folder(dataDir), name), path);
+}
+
+function putBack(backup: string, path: string): void {
   const part = `${path}.restoring`;
   rmSync(part, { force: true });
-  const from = new DatabaseSync(join(folder(dataDir), name));
+  const from = new DatabaseSync(backup);
   try {
     from.prepare('VACUUM INTO ?').run(part);
   } finally {

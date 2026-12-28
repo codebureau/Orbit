@@ -61,6 +61,24 @@ built around that moment.
   done or its Cut-off passes, something silent takes that reminder's place (ADR-0007).
 - Ordered, Done and Remind me later can be tapped on the notification.
 
+### History
+
+- An Item or Routine says what has happened to it, newest first, in plain sentences, and who said so.
+- An arrival nobody was sure of is said to be unknown. A Routine's past day is Done or Not confirmed,
+  never missed. One still waiting to be done isn't history yet.
+- The Household's history is what people did, including what was removed. It needs a connection.
+
+### Corrections
+
+- What has happened can be put right where it is shown: the days of an order, something that didn't
+  happen, a Routine's day that was or wasn't done. The estimates follow. Each can be undone.
+- A name is changed, and changed back, where the Item or Routine is set up.
+- A correction says who made it. Undoing one never replaces something newer, and a late one
+  never takes away what was recorded after it. If one can't be undone any more, Orbit says so.
+- Something removed can be brought back. A Routine used nothing, and wasn't due, while it was away.
+- If the order that dealt with Running low didn't happen, the Item is Running low again, unless
+  something newer is known.
+
 ### Capture without a connection
 
 Anything recorded offline is saved on the phone and sent later. Sending twice never records twice.

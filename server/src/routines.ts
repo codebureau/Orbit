@@ -7,6 +7,7 @@ import { FURTHEST_MOVE_DAYS, isPattern, isTime } from '../../shared/src/routines
 import { acting, body, text } from './auth.ts';
 import { ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
+import { settleDone } from './fixes.ts';
 import { routinesOf } from './routinesOf.ts';
 
 const OWN = 'id = ? AND household_id = ?';
@@ -377,16 +378,16 @@ export function registerRoutines(
       if (!isDate(on)) return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
       const routineId = current(request);
       if (routineId) {
-        db.prepare(
-          `INSERT INTO routine_done (id, routine_id, on_date, done_at, done_by)
-           VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-        ).run(
-          request.body.id,
-          routineId,
-          on,
-          before(request.body.ago).toISOString(),
-          acting(request).person.id,
-        );
+        const at = before(request.body.ago);
+        transaction(db, () => {
+          const { changes } = db
+            .prepare(
+              `INSERT INTO routine_done (id, routine_id, on_date, done_at, done_by)
+               VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+            )
+            .run(request.body.id, routineId, on, at.toISOString(), acting(request).person.id);
+          if (changes > 0) settleDone(db, { id: request.body.id, routineId, on, at });
+        });
       }
       return answer(request, reply, routineId !== undefined);
     },

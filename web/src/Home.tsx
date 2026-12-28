@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import type { Household, Item, Person } from '../../shared/src/api.ts';
+import type { BackupState, Household, Item, Person } from '../../shared/src/api.ts';
+import type { Change } from '../../shared/src/changes.ts';
 import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
@@ -15,6 +16,7 @@ import {
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { attention } from '../../shared/src/supply.ts';
 import { UNREACHABLE } from './api.ts';
+import { Backup } from './Backup.tsx';
 import {
   ComingCard,
   type ComingItem,
@@ -25,6 +27,7 @@ import {
   RoutineCard,
 } from './Cards.tsx';
 import { Choices } from './Choices.tsx';
+import { HistorySheet } from './HistorySheet.tsx';
 import { ItemSheet } from './ItemSheet.tsx';
 import { ItemsSheet } from './ItemsSheet.tsx';
 import { Loading, Orbit } from './Orbit.tsx';
@@ -62,10 +65,11 @@ function moving(update: () => void) {
 interface HomeProps {
   person: Person;
   household: Household;
+  backup?: BackupState;
   onSignedOut: () => void;
 }
 
-export function Home({ person, household, onSignedOut }: HomeProps) {
+export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const [store] = useState(() => new Store(person, household));
   const { items, routines, waiting, problem } = useSyncExternalStore(store.subscribe, store.view);
   const [open, setOpen] = useState<string>();
@@ -79,17 +83,28 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   /** The Item whose sheet is open. */
   const [about, setAbout] = useState<Pick<Item, 'id' | 'name'>>();
   const [aboutRoutine, setAboutRoutine] = useState<Pick<Routine, 'id' | 'name'>>();
+  /** What has happened, to one Item or Routine or to everything. */
+  const [history, setHistory] = useState<{ of?: { id: string; name: string } }>();
   const [notice, setNotice] = useState<Notice>();
+  /** What the server wouldn't accept, said in the sheet that is open. */
+  const [refused, setRefused] = useState<{ text: string; change: Change }>();
   const [clock, setClock] = useState(() => clockIn(household.timeZone, new Date()));
   const { today } = clock;
   const heading = useRef<HTMLHeadingElement>(null);
   const acted = useRef(false);
 
   useEffect(() => {
-    store.onRefused = (text) => setNotice({ text });
+    store.onRefused = (text, change) => {
+      setNotice({ text });
+      setRefused({ text, change });
+    };
     store.onSignedOut = onSignedOut;
     return store.start();
   }, [store, onSignedOut]);
+
+  // It was about the sheet that was open then.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when another opens or this closes
+  useEffect(() => setRefused(undefined), [about?.id, aboutRoutine?.id, history]);
 
   // Midnight, or a Cut-off, can pass while someone is looking, or while the phone sleeps.
   useEffect(() => {
@@ -123,11 +138,28 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       setNotice(next);
       setOpen(opened);
       const [first] = [change].flat();
-      if (first) setPicked('itemId' in first ? first.itemId : first.routineId);
+      if (first && 'itemId' in first) setPicked(first.itemId);
+      if (first && 'routineId' in first) setPicked(first.routineId);
     };
     // There, things glide to their new ring instead.
     if (view === 'orbit') update();
     else moving(update);
+  }
+
+  /** Only a rename, because the rest say so by what they show. */
+  const refusedAbout = (id: string) =>
+    refused && 'fixId' in refused.change && refused.change.about === id ? refused.text : undefined;
+
+  /** Answers with what is wrong with the name, if anything. */
+  function rename(about: string, others: { id: string; name: string }[], given: string) {
+    const name = cleanName(given);
+    if (!name) return 'That needs a name.';
+    if (others.some((other) => other.id !== about && sameName(other.name, name))) {
+      return 'Something else already has that name.';
+    }
+    setRefused(undefined);
+    store.do({ kind: 'fix', fixId: crypto.randomUUID(), about, fix: { kind: 'rename', name } });
+    return undefined;
   }
 
   function report(itemId: string, name: string, isNew: boolean) {
@@ -236,9 +268,12 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   const instead = already();
 
   const connection = (
-    <p className="connection" role="status">
-      {problem && connectionWords(problem, waiting.length)}
-    </p>
+    <>
+      <p className="connection" role="status">
+        {problem && connectionWords(problem, waiting.length)}
+      </p>
+      {backup?.late && !problem && <Backup {...backup} />}
+    </>
   );
 
   const common = (item: Item) => ({
@@ -548,6 +583,10 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
             setAboutRoutine(routine);
           }}
           onName={track}
+          onHistory={() => {
+            setListing(false);
+            setHistory({});
+          }}
           onClose={() => setListing(false)}
         />
       )}
@@ -563,6 +602,12 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
             store.do({ kind: 'addRoutine', routineId, name: shown.name });
             setAbout(undefined);
             setAboutRoutine({ id: routineId, name: shown.name });
+          }}
+          problem={refusedAbout(shown.id)}
+          onRename={(name) => rename(shown.id, items ?? [], name)}
+          onHistory={() => {
+            setAbout(undefined);
+            setHistory({ of: shown });
           }}
           onRemove={() => {
             setAbout(undefined);
@@ -586,6 +631,12 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           onDo={(change) => store.do({ ...change, routineId: shownRoutine.id })}
           onItem={(itemId, change) => store.do({ ...change, itemId })}
           onNewItem={newItem}
+          problem={refusedAbout(shownRoutine.id)}
+          onRename={(name) => rename(shownRoutine.id, routines, name)}
+          onHistory={() => {
+            setAboutRoutine(undefined);
+            setHistory({ of: shownRoutine });
+          }}
           onRemove={() => {
             setAboutRoutine(undefined);
             const routineId = shownRoutine.id;
@@ -598,6 +649,23 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
             );
           }}
           onClose={() => setAboutRoutine(undefined)}
+        />
+      )}
+      {history && (
+        <HistorySheet
+          asking={{ personId: person.id, householdId: household.id }}
+          of={history.of}
+          today={today}
+          version={items}
+          isUsed={({ kind, name }) =>
+            (kind === 'routine' ? routines : (items ?? [])).some((one) => sameName(one.name, name))
+          }
+          waiting={waiting}
+          offline={problem !== undefined}
+          refused={refused}
+          onDo={(change) => store.do(change)}
+          onSync={() => store.sync()}
+          onClose={() => setHistory(undefined)}
         />
       )}
       {reporting && (
