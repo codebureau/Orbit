@@ -15,10 +15,16 @@ The server needs:
 - SSH that signs in with a key, so `ssh <user>@<server-name>` works without asking for a password
 - a user who can run `docker` without `sudo`
 
+Other apps can run there too. Orbit keeps to its own folder and container, and uses port 8460, which
+`setup` checks is free. To use another, set `ORBIT_PUBLISH_PORT`.
+
 Then describe it, on your own computer:
 
 1. Copy `deploy/target.example.env` to `deploy/target.local.env`. Git ignores the copy. Never commit it.
 2. Fill in everything in angle brackets. `deploy\deploy` names anything you miss.
+
+If Orbit's folder is somewhere only root can write, such as `/opt/orbit`, make it on the server first
+and give it to the user who signs in: `sudo install -d -o "$USER" /opt/orbit`.
 
 ## Releases
 
