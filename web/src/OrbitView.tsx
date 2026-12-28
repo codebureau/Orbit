@@ -29,7 +29,8 @@ export function OrbitView({ planets, today, picked, onPick }: Props) {
             ry={RINGS[ring].y}
           />
         ))}
-        <circle className="planet" cx={SKY.width / 2} cy={SKY.height / 2} r="22" />
+        <circle className="planet" cx={SKY.width / 2} cy={SKY.height / 2} r="20" />
+        <circle className="moon" cx={SKY.width / 2} cy={SKY.height / 2 - 34} r="6" />
       </svg>
       {([0, 1, 2] as const).map((ring) => (
         <span

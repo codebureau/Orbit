@@ -43,7 +43,9 @@ test('it opens, records and undoes with no connection, then sends everything onc
   await expect(card(page, 'Tea')).toContainText('order by');
   await expect(page.getByText('4 changes will be sent')).toBeVisible();
   await page.evaluate(() => scrollTo(0, 0));
-  await page.waitForFunction(() => document.getAnimations().length === 0);
+  await page.waitForFunction(() =>
+    document.getAnimations().every((it) => it.effect?.getComputedTiming().endTime === Infinity),
+  );
   await page.screenshot({ path: info.outputPath('offline.png') });
 
   await context.setOffline(false);

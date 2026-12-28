@@ -80,6 +80,10 @@ body {
   width: 8.5rem;
 }
 
+.loading {
+  animation: appear 0.4s 0.4s backwards;
+}
+
 .ring {
   fill: none;
   stroke: var(--ring);
@@ -94,6 +98,30 @@ body {
   fill: var(--warm);
   transform-origin: 60px 60px;
   animation: orbit 14s linear infinite;
+}
+
+.mark {
+  flex: none;
+  width: 3rem;
+}
+
+.mark .ring {
+  stroke-width: 4;
+}
+
+.mark .planet {
+  r: 18px;
+}
+
+.mark .moon {
+  r: 10px;
+}
+
+/* With large text on a small screen there is only room for the switch. */
+@media (max-width: 17rem) {
+  .mark {
+    display: none;
+  }
 }
 
 button,
@@ -482,6 +510,10 @@ button {
 .view {
   grid-row: 1;
   grid-column: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
   justify-self: start;
 }
 
@@ -533,6 +565,11 @@ button {
 .sky .ring {
   stroke-width: 1.5;
   opacity: 0.7;
+}
+
+.sky .moon {
+  transform-box: view-box;
+  transform-origin: center;
 }
 
 .ring-name {
@@ -619,6 +656,12 @@ button {
 @keyframes rise {
   from {
     transform: translateY(100%);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
   }
 }
 

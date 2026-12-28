@@ -18,7 +18,7 @@ import {
 import { Choices } from './Choices.tsx';
 import { ItemSheet } from './ItemSheet.tsx';
 import { ItemsSheet } from './ItemsSheet.tsx';
-import { Orbit } from './Orbit.tsx';
+import { Loading, Orbit } from './Orbit.tsx';
 import { OrbitView } from './OrbitView.tsx';
 import { ReportSheet } from './ReportSheet.tsx';
 import { load, save } from './saved.ts';
@@ -347,6 +347,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
 
   return (
     <>
+      {!items && !problem && <Loading />}
       {!items && problem && (
         <div className="calm">
           <p role="alert">{UNREACHABLE}</p>
@@ -358,6 +359,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       {items && items.length > 0 && (
         <div className="view">
           <Choices label="See home as" options={VIEWS} chosen={view} onChoose={look} />
+          {!circling && needing.length + coming.length > 0 && <Orbit small />}
         </div>
       )}
       {circling && (

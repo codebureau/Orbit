@@ -16,6 +16,7 @@ export const RINGS: Record<Ring, { x: number; y: number; dot: number }> = {
   1: { x: 104, y: 132, dot: 34 },
   2: { x: 136, y: 174, dot: 24 },
 };
+/** Its moon goes behind any name it meets. */
 const HOME = 48;
 const NAME = { width: 88, height: 32 };
 const TURNS = 48;

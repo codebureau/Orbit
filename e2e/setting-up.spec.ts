@@ -91,7 +91,7 @@ test('at large text nothing scrolls sideways, and focus moves to the next questi
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('/');
   await page.addStyleTag({ content: LARGE_WIDE_TEXT });
-  await openItem(page, 'Cat litter');
+  await openItem(page, 'Light bulbs');
   await pick(page, 'Something I buy');
   await pick(page, 'Two months');
   expect(
@@ -134,7 +134,9 @@ test('something that needs doing is booked for a day, then done', async ({ page 
   await windows.getByLabel('When is it booked for?').fill(await day(1));
   await windows.getByRole('button', { name: 'Save' }).click();
   await expect(windows).toContainText('booked for tomorrow');
-  await page.waitForFunction(() => document.getAnimations().length === 0);
+  await page.waitForFunction(() =>
+    document.getAnimations().every((it) => it.effect?.getComputedTiming().endTime === Infinity),
+  );
   await windows.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('booked.png') });
   await windows.getByRole('button', { name: 'Done' }).click();

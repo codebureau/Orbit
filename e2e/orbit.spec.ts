@@ -61,3 +61,19 @@ for (const [name, size] of [
     await expect(card(page, 'Dish soap')).toBeVisible();
   });
 }
+
+test('the logo keeps circling in both views, and stays still for anyone who prefers that', async ({
+  page,
+}) => {
+  const moon = page.locator('.moon');
+  const moving = () => moon.evaluate((it) => it.getAnimations().length);
+  await page.goto('/');
+  for (const view of ['Orbit', 'Cards']) {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    await expect(moon).toHaveCount(1);
+    await expect(moon).toBeVisible();
+    expect(await moving()).toBe(1);
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await moving()).toBe(0);
+});

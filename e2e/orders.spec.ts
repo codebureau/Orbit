@@ -7,7 +7,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const card = (page: Page, name: string) => page.getByRole('region', { name });
 const press = (page: Page, name: string, button: string) =>
   card(page, name).getByRole('button', { name: button }).click();
-const settled = (page: Page) => page.waitForFunction(() => document.getAnimations().length === 0);
+const settled = (page: Page) =>
+  page.waitForFunction(() =>
+    document.getAnimations().every((it) => it.effect?.getComputedTiming().endTime === Infinity),
+  );
 
 test('Ordered moves it to On its way, and Arrived finishes it', async ({ page }, info) => {
   await page.goto('/');
