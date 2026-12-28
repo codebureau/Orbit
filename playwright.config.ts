@@ -29,6 +29,7 @@ export default defineConfig({
         'portions.spec.ts',
         'history.spec.ts',
         'corrections.spec.ts',
+        'timing.spec.ts',
         'notifications.spec.ts',
       ],
       dependencies: ['setup'],
@@ -87,6 +88,13 @@ export default defineConfig({
       name: 'corrections',
       testMatch: 'corrections.spec.ts',
       dependencies: ['history'],
+      use: { storageState: 'test-results/.signed-in.json' },
+    },
+    {
+      // Clears everything away first, so nothing else can be running.
+      name: 'timing',
+      testMatch: 'timing.spec.ts',
+      dependencies: ['corrections', 'notifications'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
     {

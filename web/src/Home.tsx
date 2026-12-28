@@ -6,6 +6,7 @@ import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
 import { orbit } from '../../shared/src/orbit.ts';
+import { suppliers } from '../../shared/src/past.ts';
 import {
   adviseRoutine,
   dueNow,
@@ -14,6 +15,7 @@ import {
   type Routine,
 } from '../../shared/src/routines.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
+import { deliveryWords, leadChanges } from '../../shared/src/suggest.ts';
 import { attention } from '../../shared/src/supply.ts';
 import { UNREACHABLE } from './api.ts';
 import { Backup } from './Backup.tsx';
@@ -30,6 +32,7 @@ import { Choices } from './Choices.tsx';
 import { HistorySheet } from './HistorySheet.tsx';
 import { ItemSheet } from './ItemSheet.tsx';
 import { ItemsSheet } from './ItemsSheet.tsx';
+import { OneAsk } from './OneAsk.tsx';
 import { Loading, Orbit } from './Orbit.tsx';
 import { OrbitView } from './OrbitView.tsx';
 import { ReportSheet } from './ReportSheet.tsx';
@@ -80,6 +83,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   );
   /** In the Orbit view, what has its card showing. */
   const [picked, setPicked] = useState<string>();
+  /** The last Item someone here said had arrived. */
+  const [cameLast, setCameLast] = useState<string>();
   /** The Item whose sheet is open. */
   const [about, setAbout] = useState<Pick<Item, 'id' | 'name'>>();
   const [aboutRoutine, setAboutRoutine] = useState<Pick<Routine, 'id' | 'name'>>();
@@ -283,7 +288,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       setPicked(item.id);
     },
     unsent: problem !== undefined && waiting.some((c) => 'itemId' in c && c.itemId === item.id),
-    onLead: (days: number) => act({ kind: 'lead', itemId: item.id, days }),
+    onLead: (days: number) =>
+      act(leadChanges(item, days, today).map((each) => ({ ...each, itemId: item.id }))),
     onSetUp: () => setAbout(item),
   });
 
@@ -304,6 +310,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     { id: itemId, name, kind, order, low, supply }: ComingItem,
     daysAgo: number | null,
   ) {
+    setCameLast(itemId);
     act(
       { kind: 'arrived', itemId, orderId: order.id, daysAgo },
       {
@@ -324,6 +331,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       onExpected={(on) =>
         act({ kind: 'expected', itemId: item.id, orderId: item.order.id, on }, undefined, '')
       }
+      suppliers={suppliers(item, items ?? [])}
+      onFact={(fact) => act({ kind: 'fact', itemId: item.id, orderId: item.order.id, ...fact })}
       onNotOrdered={() =>
         act(
           { kind: 'undoOrdered', itemId: item.id, orderId: item.order.id, everyone: true },
@@ -476,6 +485,16 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     );
   }
 
+  /** In the Orbit view, only about the one picked. */
+  const oneAsk = (about: Item[]) => (
+    <OneAsk
+      items={about}
+      first={cameLast}
+      today={today}
+      onSay={(said, text, back) => act(said, { text, undo: () => act(back) })}
+    />
+  );
+
   const needed = soon.length + due.length;
   const quiet = needing.length + coming.length + due.length === 0;
 
@@ -518,6 +537,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             }}
           />
           {chosen && cardOf(chosen.id)}
+          {oneAsk((items ?? []).filter(({ id }) => id === chosen?.id))}
           {sky.more > 0 && <p>And {sky.more} more in Everything.</p>}
           {allItems}
         </div>
@@ -530,6 +550,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           </h1>
           <p>Nothing needs you right now.</p>
           {connection}
+          {oneAsk(items)}
           {allItems}
         </div>
       )}
@@ -543,6 +564,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           {soon.map(card)}
           {bought.length > 0 && <h2>On its way</h2>}
           {bought.map(comingCard)}
+          {oneAsk(items)}
           {booked.length > 0 && <h2>Booked</h2>}
           {booked.map(comingCard)}
           {later.length > 0 && <h2>Coming up</h2>}
@@ -655,11 +677,13 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
         <HistorySheet
           asking={{ personId: person.id, householdId: household.id }}
           of={history.of}
+          note={deliveryWords(items?.find(({ id }) => id === history.of?.id) ?? { kind: null })}
           today={today}
           version={items}
           isUsed={({ kind, name }) =>
             (kind === 'routine' ? routines : (items ?? [])).some((one) => sameName(one.name, name))
           }
+          suppliersFor={(id) => suppliers({ id }, items ?? [])}
           waiting={waiting}
           offline={problem !== undefined}
           refused={refused}

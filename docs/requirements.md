@@ -28,18 +28,39 @@ built around that moment.
 - An Item records its pack size, usual order quantity, and either measured use (Portions per
   Routine) or a rough "an order lasts about this long".
 - Without Portions, Supply is estimated from when an order last came, how long one lasts, and roughly
-  how much was left. Time to order is then a week before Act by.
+  how much was left.
+- An Item is brought up a week before Act by, unless someone chose sooner or later for it. The Daily
+  summary follows.
 - An Item can be removed. What was recorded about it is kept.
 
 ### Ordering
 
-- **Ordered** stops reminders and moves the Item to **On its way**. Supplier and price are optional.
+- **Ordered** stops reminders and moves the Item to **On its way**.
+- Who it is from is asked once, on the day it is ordered, offering names used before. What it cost can
+  be added, as a plain number with no currency. Neither is ever needed, and the next time to order shows
+  the last of each.
 - **Arrived** records the real date. Tapped after the day it was expected, it asks which day, and "Not
   sure" leaves the date unknown. **Got it** does both at once for a shop purchase.
+- What arrived is asked about once, until the day after: did it come in time, had it run out, or was it
+  too early? One at a time, never as a notification, and never for something bought there and then.
 - If Arrived isn't recorded a couple of days after it was expected, the Daily summary asks once. If
   ignored, the date stays unknown.
 - Services say Booked and Done. The next is due a set time after the last was done, or on a given day.
 - An order or booking can be given its own day, which is then used instead of the Lead time.
+
+### Better timing
+
+- After three orders with a known arrival day, an Item whose usual delivery time is two days or more away
+  from its Lead time offers to change it. Usual is the middle one of the last few, so one very late order
+  doesn't count for more.
+- After two of the last three came after it had run out, though within the Lead time, Orbit offers to bring
+  it up earlier. After two of the last three came too early, later.
+- Nothing changes unless accepted. Once turned down, it isn't offered again until there is something new.
+- A Lead time someone sets is never argued with. Only orders after that can suggest another.
+- Orbit asks one thing about timing at a time, never as a notification. A question stays until it is
+  answered, or no longer matters.
+- What has happened to an Item says how long its orders have been taking, for each supplier if there has
+  been more than one.
 
 ### Routines
 
@@ -70,8 +91,8 @@ built around that moment.
 
 ### Corrections
 
-- What has happened can be put right where it is shown: the days of an order, something that didn't
-  happen, a Routine's day that was or wasn't done. The estimates follow. Each can be undone.
+- What has happened can be put right where it is shown: the days of an order, who it was from, what it
+  cost, something that didn't happen, a Routine's day that was or wasn't done. The estimates follow. Each can be undone.
 - A name is changed, and changed back, where the Item or Routine is set up.
 - A correction says who made it. Undoing one never replaces something newer, and a late one
   never takes away what was recorded after it. If one can't be undone any more, Orbit says so.
@@ -109,8 +130,7 @@ a task.
 
 ## Later
 
-One-off jobs, photos, barcodes, order documents, supplier averages, suggested timings, invitations,
-permissions, private Items and assigning things to a Person.
+One-off jobs, photos, barcodes, order documents, invitations, permissions, private Items and assigning things to a Person.
 
 ## Not planned
 
@@ -125,3 +145,4 @@ ordering and mailbox access.
 | **M2 Items**         | Set up Items, see when to order, and record Ordered and Arrived                                               |
 | **M3 Routines**      | The right bins on the right night, and a treatment that counts down its own Supply                            |
 | **M4 Daily use**     | History, corrections and backups that have been restored in a test                                            |
+| **M5 Better timing** | Who it was from, whether it came in time, and suggestions for ordering sooner or later                        |

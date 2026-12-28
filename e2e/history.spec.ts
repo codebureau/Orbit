@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
 
 const sheet = (page: Page) => page.getByRole('dialog');
-const pick = (page: Page, name: string) =>
+const pick = (page: Page, name: string | RegExp) =>
   sheet(page).getByRole('button', { name, exact: true }).click();
 const open = async (page: Page, name: RegExp) => {
   await page.getByRole('button', { name: 'Everything' }).click();
@@ -86,6 +87,9 @@ test('the days of an order, and one that didn’t happen, can be put right and u
   await open(page, /^Sponges/);
   await pick(page, 'What has happened');
   await change(page, 'Ordered');
+  await sheet(page)
+    .getByRole('button', { name: /^Ordered / })
+    .click();
   await sheet(page).getByLabel('When was it ordered?').fill(day(-3));
   await page.screenshot({ path: info.outputPath('order.png'), animations: 'disabled' });
   expect(await sheet(page).evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);
@@ -160,4 +164,133 @@ test('a Routine’s past day can be said to be done after all, and not done', as
   await expect(happened(page, 'Not confirmed')).toBeVisible();
   await undo(page);
   await expect(sheet(page)).toContainText('DoneSaid by Alex.');
+});
+
+test('who an order is from and what it cost: said, remembered and changed', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/');
+  const { households } = await (await page.request.get('/api/session')).json();
+  const home = `/api/households/${households[0].id}`;
+  const [other, order] = [randomUUID(), randomUUID()];
+  const data = { ago: 0 };
+  await page.request.post(`${home}/tracked`, { data: { ...data, id: other, name: 'Dusters' } });
+  await page.request.post(`${home}/items/${other}/orders`, { data: { ...data, id: order } });
+  await page.request.put(`${home}/orders/${order}/arrived`, { data: { ...data, daysAgo: 0 } });
+  await page.reload();
+  await track(page, 'Scouring pads', 'Something I buy');
+  await pick(page, 'Close');
+  await page.getByRole('button', { name: 'Running low', exact: true }).click();
+  await pick(page, 'Scouring pads');
+  const card = page.getByRole('region', { name: 'Scouring pads' });
+  await card.getByRole('button', { name: 'A few days' }).last().click();
+  await page.waitForTimeout(450);
+  await card.getByRole('button', { name: /^Ordered/ }).click();
+  await page.waitForTimeout(450);
+  // Asked once, on the card, while it is fresh.
+  await card.getByRole('button', { name: 'Somewhere else' }).click();
+  await card.getByLabel('Where is it from?').fill('Example Homewares');
+  await card.getByRole('button', { name: 'Save' }).click();
+  await expect(card).toContainText('Ordered today from Example Homewares.');
+  await expect(card).not.toContainText('Where is it from?');
+  await page.waitForTimeout(450);
+  await card.getByRole('button', { name: /^Change/ }).click();
+  await card.getByRole('button', { name: 'Cost' }).click();
+  await card.getByLabel('What did it cost?').fill('lots');
+  await card.getByRole('button', { name: 'Save' }).click();
+  await expect(card).toContainText('doesn’t look like a price');
+  await card.getByLabel('What did it cost?').fill('12.5');
+  await page.waitForTimeout(450);
+  await card.getByRole('button', { name: 'Save' }).click();
+  await expect(card.getByRole('button', { name: 'Cost 12.50' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('open.png'), animations: 'disabled' });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await card.getByRole('button', { name: /^Arrived/ }).click();
+  await expect(card).toHaveCount(0);
+  // Asked once, about this one even if something else came today, and it can be taken back.
+  const timing = page.getByRole('group', { name: 'Did Scouring pads come in time?' });
+  await page.screenshot({ path: info.outputPath('timing.png'), animations: 'disabled' });
+  await page.waitForTimeout(450);
+  await timing.getByRole('button', { name: 'Too early' }).click();
+  await expect(timing).toHaveCount(0);
+  await page.waitForTimeout(450);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForTimeout(450);
+  await timing.getByRole('button', { name: 'We’d run out' }).click();
+  await expect(timing).toHaveCount(0);
+
+  await page.waitForTimeout(450);
+  await page.getByRole('button', { name: 'Running low', exact: true }).click();
+  await pick(page, 'Scouring pads');
+  await expect(card).toContainText('Last from Example Homewares, 12.50.');
+  await open(page, /^Scouring pads/);
+  await pick(page, 'What has happened');
+  await change(page, 'Arrived');
+  await pick(page, 'Cost 12.50');
+  await sheet(page).getByLabel('What did it cost?').fill('');
+  await pick(page, 'Save');
+  await expect(happened(page, 'Arrived')).not.toContainText('12.50');
+  await undo(page);
+  await expect(happened(page, 'Arrived')).toContainText('From Example Homewares, 12.50.');
+  await expect(happened(page, 'Arrived')).toContainText('It had run out by then.');
+  await page.waitForTimeout(450);
+  await change(page, 'Arrived');
+  await pick(page, 'Did it come in time?');
+  await pick(page, 'In time');
+  await expect(happened(page, 'Arrived')).toContainText('It came in time.');
+});
+
+test('Orbit offers to change the timing, and changes nothing unless told to', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/');
+  const { households } = await (await page.request.get('/api/session')).json();
+  const send = async (method: string, path: string, data: object) => {
+    const url = `/api/households/${households[0].id}${path}`;
+    const reply = await page.request.fetch(url, { method, data: { ago: 0, ...data } });
+    expect(reply.status(), await reply.text()).toBe(200);
+  };
+  const DAY = 24 * 60 * 60;
+  const id = randomUUID();
+  await send('POST', '/tracked', { id, name: 'Lamp oil' });
+  await send('PUT', `/items/${id}/answers/kind`, { value: 'buy' });
+  await send('PUT', `/items/${id}/lead-time`, { days: 3 });
+  for (const [ordered, timing] of [
+    [90, 'inTime'],
+    [60, 'ranOut'],
+    [30, 'ranOut'],
+  ] as const) {
+    const order = randomUUID();
+    await send('POST', `/items/${id}/orders`, { id: order, ago: ordered * DAY });
+    await send('PUT', `/orders/${order}/arrived`, { daysAgo: 0, ago: (ordered - 6) * DAY });
+    await send('PUT', `/orders/${order}/facts/timing`, { value: timing });
+    await send('PUT', `/orders/${order}/facts/supplier`, { value: 'Example Homewares' });
+  }
+  await page.reload();
+  // One thing at a time: whatever has just arrived comes first.
+  const timing = page.getByRole('group', { name: /come in time/ });
+  await expect(page.locator('.asking')).toBeVisible();
+  while (await timing.isVisible()) {
+    await timing.getByRole('button', { name: 'Not sure' }).click();
+    await page.waitForTimeout(450);
+  }
+  const lead = page.getByRole('group', { name: /^Lamp oil usually takes about 6 days/ });
+  await lead.getByRole('button', { name: 'Keep 3 days' }).click();
+  await expect(lead).toHaveCount(0);
+  await page.waitForTimeout(450);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForTimeout(450);
+  await lead.getByRole('button', { name: 'Allow 6 days' }).click();
+  // Those were slow, which this has just allowed for, so nothing more is offered.
+  await expect(page.getByRole('group', { name: /^Lamp oil/ })).toHaveCount(0);
+
+  await page.waitForTimeout(450);
+  await open(page, /^Lamp oil/);
+  await expect(page.getByRole('dialog')).toContainText('It arrives in about6 days');
+  await pick(page, /^Orbit brings it up/);
+  await pick(page, 'Two weeks');
+  await expect(page.getByRole('dialog')).toContainText('Two weeks ahead');
+  await pick(page, 'What has happened');
+  await expect(sheet(page)).toContainText('Lately it has taken about 6 days to arrive.');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

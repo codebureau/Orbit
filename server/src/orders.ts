@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { ApiError, Household, Person } from '../../shared/src/api.ts';
 import { isDate, todayIn } from '../../shared/src/dates.ts';
 import { arrivalDay, dealsWith } from '../../shared/src/onItsWay.ts';
+import { checkFact } from '../../shared/src/past.ts';
 import { arrivedAbout } from '../../shared/src/supply.ts';
 import { acting, body } from './auth.ts';
 import { afterLast, ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
@@ -208,6 +209,56 @@ export function registerOrders(
     },
   );
 
+  /** Something about an order, On its way or long since arrived. The latest answer counts. */
+  app.put<{
+    Params: { orderId: string; what: string };
+    Body: { value: unknown; was?: unknown; ago: number };
+  }>(
+    `${base}/orders/:orderId/facts/:what`,
+    {
+      schema: {
+        body: { ...body({ value: {}, ago }).body, properties: { value: {}, was: {}, ago } },
+      },
+    },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const { what } = request.params;
+      const value = checkFact(what, request.body.value);
+      if (value === undefined) {
+        return reply.code(400).send({ error: 'not_an_answer' } satisfies ApiError);
+      }
+      const orderId = meaning(request, request.params.orderId);
+      const order = db
+        .prepare(`SELECT arrived_at FROM item_order WHERE ${OWN_ORDER}`)
+        .get(orderId, household.id);
+      if (!order) return answer(request, reply, false);
+      const at = before(request.body.ago);
+      // It was about an arrival that has since been taken back.
+      if (
+        what === 'timing' &&
+        (order.arrived_at === null || String(order.arrived_at) > orJustAfter(at))
+      ) {
+        return answer(request, reply, true);
+      }
+      const { was } = request.body;
+      if (was !== undefined) {
+        const kept = db
+          .prepare('SELECT value FROM order_fact WHERE order_id = ? AND what = ?')
+          .get(orderId, what);
+        const now = kept?.value ?? null;
+        if (now !== was && now !== value) {
+          return reply.code(400).send({ error: 'newer_since' } satisfies ApiError);
+        }
+      }
+      db.prepare(
+        `INSERT INTO order_fact (order_id, what, value, set_at, set_by) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT DO UPDATE SET value = excluded.value, set_by = excluded.set_by,
+           set_at = max(set_at, excluded.set_at) WHERE set_at <= ?`,
+      ).run(orderId, what, value, at.toISOString(), person.id, orJustAfter(at));
+      return answer(request, reply, true);
+    },
+  );
+
   /** The first Person to say so is the one remembered. It also deals with the Item Running low. */
   app.put<{ Params: { orderId: string }; Body: { daysAgo: number | null; ago: number } }>(
     `${base}/orders/:orderId/arrived`,
@@ -291,8 +342,8 @@ export function registerOrders(
           });
         // Arrived from the start, so it never meets the rule of one On its way at a time.
         db.prepare(
-          `INSERT INTO item_order (id, item_id, ordered_on, ordered_at, ordered_by, arrived_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO item_order (id, item_id, ordered_on, ordered_at, ordered_by, arrived_at, got)
+           VALUES (?, ?, ?, ?, ?, ?, 1)`,
         ).run(
           given,
           itemId,
@@ -358,11 +409,16 @@ export function registerOrders(
         const undone = db
           .prepare(
             `UPDATE OR IGNORE item_order
-             SET arrived_on = NULL, arrived_about = NULL, arrived_at = NULL, arrived_by = NULL, low_id = NULL
+             SET arrived_on = NULL, arrived_about = NULL, arrived_at = NULL, arrived_by = NULL, low_id = NULL, got = 0
              WHERE id = ? AND arrived_by = ? AND arrived_at <= ? AND ${NONE_SINCE}`,
           )
           .run(String(order.id), person.id, orJustAfter(before(request.body.ago)));
-        if (undone.changes > 0 && order.low_id !== null) reopen(String(order.low_id), person);
+        if (undone.changes > 0) {
+          if (order.low_id !== null) reopen(String(order.low_id), person);
+          db.prepare("DELETE FROM order_fact WHERE order_id = ? AND what = 'timing'").run(
+            String(order.id),
+          );
+        }
         return true;
       });
       return answer(request, reply, found);

@@ -48,6 +48,10 @@ _Avoid_: Alert, alarm, overdue reminder
 The moment the person acted on an Item and is now waiting for it. Shown as "Booked" for a service.
 _Avoid_: Purchased, completed
 
+**Supplier**:
+Who an order is from, or who a service is with. Only a name, and only if someone says it.
+_Avoid_: Shop, vendor, store, merchant
+
 **On its way**:
 The state of an Item between Ordered and Arrived.
 _Avoid_: Pending, in progress, in transit

@@ -8,6 +8,7 @@ import {
   usesOf,
 } from '../../shared/src/counting.ts';
 import { addDays, type DateOnly, todayIn } from '../../shared/src/dates.ts';
+import { type Facts, MOST_PAST, type Past } from '../../shared/src/past.ts';
 import type { Away } from '../../shared/src/routines.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { arrivedAbout, type SupplyEvent, supplyFrom } from '../../shared/src/supply.ts';
@@ -28,13 +29,15 @@ export function itemsOf(
   const { id: householdId } = household;
   const today = todayIn(household.timeZone, now);
   const events = supplyEvents(db, householdId);
-  const past = pastAnswers(db, householdId);
+  const answered = pastAnswers(db, householdId);
   const takers = everyUse(db, household);
+  const facts = factsOf(db, householdId);
+  const past = pastOrders(db, household, facts, answered);
   function supplyNow(id: string): Item['supply'] {
     const own = takers.get(id) ?? [];
     const supply = supplyFrom(
       events.get(id) ?? [],
-      (at) => answersAt(past.get(id), at),
+      (at) => answersAt(answered.get(id), at),
       (at) => own.map((taker) => asOf(taker, at)),
     );
     if (!supply?.count) return supply;
@@ -88,6 +91,9 @@ export function itemsOf(
         packs = null,
         unit = null,
         holds = null,
+        soon,
+        soonAsked,
+        leadKept,
       } = JSON.parse(String(row.answers));
       return {
         id,
@@ -117,9 +123,61 @@ export function itemsOf(
                 id: String(row.order_id),
                 orderedOn: String(row.ordered_on),
                 expectedOn: row.expected_on === null ? null : String(row.expected_on),
+                ...facts.get(String(row.order_id)),
               },
+        ...(soon && { soon }),
+        ...(soonAsked && { soonAsked }),
+        ...(leadKept && { leadKept }),
+        ...(past.has(id) && { past: past.get(id) }),
       };
     });
+}
+
+/** What has been said about each order. */
+export function factsOf(db: Db, householdId: string): Map<string, Facts> {
+  const facts = new Map<string, Facts>();
+  for (const { order_id, what, value } of db
+    .prepare(
+      `SELECT order_fact.* FROM order_fact JOIN item_order ON item_order.id = order_id
+       JOIN item ON item.id = item_id WHERE household_id = ? AND value IS NOT NULL`,
+    )
+    .all(householdId)) {
+    facts.set(String(order_id), { ...facts.get(String(order_id)), [String(what)]: value });
+  }
+  return facts;
+}
+
+/** The last few of each Item that arrived, newest first. */
+function pastOrders(
+  db: Db,
+  { id }: Home,
+  facts: Map<string, Facts>,
+  answered: Map<string, PastAnswers>,
+): Map<string, Past[]> {
+  const past = new Map<string, Past[]>();
+  for (const row of db
+    .prepare(
+      `SELECT item_order.* FROM item_order JOIN item ON item.id = item_id
+       WHERE household_id = ? AND undone_at IS NULL AND arrived_at IS NOT NULL
+       ORDER BY arrived_at DESC, item_order.rowid DESC`,
+    )
+    .all(id)) {
+    const own = past.get(String(row.item_id)) ?? [];
+    if (own.length >= MOST_PAST) continue;
+    past.set(String(row.item_id), [
+      ...own,
+      {
+        id: String(row.id),
+        orderedOn: String(row.ordered_on),
+        arrivedOn: row.arrived_on === null ? null : String(row.arrived_on),
+        ...(row.got === 1 && { got: true as const }),
+        ...(answersAt(answered.get(String(row.item_id)), String(row.arrived_at)).kind ===
+          'service' && { booked: true as const }),
+        ...facts.get(String(row.id)),
+      },
+    ]);
+  }
+  return past;
 }
 
 /** When something was said, and when it was replaced or removed. */
@@ -216,11 +274,11 @@ function everyUse(db: Db, { id: householdId, timeZone }: Home): Map<string, Take
 
 const earlier = (day: DateOnly | null, other: DateOnly) => (day && day < other ? day : other);
 
-type Past = { question: string; value: unknown; setAt: string }[];
+type PastAnswers = { question: string; value: unknown; setAt: string }[];
 
 /** Every answer each Item has had, oldest first. */
-function pastAnswers(db: Db, householdId: string): Map<string, Past> {
-  const past = new Map<string, Past>();
+function pastAnswers(db: Db, householdId: string): Map<string, PastAnswers> {
+  const past = new Map<string, PastAnswers>();
   for (const { item_id, question, value, set_at } of db
     .prepare(
       `SELECT past_answer.* FROM past_answer JOIN item ON item.id = item_id
@@ -236,7 +294,7 @@ function pastAnswers(db: Db, householdId: string): Map<string, Past> {
 }
 
 function answersAt(
-  past: Past = [],
+  past: PastAnswers = [],
   at: string,
 ): Pick<Item, 'orderLasts' | 'kind' | 'packs' | 'holds'> {
   const then = past.filter(({ setAt }) => setAt <= at);

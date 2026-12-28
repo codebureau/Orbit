@@ -196,6 +196,12 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
       return send('DELETE', `/orders/${change.orderId}`, { everyone: change.everyone, ago });
     case 'keepOrder':
       return send('PUT', `/orders/${change.orderId}/kept`, { ago });
+    case 'fact':
+      return send('PUT', `/orders/${change.orderId}/facts/${change.what}`, {
+        value: change.value,
+        was: change.was,
+        ago,
+      });
     case 'expected':
       return send('PUT', `/orders/${change.orderId}/expected`, { on: change.on, ago });
     case 'arrived':

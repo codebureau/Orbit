@@ -1,15 +1,30 @@
 import type { Item } from './api.ts';
 import { MOST_HOLDS } from './counting.ts';
+import { isDate } from './dates.ts';
 import { cleanName } from './names.ts';
 
 /** What setting up an Item can ask, besides its Lead time. Each can be left unanswered. */
 export type Answers = Required<
-  Pick<Item, 'kind' | 'orderLasts' | 'pack' | 'packs' | 'unit' | 'holds'>
+  Pick<
+    Item,
+    'kind' | 'orderLasts' | 'pack' | 'packs' | 'unit' | 'holds' | 'soon' | 'soonAsked' | 'leadKept'
+  >
 >;
 export type Question = keyof Answers;
-const QUESTIONS = ['kind', 'orderLasts', 'pack', 'packs', 'unit', 'holds'];
+const QUESTIONS = [
+  'kind',
+  'orderLasts',
+  'pack',
+  'packs',
+  'unit',
+  'holds',
+  'soon',
+  'soonAsked',
+  'leadKept',
+];
 
 export const LONGEST_ORDER_DAYS = 730;
+export const MOST_SOON_DAYS = 60;
 export const PACK_LENGTH = 40;
 export const UNIT_LENGTH = 20;
 
@@ -23,6 +38,9 @@ export function checkAnswer(question: string, value: unknown): string | number |
     return whole(value, LONGEST_ORDER_DAYS) ? Number(value) : undefined;
   }
   if (question === 'kind') return value === 'buy' || value === 'service' ? value : undefined;
+  if (question === 'soon') return whole(value, MOST_SOON_DAYS) ? Number(value) : undefined;
+  if (question === 'leadKept') return whole(value, 365) ? Number(value) : undefined;
+  if (question === 'soonAsked') return isDate(value) ? value : undefined;
   if (question === 'packs') return whole(value, 99) ? Number(value) : undefined;
   if (question === 'holds') return whole(value, MOST_HOLDS) ? Number(value) : undefined;
   const most = { pack: PACK_LENGTH, unit: UNIT_LENGTH }[question];

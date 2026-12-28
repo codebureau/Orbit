@@ -2,9 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Change, Fix } from '../../shared/src/changes.ts';
 import { addDays, dayName } from '../../shared/src/dates.ts';
 import { type Happened, type History, historyWords } from '../../shared/src/history.ts';
+import { hasTiming, type SaidFact, TIMINGS } from '../../shared/src/past.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
+import { type Asked, Asks } from './Asks.tsx';
 import { type Asking, explain, getHistory } from './api.ts';
+import { Choices } from './Choices.tsx';
 import { DayAsk } from './DayAsk.tsx';
+import { factAsks } from './OrderFacts.tsx';
 import { Sheet } from './Sheet.tsx';
 import type { Store } from './store.ts';
 
@@ -18,11 +22,15 @@ interface Props {
   asking: Asking;
   /** Everything in the Household if missing. */
   of?: { id: string; name: string };
+  /** What it all adds up to, if anything. */
+  note?: string;
   today: string;
   /** Anything that changes when what is recorded may have, so this is looked up again. */
   version: unknown;
   /** Whether something kept now has its name. */
   isUsed: (removed: Happened['of']) => boolean;
+  /** Where things have come from before, likeliest first for this Item. */
+  suppliersFor: (itemId: string) => string[];
   /** Done here, but the server doesn't have it yet. */
   waiting: Change[];
   offline: boolean;
@@ -36,15 +44,22 @@ interface Props {
 const same = (a: Doing, b: Change) =>
   a.kind === b.kind &&
   (('fixId' in a && 'fixId' in b && a.fixId === b.fixId) ||
-    ('doneId' in a && 'doneId' in b && a.doneId === b.doneId));
+    ('doneId' in a && 'doneId' in b && a.doneId === b.doneId) ||
+    (a.kind === 'fact' &&
+      b.kind === 'fact' &&
+      a.orderId === b.orderId &&
+      a.what === b.what &&
+      a.value === b.value));
 
 /** What has been recorded, newest first. The phone doesn't keep it, so it needs a connection. */
 export function HistorySheet({
   asking,
   of,
+  note,
   today,
   version,
   isUsed,
+  suppliersFor,
   waiting,
   offline,
   refused,
@@ -114,6 +129,7 @@ export function HistorySheet({
           )}
         </div>
       )}
+      {note && <p>{note}</p>}
       {history?.happened.length === 0 && <p>Nothing yet.</p>}
       {history?.happened.map((one) => {
         const { what, detail } = historyWords(one, today);
@@ -137,7 +153,15 @@ export function HistorySheet({
                 {open === key ? 'Leave it' : 'Change'}
               </button>
             )}
-            {open === key && <PutRight one={one} today={today} isUsed={isUsed} onDo={act} />}
+            {open === key && (
+              <PutRight
+                one={one}
+                today={today}
+                isUsed={isUsed}
+                suppliersFor={suppliersFor}
+                onDo={act}
+              />
+            )}
           </section>
         );
       })}
@@ -164,11 +188,13 @@ function PutRight({
   one,
   today,
   isUsed,
+  suppliersFor,
   onDo,
 }: {
   one: Happened;
   today: string;
   isUsed: Props['isUsed'];
+  suppliersFor: Props['suppliersFor'];
   onDo: (change: Doing, back: Doing) => void;
 }) {
   function fix(about: string, what: Fix) {
@@ -234,36 +260,80 @@ function PutRight({
       // Only the day that was wrong, as someone else may have said the other since.
       const dates = (changes: { orderedOn?: string; arrivedOn?: string | null }) =>
         fix(one.id, { kind: 'dates', ...changes });
+      const fact = { kind: 'fact' as const, itemId: one.of.id, orderId: one.id };
+      const before = (what: SaidFact['what']) => ({ what, value: one[what] ?? null }) as SaidFact;
+      const say = (said: SaidFact) =>
+        onDo({ ...fact, ...said }, { ...fact, ...before(said.what), was: said.value });
       const longAgo = addDays(today, -LONG_AGO_DAYS);
-      return (
-        <div className="put-right">
-          {!one.got && (
-            <DayAsk
-              label={service ? 'When was it booked?' : 'When was it ordered?'}
-              from={longAgo}
-              to={arrivedOn ?? today}
-              chosen={orderedOn}
-              onChoose={(day) => dates({ orderedOn: day })}
-            />
-          )}
-          {arrived && (
-            <DayAsk
-              label={service ? 'When was it done?' : 'When did it arrive?'}
-              from={one.got ? longAgo : orderedOn}
-              to={today}
-              chosen={arrivedOn}
-              // Bought there and then, both are the same day.
-              onChoose={(day) => dates({ arrivedOn: day, ...(one.got && { orderedOn: day }) })}
-            />
-          )}
-          {arrived && arrivedOn && !one.got && (
-            <button className="chip" type="button" onClick={() => dates({ arrivedOn: null })}>
-              Not sure which day
-            </button>
-          )}
-          {never('order')}
-        </div>
-      );
+      const asks: Asked[] = [
+        ...(one.got
+          ? []
+          : [
+              {
+                id: 'ordered',
+                label: `${service ? 'Booked' : 'Ordered'} ${dayName(orderedOn, today)}`,
+                ask: () => (
+                  <DayAsk
+                    label={service ? 'When was it booked?' : 'When was it ordered?'}
+                    from={longAgo}
+                    to={arrivedOn ?? today}
+                    chosen={orderedOn}
+                    onChoose={(day) => dates({ orderedOn: day })}
+                  />
+                ),
+              },
+            ]),
+        ...(arrived
+          ? [
+              {
+                id: 'arrived',
+                label: `${service ? 'Done' : one.got ? 'Got' : 'Arrived'} ${arrivedOn ? dayName(arrivedOn, today) : 'some day'}`,
+                ask: () => (
+                  <>
+                    <DayAsk
+                      label={service ? 'When was it done?' : 'When did it arrive?'}
+                      from={one.got ? longAgo : orderedOn}
+                      to={today}
+                      chosen={arrivedOn}
+                      // Bought there and then, both are the same day.
+                      onChoose={(day) =>
+                        dates({ arrivedOn: day, ...(one.got && { orderedOn: day }) })
+                      }
+                    />
+                    {arrivedOn && !one.got && (
+                      <button
+                        className="quiet"
+                        type="button"
+                        onClick={() => dates({ arrivedOn: null })}
+                      >
+                        Not sure which day
+                      </button>
+                    )}
+                  </>
+                ),
+              },
+            ]
+          : []),
+        ...(arrived && hasTiming(one, one.of.kind)
+          ? [
+              {
+                id: 'timing',
+                label: TIMINGS.find(({ value }) => value === one.timing)?.label ?? 'In time?',
+                spoken: 'Did it come in time?',
+                ask: () => (
+                  <Choices
+                    label="Did it come in time?"
+                    options={TIMINGS}
+                    chosen={one.timing ?? null}
+                    onChoose={(value) => say({ what: 'timing', value })}
+                  />
+                ),
+              },
+            ]
+          : []),
+        ...factAsks(one, one.of.kind, suppliersFor(one.of.id), say),
+      ];
+      return <Asks all={asks}>{never('order')}</Asks>;
     }
   }
 }

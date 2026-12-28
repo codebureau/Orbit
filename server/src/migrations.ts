@@ -337,4 +337,20 @@ export const migrations: readonly string[] = [
   ) STRICT;
   CREATE INDEX routine_away_routine ON routine_away (routine_id);
   `,
+  // 18: what someone said about an order, such as who it was from. The latest answer to each counts.
+  `
+  CREATE TABLE order_fact (
+    order_id TEXT NOT NULL REFERENCES item_order (id),
+    what TEXT NOT NULL,
+    -- Null if it was taken back.
+    value ANY,
+    set_at TEXT NOT NULL,
+    set_by TEXT NOT NULL REFERENCES person (id),
+    PRIMARY KEY (order_id, what)
+  ) STRICT, WITHOUT ROWID;
+  -- 1 if it was bought there and then, so ordering it was never a step.
+  ALTER TABLE item_order ADD COLUMN got INTEGER NOT NULL DEFAULT 0;
+  UPDATE item_order SET got = 1 WHERE arrived_on = ordered_on AND arrived_by = ordered_by
+    AND julianday(arrived_at) - julianday(ordered_at) <= 15.0 / 86400;
+  `,
 ];
