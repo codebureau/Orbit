@@ -1,4 +1,11 @@
-import type { ApiError, DeviceCode, Item, PushState, Session } from '../../shared/src/api.ts';
+import type {
+  ApiError,
+  Device,
+  DeviceCode,
+  Item,
+  PushState,
+  Session,
+} from '../../shared/src/api.ts';
 import type { Change } from '../../shared/src/changes.ts';
 
 const GIVE_UP_MS = 10_000;
@@ -38,6 +45,8 @@ async function call<T>(url: string, method = 'GET', body?: object, personId?: st
 
 export const getSession = () => call<Session>('/api/session');
 export const newDeviceCode = () => call<DeviceCode>('/api/device-codes', 'POST');
+export const listDevices = () => call<Device[]>('/api/devices');
+export const removeDevice = (id: string) => call<Device[]>(`/api/devices/${id}`, 'DELETE');
 export const getPush = () => call<PushState>('/api/push');
 export const savePush = (to: { endpoint: string; p256dh: string; auth: string }) =>
   call<void>('/api/push', 'PUT', to);

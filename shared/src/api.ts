@@ -21,6 +21,18 @@ export interface DeviceCode {
   expiresAt: string;
 }
 
+/** Somewhere a Person is signed in. */
+export interface Device {
+  id: string;
+  /** Such as "Chrome on Android". Null if it hasn't been used since names were kept. */
+  name: string | null;
+  addedAt: string;
+  lastUsedAt: string | null;
+  notified: boolean;
+  /** The device asking. */
+  current: boolean;
+}
+
 export interface ApiError {
   error: string;
   /** With "slow_down": seconds before another code can be tried. */

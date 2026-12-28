@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { DeviceCode, Household, Person } from '../../shared/src/api.ts';
 import { explain, newDeviceCode } from './api.ts';
 import { Choices } from './Choices.tsx';
+import { Devices } from './Devices.tsx';
 import { Notifications } from './Notifications.tsx';
 import { Sheet } from './Sheet.tsx';
 
@@ -13,7 +14,7 @@ interface Props {
   onClose: () => void;
 }
 
-/** Slides up from the bottom: who is signed in here, and how to add another device. */
+/** Slides up from the bottom: who is signed in here, and their devices. */
 export function PersonSheet({ person, households, current, onChoose, onClose }: Props) {
   const [added, setAdded] = useState<DeviceCode>();
   const [problem, setProblem] = useState('');
@@ -44,6 +45,7 @@ export function PersonSheet({ person, households, current, onChoose, onClose }: 
         <p>{current?.name}</p>
       )}
       <Notifications />
+      <Devices />
       {added && (
         <div className="new-code" role="status">
           <p>Open Orbit on the other device and type this code.</p>

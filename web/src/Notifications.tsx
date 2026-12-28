@@ -46,7 +46,7 @@ export function Notifications() {
     });
 
   return (
-    <section className="notifications" aria-labelledby="notifications-title">
+    <section className="panel" aria-labelledby="notifications-title">
       <h3 id="notifications-title">Notifications on this device</h3>
       {blocked === 'unsupported' && (
         <p>Not available here. Open Orbit over HTTPS, or install it on your phone.</p>
