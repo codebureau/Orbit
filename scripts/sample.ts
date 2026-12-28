@@ -53,8 +53,9 @@ async function item(
     const ago = 4 * DAY;
     await send('POST', `${home}/items/${id}/orders`, { id: randomUUID(), ago });
   }
+  return id;
 }
-await item('Cat litter', 3, 3, 'had before'); // Order today.
+const litter = await item('Cat litter', 3, 3, 'had before'); // Order today.
 await item('Printer ink', 7, 3); // Order within the week.
 await item('Tea', 21, 7); // Coming up.
 await item('Dish soap', 7, 0, 'got it'); // Known, but not low.
@@ -73,10 +74,20 @@ async function estimated(
   await send('PUT', `${home}/items/${id}/answers/kind`, { value: kind, ago: 0 });
   await send('PUT', `${home}/items/${id}/answers/orderLasts`, { value: orderLasts, ago: 0 });
   await send('POST', `${home}/items/${id}/supply`, { id: randomUUID(), days: left, ago: 0 });
+  return id;
 }
 await estimated('Bin bags', 60, 8, 3); // Order within the week.
-await estimated('Window clean', 84, 18, 14, 'service'); // Book within the week.
+const windows = await estimated('Window clean', 84, 18, 14, 'service'); // Book within the week.
 await item('Light bulbs', 14, 2, 'ordered'); // On its way, and late.
+for (const [id, value] of [
+  [litter, 'The unscented one, from https://example.com/cat-litter.'],
+  [
+    windows,
+    'The side gate must be unlocked the night before.\nAsk for the skylight too: it is not part of the usual clean, and costs a little more.\nThey take cards.',
+  ],
+]) {
+  await send('PUT', `${home}/items/${id}/answers/note`, { value, ago: 0 });
+}
 
 /** Ordered every couple of months, so Orbit has something to suggest. Newest first. */
 async function regular(name: string, orders: [took: number, supplier: string, timing: string][]) {
@@ -123,6 +134,7 @@ for (const [name, every, startsOn] of [
 }
 await send('PUT', `${home}/routines/${bins}/reminder`, { daysBefore: 1, at: '19:00', ago: 0 });
 await send('PUT', `${home}/routines/${bins}/cut-off`, { value: '10:00', ago: 0 });
+await send('PUT', `${home}/routines/${bins}/note`, { value: 'Lids shut, handles out.', ago: 0 });
 // Last week's was done. Nobody said about the one before.
 const done = { id: randomUUID(), on: inDays(-6), ago: 7 * DAY };
 await send('POST', `${home}/routines/${bins}/done`, done);

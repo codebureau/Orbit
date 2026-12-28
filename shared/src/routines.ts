@@ -41,6 +41,8 @@ export interface Routine {
   portions?: Portion[];
   /** Occurrences moved or swapped, just that time. */
   once?: Once[];
+  /** Anything else worth knowing, in someone's own words. Missing if there is nothing. */
+  note?: string | null;
   /** When it wasn't due, because it had been removed. */
   away?: Away[];
 }

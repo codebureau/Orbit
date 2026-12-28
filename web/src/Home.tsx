@@ -660,7 +660,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       )}
       {shown && (
         <ItemSheet
-          key={shown.id}
+          // Not its own id, which changes if someone else had just added it. What is typed stays.
+          key={about?.id}
           item={shown}
           today={today}
           onDo={(change) => store.do({ ...change, itemId: shown.id })}
@@ -668,6 +669,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             const routineId = crypto.randomUUID();
             store.do({ kind: 'remove', itemId: shown.id });
             store.do({ kind: 'addRoutine', routineId, name: shown.name });
+            if (shown.note) store.do({ kind: 'note', routineId, value: shown.note, ifNone: true });
             setAbout(undefined);
             setAboutRoutine({ id: routineId, name: shown.name });
           }}
@@ -694,7 +696,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       )}
       {shownRoutine && (
         <RoutineSheet
-          key={shownRoutine.id}
+          key={aboutRoutine?.id}
           routine={shownRoutine}
           clock={clock}
           items={items ?? []}

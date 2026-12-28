@@ -101,6 +101,8 @@ export interface Item {
   soonAsked?: string | null;
   /** The usual delivery time someone chose not to allow for. */
   leadKept?: number | null;
+  /** Anything else worth knowing, in someone's own words. Missing if there is nothing. */
+  note?: string | null;
   /** The last few that arrived, newest first. Missing if there are none. */
   past?: Past[];
 }

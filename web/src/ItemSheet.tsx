@@ -8,6 +8,7 @@ import { plan, runsOutOn, soonDays } from '../../shared/src/supply.ts';
 import { Choices } from './Choices.tsx';
 import { type Counting, countSteps, unitStep } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
+import { noteStep } from './Note.tsx';
 import {
   DUE_LABEL,
   EVERY,
@@ -64,12 +65,20 @@ export function ItemSheet({
     <Steps
       title={item.name}
       plan={plan(item, today)}
-      steps={(answered) =>
-        stepsFor(item, today, onRoutine, (...changes) => {
+      steps={(answered) => {
+        const say = (...changes: Doing[]) => {
           answered();
           for (const change of changes) onDo(change);
-        })
-      }
+        };
+        return [
+          ...stepsFor(item, today, onRoutine, say),
+          noteStep(
+            item.note,
+            (value) => say({ kind: 'answer', question: 'note', value }),
+            answered,
+          ),
+        ];
+      }}
       onHistory={onHistory}
       onRename={onRename}
       problem={problem}

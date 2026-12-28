@@ -31,6 +31,7 @@ export default defineConfig({
         'corrections.spec.ts',
         'timing.spec.ts',
         'compact.spec.ts',
+        'notes.spec.ts',
         'notifications.spec.ts',
       ],
       dependencies: ['setup'],
@@ -102,6 +103,12 @@ export default defineConfig({
       name: 'compact',
       testMatch: 'compact.spec.ts',
       dependencies: ['timing'],
+      use: { storageState: 'test-results/.signed-in.json' },
+    },
+    {
+      name: 'notes',
+      testMatch: 'notes.spec.ts',
+      dependencies: ['compact'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
     {

@@ -224,6 +224,10 @@ test('the phone works out the same as the server', async () => {
     value: '10:00',
     ago: 0,
   });
+  await both({ kind: 'note', value: 'Side gate' }, 'PUT', `/routines/${bins}/note`, {
+    value: 'Side gate',
+    ago: 0,
+  });
   later(11);
   const doneId = randomUUID();
   await both({ kind: 'done', doneId, on: '2026-03-12' }, 'POST', `/routines/${bins}/done`, {
@@ -239,6 +243,25 @@ test('the phone works out the same as the server', async () => {
     ago: 0,
   });
   await both({ kind: 'removeRoutine' }, 'PUT', `/routines/${bins}/removed`, { ago: 0 });
+});
+
+test('a note can be changed and taken away, and a late one doesn’t replace a newer one', async () => {
+  const note = (value: unknown, ago = 0) => send('PUT', `/routines/${bins}/note`, { value, ago });
+  const now = async () =>
+    (await after('PUT', `/routines/${bins}/note`, { value: 'x', ago: 60 })).note;
+  await note(' With  food \n');
+  expect(await now()).toBe('With food');
+  later(1);
+  await note(null);
+  expect(await now()).toBeUndefined();
+  // Carried over from an Item: only if this one has none.
+  const carry = (value: string) =>
+    after('PUT', `/routines/${bins}/note`, { value, ifNone: true, ago: 0 });
+  expect((await carry('First')).note).toBe('First');
+  expect((await carry('Second')).note).toBe('First');
+  for (const wrong of ['x'.repeat(501), 5]) {
+    expect((await note(wrong)).statusCode).toBe(400);
+  }
 });
 
 test('one occurrence can be moved or swapped, and a late change doesn’t replace a newer one', async () => {

@@ -72,6 +72,13 @@ built around that moment.
 - A Routine that uses an Item reduces its Supply whether or not it was confirmed. The Person can
   correct the Supply at any time.
 
+### Notes
+
+- An Item or a Routine can have a Note. It is added where the thing is set up, and never asked for.
+- It shows on the card when something needs ordering, booking or doing. A Service keeps it while Booked.
+  A long one is cut short until tapped. A web address in it can be tapped.
+- It is never put in a notification, which others may see.
+
 ### Notifications
 
 - **Daily summary** at 8am by default; nothing is sent when there is nothing to say.
@@ -135,7 +142,7 @@ a task.
 
 ## Later
 
-One-off jobs, photos, barcodes, order documents, invitations, permissions, private Items and assigning things to a Person.
+Barcodes, order documents, invitations, permissions, private Items and assigning things to a Person.
 
 ## Not planned
 
@@ -151,3 +158,4 @@ ordering and mailbox access.
 | **M3 Routines**      | The right bins on the right night, and a treatment that counts down its own Supply                            |
 | **M4 Daily use**     | History, corrections and backups that have been restored in a test                                            |
 | **M5 Better timing** | Who it was from, whether it came in time, and suggestions for ordering sooner or later                        |
+| **M6 Richer items**  | Notes, photos and one-off jobs                                                                                |

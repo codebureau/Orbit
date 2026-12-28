@@ -22,6 +22,7 @@ import { sentence } from '../../shared/src/runningLow.ts';
 import { Choices } from './Choices.tsx';
 import { type Counting, countSteps, PortionAsk, unitStep, WordAsk } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
+import { noteStep } from './Note.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
 import { type Step, Steps } from './Steps.tsx';
 
@@ -32,6 +33,7 @@ type Doing =
   | { kind: 'removePart'; partId: string }
   | { kind: 'remind'; remind: Remind }
   | { kind: 'cutOff'; value: string }
+  | { kind: 'note'; value: string | null }
   | { kind: 'once'; once: Once }
   | { kind: 'setPortion'; version: string; portion: NewPortion }
   | { kind: 'removePortion'; portionId: string };
@@ -117,7 +119,8 @@ export function RoutineSheet({
           setTurns(value);
         };
         const steps = stepsFor(routine, clock, turns, sayTurns, say);
-        if (!routine.parts.some(({ until }) => !until)) return steps;
+        const note = noteStep(routine.note, (value) => say({ kind: 'note', value }), answered);
+        if (!routine.parts.some(({ until }) => !until)) return [...steps, note];
         return [
           ...steps,
           ...usingSteps({
@@ -142,6 +145,7 @@ export function RoutineSheet({
               onItem(itemId, change);
             },
           }),
+          note,
         ];
       }}
       onHistory={onHistory}

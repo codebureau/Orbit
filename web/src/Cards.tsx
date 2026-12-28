@@ -16,6 +16,7 @@ import { type Asked, Asks } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
 import { CountAsk } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
+import { Note } from './Note.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
 import { factAsks } from './OrderFacts.tsx';
 import { DUE_LABEL, LEFT_LABEL, leadQuestion, leftChoices } from './questions.ts';
@@ -34,6 +35,7 @@ interface CardProps {
   name: string;
   headline: string;
   detail: string;
+  note?: string | null;
   open: boolean;
   /** Asking something without being opened. */
   asking?: boolean;
@@ -50,7 +52,7 @@ function Card({
   actions,
   ...props
 }: CardProps & { id: string; questions: ReactNode; actions: ReactNode }) {
-  const { name, headline, detail, open, asking = false, unsent, onToggle, onSetUp } = props;
+  const { name, headline, detail, note, open, asking = false, unsent, onToggle, onSetUp } = props;
   const element = useRef<HTMLElement>(null);
 
   // A card that has just grown may be under the button at the bottom.
@@ -70,6 +72,7 @@ function Card({
         {name}: {headline}
       </h3>
       {detail && <p>{detail}</p>}
+      <Note name={name} note={note} />
       {unsent && <p className="unsent">Not sent yet</p>}
       {questions}
       <div className="row">
@@ -131,6 +134,7 @@ export function NeedingCard({
       name={item.name}
       headline={item.advice.headline}
       detail={[item.advice.detail, usually(item), lastFrom(item)].filter(Boolean).join(' ')}
+      note={item.note}
       {...common}
       questions={
         <>
@@ -272,6 +276,8 @@ export function ComingCard({
       id={item.id}
       name={item.name}
       {...item.waiting}
+      // Something bought is only waited for. A service still has to happen.
+      note={service ? item.note : null}
       {...common}
       asking={asking && late}
       questions={
@@ -333,6 +339,7 @@ export function RoutineCard({
     <Card
       id={routine.id}
       name={routine.name}
+      note={routine.note}
       {...doing}
       {...common}
       questions={
