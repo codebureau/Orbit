@@ -124,6 +124,11 @@ a task.
   can also be set up fully at any time, through guided steps that ask one thing at a time in plain
   words, show what the answers will mean ("you'll be told to order about 3 March"), and can be left
   half-finished. Never one long form.
+- **Roomy, or Compact for going through many.** Everything and What has happened can each take less space,
+  one switch for both, remembered on that device. Compact is still plain sentences, never a grid. In
+  it, closing one thing goes back to its place in the list.
+- **Running low comes first, Add is beside it.** Reporting something low is the quickest and commonest
+  thing to do. Add is for anything else to keep track of.
 - **Movement explains.** A card visibly moves to On its way when ordered. Respect reduced-motion
   settings, and offer undo rather than "are you sure?".
 - Phone first, light and dark, readable at large text sizes.

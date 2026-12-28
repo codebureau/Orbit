@@ -61,7 +61,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
 
   const now = options.now ?? (() => new Date());
-  registerAuth(app, { db, now, setupCode: options.setupCode, backup: options.backup });
+  const { setupCode, backup, version } = options;
+  registerAuth(app, { db, now, setupCode, backup, version });
   registerDevices(app, { db });
   registerItems(app, { db, now });
   registerOrders(app, { db, now });

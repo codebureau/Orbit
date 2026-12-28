@@ -12,12 +12,22 @@ interface Props {
   households: Household[];
   current?: Household;
   backup?: BackupState;
+  /** The release the server is running. */
+  version?: string;
   onChoose: (householdId: string) => void;
   onClose: () => void;
 }
 
 /** Slides up from the bottom: who is signed in here, and their devices. */
-export function PersonSheet({ person, households, current, backup, onChoose, onClose }: Props) {
+export function PersonSheet({
+  person,
+  households,
+  current,
+  backup,
+  version,
+  onChoose,
+  onClose,
+}: Props) {
   const [added, setAdded] = useState<DeviceCode>();
   const [problem, setProblem] = useState('');
 
@@ -62,6 +72,7 @@ export function PersonSheet({ person, households, current, backup, onChoose, onC
       <button className="primary" type="button" onClick={addDevice}>
         {added ? 'Get a new code' : 'Add a device'}
       </button>
+      {version && <p className="version">Orbit {version}</p>}
     </Sheet>
   );
 }

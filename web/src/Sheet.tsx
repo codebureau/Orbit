@@ -2,12 +2,14 @@ import { type ReactNode, useLayoutEffect, useRef } from 'react';
 
 interface Props {
   title: string;
+  /** Beside the title. */
+  aside?: ReactNode;
   children: ReactNode;
   onClose: () => void;
 }
 
 /** Slides up from the bottom, over the current screen. */
-export function Sheet({ title, children, onClose }: Props) {
+export function Sheet({ title, aside, children, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
 
   // Closing it, even when the screen moves on, returns focus to the button that opened it.
@@ -24,7 +26,10 @@ export function Sheet({ title, children, onClose }: Props) {
       aria-labelledby="sheet-title"
       onClose={(event) => !event.currentTarget.open && onClose()}
     >
-      <h2 id="sheet-title">{title}</h2>
+      <header>
+        <h2 id="sheet-title">{title}</h2>
+        {aside}
+      </header>
       {children}
       <button className="quiet" type="button" onClick={() => dialog.current?.close()}>
         Close

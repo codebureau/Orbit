@@ -17,6 +17,7 @@ import {
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { deliveryWords, leadChanges } from '../../shared/src/suggest.ts';
 import { attention } from '../../shared/src/supply.ts';
+import { AddSheet } from './AddSheet.tsx';
 import { UNREACHABLE } from './api.ts';
 import { Backup } from './Backup.tsx';
 import {
@@ -77,7 +78,11 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const { items, routines, waiting, problem } = useSyncExternalStore(store.subscribe, store.view);
   const [open, setOpen] = useState<string>();
   const [reporting, setReporting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [listing, setListing] = useState(false);
+  const [compact, setCompact] = useState(() => load('compact') === true);
+  /** What was opened from Everything, when closing it goes back there. */
+  const [place, setPlace] = useState<{ id?: string }>();
   const [view, setView] = useState<'cards' | 'orbit'>(() =>
     load('view') === 'orbit' ? 'orbit' : 'cards',
   );
@@ -383,11 +388,32 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     />
   );
 
+  function changeCompact(next: boolean) {
+    save('compact', next);
+    setCompact(next);
+  }
+
+  /** Going through many of them, each leads back to the list. */
+  function leaveList(id?: string) {
+    setListing(false);
+    setPlace(compact ? { id } : undefined);
+  }
+  function closeAbout() {
+    setAbout(undefined);
+    setAboutRoutine(undefined);
+    setHistory(undefined);
+    if (place) setListing(true);
+  }
+  function closeList() {
+    setListing(false);
+    setPlace(undefined);
+  }
+
   /** Something to keep track of that isn't Running low. Naming a known Item means that one. */
   function track(name: string) {
     const known = items?.find((item) => sameName(item.name, name));
     const itemId = known?.id ?? crypto.randomUUID();
-    setListing(false);
+    setAdding(false);
     const routine = routines.find((one) => sameName(one.name, name));
     if (routine && !known) return setAboutRoutine(routine);
     if (!known) store.do({ kind: 'track', itemId, name: cleanName(name) });
@@ -438,12 +464,18 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     (items?.find((item) => item.id === about.id) ??
       items?.find((item) => sameName(item.name, about.name)));
   // Gone, so it mustn't open by itself if it ever comes back.
-  if (about && items && !shown) setAbout(undefined);
+  if (about && items && !shown) {
+    setAbout(undefined);
+    setPlace(undefined);
+  }
   const shownRoutine =
     aboutRoutine &&
     (routines.find(({ id }) => id === aboutRoutine.id) ??
       routines.find(({ name }) => sameName(name, aboutRoutine.name)));
-  if (aboutRoutine && !shownRoutine) setAboutRoutine(undefined);
+  if (aboutRoutine && !shownRoutine) {
+    setAboutRoutine(undefined);
+    setPlace(undefined);
+  }
 
   const routineCard = ({ routine, occurrence }: (typeof due)[number]) => (
     <RoutineCard
@@ -586,9 +618,14 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           )}
         </div>
         {items && (
-          <button className="report" type="button" onClick={() => setReporting(true)}>
-            Running low
-          </button>
+          <div className="row">
+            <button className="report" type="button" onClick={() => setReporting(true)}>
+              Running low
+            </button>
+            <button className="add-new" type="button" onClick={() => setAdding(true)}>
+              Add
+            </button>
+          </div>
         )}
       </div>
       {listing && (
@@ -597,19 +634,21 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           routines={routines}
           clock={clock}
           onPick={(item) => {
-            setListing(false);
+            leaveList(item.id);
             setAbout(item);
           }}
           onPickRoutine={(routine) => {
-            setListing(false);
+            leaveList(routine.id);
             setAboutRoutine(routine);
           }}
-          onName={track}
+          at={place?.id}
+          compact={compact}
+          onCompact={changeCompact}
           onHistory={() => {
-            setListing(false);
+            leaveList();
             setHistory({});
           }}
-          onClose={() => setListing(false)}
+          onClose={closeList}
         />
       )}
       {shown && (
@@ -632,6 +671,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             setHistory({ of: shown });
           }}
           onRemove={() => {
+            // Home, which is where Undo shows.
+            setPlace(undefined);
             setAbout(undefined);
             act(
               { kind: 'remove', itemId: shown.id },
@@ -641,7 +682,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
               },
             );
           }}
-          onClose={() => setAbout(undefined)}
+          onClose={closeAbout}
         />
       )}
       {shownRoutine && (
@@ -660,6 +701,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             setHistory({ of: shownRoutine });
           }}
           onRemove={() => {
+            setPlace(undefined);
             setAboutRoutine(undefined);
             const routineId = shownRoutine.id;
             act(
@@ -670,7 +712,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
               },
             );
           }}
-          onClose={() => setAboutRoutine(undefined)}
+          onClose={closeAbout}
         />
       )}
       {history && (
@@ -689,9 +731,12 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           refused={refused}
           onDo={(change) => store.do(change)}
           onSync={() => store.sync()}
-          onClose={() => setHistory(undefined)}
+          compact={compact}
+          onCompact={changeCompact}
+          onClose={closeAbout}
         />
       )}
+      {adding && <AddSheet onName={track} onClose={() => setAdding(false)} />}
       {reporting && (
         <ReportSheet
           items={(items ?? []).filter((item) => !item.low && !item.order)}
