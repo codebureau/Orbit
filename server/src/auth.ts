@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ApiError, DeviceCode, Household, Person, Session } from '../../shared/src/api.ts';
 import { GuessLimit, hashCode, sameHash } from './codes.ts';
 import type { Db } from './db.ts';
+import { noteUse } from './devices.ts';
 import {
   createDeviceCode,
   householdsOf,
@@ -113,6 +114,7 @@ export function registerAuth(app: FastifyInstance, { db, now, setupCode }: AuthO
       request.person = found.person;
       request.deviceId = found.deviceId;
       request.deviceToken = token;
+      noteUse(db, found.deviceId, request.headers['user-agent'], now());
       break;
     }
     if (request.routeOptions.config.public) return;

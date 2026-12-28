@@ -27,5 +27,21 @@ test('a signed-in device adds another, which stays signed in', async ({ page, br
   await expect(phone.getByRole('heading', { name: 'All quiet' })).toBeVisible();
   await phone.reload();
   await expect(phone.getByRole('button', { name: 'Alex' })).toBeVisible();
+
+  // Then the first one removes it.
+  await page.reload();
+  await page.getByRole('button', { name: 'Alex' }).click();
+  const mine = page.getByRole('region', { name: 'Your devices' });
+  await expect(mine.getByText('This device')).toBeVisible();
+  await expect(mine.getByText('Last used today')).toBeVisible();
+  await mine.getByRole('button', { name: 'Remove Chrome on Android' }).click();
+  await page.screenshot({ path: info.outputPath('devices.png'), fullPage: true });
+  await mine.getByRole('button', { name: 'Keep it' }).click();
+  await mine.getByRole('button', { name: 'Remove Chrome on Android' }).click();
+  await mine.getByRole('button', { name: 'Sign it out' }).click();
+  await expect(mine.getByRole('status')).toContainText('signed out');
+  await expect(mine.getByRole('button')).toHaveCount(0);
+  await phone.reload();
+  await expect(phone.getByRole('heading', { name: 'Sign in this device' })).toBeVisible();
   await other.close();
 });

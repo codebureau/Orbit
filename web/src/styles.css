@@ -356,7 +356,7 @@ button {
   font-weight: 600;
 }
 
-.notifications {
+.panel {
   display: grid;
   gap: 0.5rem;
   justify-items: start;
@@ -365,9 +365,26 @@ button {
   background: var(--paper);
 }
 
-.sheet .notifications h3 {
+.sheet .panel h3 {
   margin: 0;
   font-size: 1.0625rem;
+}
+
+.panel + .panel {
+  margin-top: 0.75rem;
+}
+
+.device {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  width: 100%;
+}
+
+.device p {
+  margin: 0;
 }
 
 .add {

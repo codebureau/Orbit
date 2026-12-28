@@ -124,4 +124,9 @@ export const migrations: readonly string[] = [
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX reminder_unsent ON reminder_device (reminder_id) WHERE sent_at IS NULL;
   `,
+  // 5: recognising devices. Both are filled in the next time each device is used.
+  `
+  ALTER TABLE device ADD COLUMN name TEXT;
+  ALTER TABLE device ADD COLUMN last_used_at TEXT;
+  `,
 ];

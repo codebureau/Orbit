@@ -4,6 +4,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerAuth } from './auth.ts';
 import type { Db } from './db.ts';
+import { registerDevices } from './devices.ts';
 import { registerItems } from './items.ts';
 import type { Send } from './push.ts';
 import { registerPush } from './pushRoutes.ts';
@@ -53,6 +54,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   const now = options.now ?? (() => new Date());
   registerAuth(app, { db, now, setupCode: options.setupCode });
+  registerDevices(app, { db });
   registerItems(app, { db, now });
   registerPush(app, { db, now, send: options.send ?? (async () => 'failed') });
 
