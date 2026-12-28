@@ -128,6 +128,15 @@ export function historyOf(
   }
 
   const facts = factsOf(db, household.id);
+  const others = new Map<string, Record<string, string>>();
+  for (const { order_id, what, name } of rows(
+    `SELECT order_id, what, person.name FROM order_fact
+     JOIN item_order ON item_order.id = order_id JOIN item ON item.id = item_id
+     JOIN person ON person.id = set_by
+     WHERE household_id = ? AND value IS NOT NULL AND set_by <> ordered_by`,
+  )) {
+    others.set(String(order_id), { ...others.get(String(order_id)), [String(what)]: String(name) });
+  }
   const fixes = rows(
     `SELECT about, edits, fixed_at, person.name FROM fix JOIN person ON person.id = fixed_by
      WHERE household_id = ? AND kind = 'dates' AND undone_at IS NULL ORDER BY fix.rowid DESC`,
@@ -163,6 +172,7 @@ export function historyOf(
       fixedBy: text(fixed?.name ?? null),
       got: row.got === 1,
       ...facts.get(String(row.id)),
+      ...(others.has(String(row.id)) && { saidBy: others.get(String(row.id)) }),
     });
   }
 

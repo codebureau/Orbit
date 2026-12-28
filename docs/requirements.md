@@ -56,7 +56,9 @@ built around that moment.
 - After two of the last three came after it had run out, though within the Lead time, Orbit offers to bring
   it up earlier. After two of the last three came too early, later.
 - Nothing changes unless accepted. Once turned down, it isn't offered again until there is something new.
-- Orbit asks one thing about timing at a time, never as a notification.
+- A Lead time someone sets is never argued with. Only orders after that can suggest another.
+- Orbit asks one thing about timing at a time, never as a notification. A question stays until it is
+  answered, or no longer matters.
 - What has happened to an Item says how long its orders have been taking, for each supplier if there has
   been more than one.
 

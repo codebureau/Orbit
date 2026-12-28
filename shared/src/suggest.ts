@@ -1,7 +1,7 @@
 import type { Item } from './api.ts';
 import { type DateOnly, daysFrom } from './dates.ts';
 import { sameName } from './names.ts';
-import type { Past, Timing } from './past.ts';
+import { type Past, stop, supplierName, type Timing } from './past.ts';
 import { duration } from './runningLow.ts';
 import { soonDays } from './supply.ts';
 
@@ -19,8 +19,8 @@ export type Suggestion = { id: string; name: string } & (
 );
 
 /** How long it took to come. Undefined if nobody knows, or it was bought there and then. */
-const took = ({ orderedOn, arrivedOn, got }: Past) =>
-  got || !arrivedOn ? undefined : daysFrom(orderedOn, arrivedOn);
+const took = ({ orderedOn, arrivedOn, got, booked }: Past) =>
+  got || booked || !arrivedOn ? undefined : daysFrom(orderedOn, arrivedOn);
 const known = (past: Past[]) => past.map(took).filter((days) => days !== undefined);
 
 /** The middle one, so a single very late order doesn't count for more. Of two, the longer. */
@@ -34,11 +34,15 @@ export function suggest(item: Item): Suggestion | undefined {
   return suggestLead(item) ?? suggestSoon(item);
 }
 
-function suggestLead({ id, name, past = [], leadDays, leadKept }: Item): Suggestion | undefined {
+/** What the Lead time would be, going by past orders. Never none, which is how buying locally is said. */
+function usualLead(past: Past[]): number | undefined {
   const all = known(past);
-  // Zero days is how buying locally is said, which this isn't.
-  const days = Math.min(365, Math.max(1, usual(all)));
-  if (leadDays === null || all.length < ENOUGH_ORDERS) return undefined;
+  return all.length < ENOUGH_ORDERS ? undefined : Math.min(365, Math.max(1, usual(all)));
+}
+
+function suggestLead({ id, name, past = [], leadDays, leadKept }: Item): Suggestion | undefined {
+  const days = usualLead(past);
+  if (leadDays === null || days === undefined) return undefined;
   if (Math.abs(days - leadDays) < WORTH_DAYS) return undefined;
   if (leadKept && Math.abs(days - leadKept) < WORTH_DAYS) return undefined;
   return { kind: 'lead', id, name, days, instead: leadDays };
@@ -58,7 +62,7 @@ function suggestSoon(item: Item): Suggestion | undefined {
   const say = (because: 'ranOut' | 'early', days: number | undefined): Suggestion | undefined =>
     days === undefined ? undefined : { kind: 'soon', id, name, days, instead: now, because };
   // One that was slow to come would have been late however soon it was brought up.
-  const slow = (one: Past) => leadDays !== null && (took(one) ?? 0) > leadDays;
+  const slow = (one: Past) => leadDays === null || (took(one) ?? 0) > leadDays;
   if (
     often(
       'ranOut',
@@ -79,14 +83,32 @@ function suggestSoon(item: Item): Suggestion | undefined {
   return undefined;
 }
 
-/**
- * A new Lead time, and what goes with it: how earlier orders went says nothing about the timing it
- * will give.
- */
+/** What says a Person has settled the timing for now, so only what arrives after counts. */
+const settled = (today: DateOnly) => ({
+  kind: 'answer' as const,
+  question: 'soonAsked' as const,
+  value: today,
+});
+const keep = (days: number) => ({
+  kind: 'answer' as const,
+  question: 'leadKept' as const,
+  value: days,
+});
+
+/** A new Lead time, and what goes with it: Orbit doesn't argue with what someone has just said. */
 export function leadChanges({ past = [] }: Pick<Item, 'past'>, days: number, today: DateOnly) {
-  const asked = { kind: 'answer' as const, question: 'soonAsked' as const, value: today };
-  return [{ kind: 'lead' as const, days }, ...(past.length > 0 ? [asked] : [])];
+  const lead = { kind: 'lead' as const, days };
+  if (past.length === 0) return [lead];
+  const usually = usualLead(past);
+  const argued = usually !== undefined && Math.abs(usually - days) >= WORTH_DAYS;
+  return [lead, settled(today), ...(argued ? [keep(usually)] : [])];
 }
+
+/** Turns an offer down, along with anything else the same orders might have led to. */
+export const declined = (offer: Suggestion, today: DateOnly) => [
+  ...(offer.kind === 'lead' ? [keep(offer.days)] : []),
+  settled(today),
+];
 
 /** As a question, and what each answer would do. */
 export function suggestionWords(one: Suggestion): { ask: string; yes: string; no: string } {
@@ -122,16 +144,17 @@ export function deliveryWords({ past = [], kind }: Pick<Item, 'past' | 'kind'>):
   if (from.length > 1) {
     const each = from.map(({ supplier, all }) =>
       all.length > 1
-        ? `about ${within(usual(all))} from ${supplier}`
-        : `${within(usual(all))} from ${supplier}, once`,
+        ? `${roughly(usual(all))} from ${supplierName(supplier)}`
+        : `${within(usual(all))} from ${supplierName(supplier)}, once`,
     );
-    return `Lately it has taken ${each.join('; ')}.`;
+    return stop(`Lately it has taken ${each.join('; ')}`);
   }
   const all = known(past);
   if (all.length === 0) return '';
   return all.length > 1
-    ? `Lately it has taken about ${within(usual(all))} to arrive.`
+    ? `Lately it has taken ${roughly(usual(all))} to arrive.`
     : `Last time it took ${within(usual(all))} to arrive.`;
 }
 
 const within = (days: number) => (days === 0 ? 'less than a day' : duration(days));
+const roughly = (days: number) => `${days === 0 ? '' : 'about '}${within(days)}`;

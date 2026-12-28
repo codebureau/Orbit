@@ -30,9 +30,12 @@ test.each([
   expect(readPrice(typed)).toBe(price);
 });
 
-test.each(['', 'free', '-3', '1.2.3', '42.5055', '9999999'])('%s is not a price', (typed) => {
-  expect(readPrice(typed)).toBeUndefined();
-});
+test.each(['', 'free', '-3', '1.2.3', '42.5055', '42.505', '0.999', '0,125', '9999999'])(
+  '%s is not a price',
+  (typed) => {
+    expect(readPrice(typed)).toBeUndefined();
+  },
+);
 
 test('prices are shown whole', () => expect(priceName(4205)).toBe('42.05'));
 
@@ -80,7 +83,7 @@ test('it says where something last came from, only as far as anyone said', () =>
 
 test('how the timing went is asked of what was bought, until the day after it came', () => {
   const asked = (one: Partial<Past>, kind: Item['kind'] = 'buy', today = '2026-02-05') =>
-    justArrived([{ ...item('litter', [past('2026-02-04', one)]), kind }], today)?.one.id;
+    justArrived([{ ...item('litter', [past('2026-02-04', one)]), kind }], today)[0]?.one.id;
   expect(asked({})).toBe('2026-02-04');
   expect(asked({}, null)).toBe('2026-02-04');
   expect(asked({}, 'buy', '2026-02-06')).toBeUndefined();
@@ -91,8 +94,25 @@ test('how the timing went is asked of what was bought, until the day after it ca
   expect(asked({ arrivedOn: null })).toBeUndefined();
   const tea = item('tea', [past('2026-02-05')]);
   const litter = item('litter', [past('2026-02-04')]);
-  expect(justArrived([litter, tea], '2026-02-05')?.item).toBe(tea);
-  // Whatever someone has just touched comes first.
-  expect(justArrived([litter, tea], '2026-02-05', 'litter')?.item).toBe(litter);
-  expect(justArrived([litter, tea], '2026-02-05', 'other')?.item).toBe(tea);
+  // The latest first.
+  expect(justArrived([litter, tea], '2026-02-05').map(({ item }) => item)).toEqual([tea, litter]);
+});
+
+test('the last of each is shown, wherever each was said', () => {
+  const said = (...all: Past[]) => lastFrom({ past: all, kind: 'buy' });
+  const pets = { supplier: 'Example Pets' };
+  expect(
+    said(past('2026-02-01', { price: 5000 }), past('2026-01-01', { ...pets, price: 4200 })),
+  ).toBe('Last from Example Pets. Last cost 50.00.');
+  expect(said(past('2026-02-01', pets), past('2026-01-01', { price: 4200 }))).toBe(
+    'Last from Example Pets. Last cost 42.00.',
+  );
+  expect(said(past('2026-02-01'), past('2026-01-01', { price: 4200 }))).toBe('Last cost 42.00.');
+});
+
+test('a Supplier’s name never spoils the sentence it is in', () => {
+  const said = (supplier: string) =>
+    lastFrom({ past: [past('2026-02-01', { supplier })], kind: 'buy' });
+  expect(said('Example Co.')).toBe('Last from Example Co.');
+  expect(said('متجر المثال')).toBe('Last from \u2068متجر المثال\u2069.');
 });

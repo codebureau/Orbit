@@ -210,9 +210,16 @@ export function registerOrders(
   );
 
   /** Something about an order, On its way or long since arrived. The latest answer counts. */
-  app.put<{ Params: { orderId: string; what: string }; Body: { value: unknown; ago: number } }>(
+  app.put<{
+    Params: { orderId: string; what: string };
+    Body: { value: unknown; was?: unknown; ago: number };
+  }>(
     `${base}/orders/:orderId/facts/:what`,
-    { schema: body({ value: {}, ago }) },
+    {
+      schema: {
+        body: { ...body({ value: {}, ago }).body, properties: { value: {}, was: {}, ago } },
+      },
+    },
     (request, reply) => {
       const { person, household } = acting(request);
       const { what } = request.params;
@@ -225,9 +232,24 @@ export function registerOrders(
         .prepare(`SELECT arrived_at FROM item_order WHERE ${OWN_ORDER}`)
         .get(orderId, household.id);
       if (!order) return answer(request, reply, false);
-      // Someone has since said it hasn't arrived.
-      if (what === 'timing' && order.arrived_at === null) return answer(request, reply, true);
       const at = before(request.body.ago);
+      // It was about an arrival that has since been taken back.
+      if (
+        what === 'timing' &&
+        (order.arrived_at === null || String(order.arrived_at) > orJustAfter(at))
+      ) {
+        return answer(request, reply, true);
+      }
+      const { was } = request.body;
+      if (was !== undefined) {
+        const kept = db
+          .prepare('SELECT value FROM order_fact WHERE order_id = ? AND what = ?')
+          .get(orderId, what);
+        const now = kept?.value ?? null;
+        if (now !== was && now !== value) {
+          return reply.code(400).send({ error: 'newer_since' } satisfies ApiError);
+        }
+      }
       db.prepare(
         `INSERT INTO order_fact (order_id, what, value, set_at, set_by) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT DO UPDATE SET value = excluded.value, set_by = excluded.set_by,

@@ -116,11 +116,11 @@ test('who an order is from and what it cost are kept from On its way to the hist
     ],
   });
   expect(await told(litter)).toEqual([
-    '2026-02-04 Arrived. Ordered Mon 2 Feb by Alex, 2 days before. From Example Pets, 42.50.',
+    '2026-02-04 Arrived. Ordered Mon 2 Feb by Alex, 2 days before. From Example Pets, 42.50 (said by Sam).',
   ]);
   await say(id, 'supplier', null);
   expect((await item()).past?.[0]).not.toHaveProperty('supplier');
-  expect((await told(litter))[0]).toMatch(/2 days before\. 42\.50\.$/);
+  expect((await told(litter))[0]).toMatch(/2 days before\. 42\.50 \(said by Sam\)\.$/);
 });
 
 test('a late answer doesn’t replace a newer one, and nonsense is refused', async () => {
@@ -231,4 +231,56 @@ test('what was settled about timing is kept, taken back, and moves the Daily sum
   await say('soon', null);
   expect(await item()).not.toHaveProperty('soon');
   expect(await daily()).toBeUndefined();
+});
+
+test('undoing a correction never replaces what someone else has said since', async () => {
+  const id = await order();
+  const undo = (value: string | null, was: string, status = 200) =>
+    send('PUT', `/orders/${id}/facts/supplier`, { value, was, ago: 0 }, alex, status);
+  await say(id, 'supplier', 'Example Pets');
+  await say(id, 'supplier', 'Example Teas');
+  await undo('Example Pets', 'Example Teas');
+  await undo('Example Pets', 'Example Teas'); // Sent again.
+  expect((await item()).order).toMatchObject({ supplier: 'Example Pets' });
+  await say(id, 'supplier', 'Example Teas');
+  await say(id, 'supplier', 'Example Homewares', { cookie: sam });
+  await undo('Example Pets', 'Example Teas', 400);
+  expect((await item()).order).toMatchObject({ supplier: 'Example Homewares' });
+});
+
+test('the history says who said something about someone else’s order', async () => {
+  const id = await order();
+  await arrive(id);
+  await say(id, 'supplier', 'Example Pets');
+  await say(id, 'price', 4200, { cookie: sam });
+  await say(id, 'timing', 'inTime', { cookie: sam });
+  expect((await told(litter))[0]).toMatch(
+    /From Example Pets, 42\.00 \(said by Sam\)\. It came in time \(said by Sam\)\.$/,
+  );
+});
+
+test('a late answer about an arrival since taken back isn’t given to the next one', async () => {
+  const id = await order();
+  on('2026-02-04');
+  await arrive(id);
+  on('2026-02-04', '09:30');
+  await send('DELETE', `/orders/${id}/arrived`, { ago: 0 });
+  on('2026-02-09');
+  await arrive(id);
+  await say(id, 'timing', 'ranOut', { ago: 5 * DAY, cookie: sam });
+  expect((await item()).past?.[0]).not.toHaveProperty('timing');
+});
+
+test('what was done as a service stays so, and a phone’s wrong clock can’t keep Orbit quiet', async () => {
+  const say = (question: string, value: string) =>
+    send('PUT', `/items/${litter}/answers/${question}`, { value, ago: 0 });
+  await say('kind', 'service');
+  on('2026-02-03');
+  await arrive(await order());
+  on('2026-02-04');
+  await say('kind', 'buy');
+  await arrive(await order());
+  expect((await item()).past?.map(({ booked = false }) => booked)).toEqual([false, true]);
+  await say('soonAsked', '2027-02-04');
+  expect((await item()).soonAsked).toBe('2026-02-04');
 });

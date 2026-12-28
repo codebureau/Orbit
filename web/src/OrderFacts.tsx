@@ -1,5 +1,7 @@
 import { type FormEvent, useState } from 'react';
+import { sameName } from '../../shared/src/names.ts';
 import {
+  checkFact,
   type Facts,
   fromWords,
   priceName,
@@ -24,6 +26,7 @@ interface Ask<T> {
 /** Who an order is from: one tap if it is someone used before. */
 function FromAsk({ service, chosen, known, onChoose }: Ask<string> & { known: string[] }) {
   const [typing, setTyping] = useState(false);
+  const [problem, setProblem] = useState('');
   const label = service ? 'Who is it with?' : 'Where is it from?';
 
   if (typing) {
@@ -32,8 +35,8 @@ function FromAsk({ service, chosen, known, onChoose }: Ask<string> & { known: st
         className="day"
         onSubmit={(event: FormEvent<HTMLFormElement>) => {
           event.preventDefault();
-          const name = String(new FormData(event.currentTarget).get('from') ?? '').trim();
-          if (!name) return;
+          const name = checkFact('supplier', new FormData(event.currentTarget).get('from'));
+          if (typeof name !== 'string') return setProblem('That needs a name.');
           setTyping(false);
           onChoose(name);
         }}
@@ -52,10 +55,17 @@ function FromAsk({ service, chosen, known, onChoose }: Ask<string> & { known: st
         <button className="chip" type="submit">
           Save
         </button>
+        {problem && (
+          <p className="problem" role="alert">
+            {problem}
+          </p>
+        )}
       </form>
     );
   }
-  const names = [...new Set([...(chosen ? [chosen] : []), ...known])].slice(0, MOST_SHOWN);
+  const names = [...(chosen ? [chosen] : []), ...known]
+    .filter((name, at, all) => all.findIndex((other) => sameName(other, name)) === at)
+    .slice(0, MOST_SHOWN);
   return (
     <Choices
       label={label}

@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 
 export interface Asked {
   id: string;
@@ -13,10 +13,16 @@ export interface Asked {
 /** Several things that could be said, one line in all until one is tapped. Only one is open at a time. */
 export function Asks({ all, children }: { all: Asked[]; children?: ReactNode }) {
   const [open, setOpen] = useState<string>();
+  const chips = useRef<HTMLDivElement>(null);
+  // The button just used has gone, so carry on from the one that opened it.
+  function fold() {
+    chips.current?.querySelector<HTMLElement>('[aria-expanded="true"]')?.focus();
+    setOpen(undefined);
+  }
   const now = all.find(({ id }) => id === open);
   return (
     <div className="asks">
-      <div className="row">
+      <div className="row" ref={chips}>
         {all.map(({ id, label, spoken }) => (
           <button
             key={id}
@@ -31,7 +37,7 @@ export function Asks({ all, children }: { all: Asked[]; children?: ReactNode }) 
         ))}
         {children}
       </div>
-      {now && <div key={now.id}>{now.ask(() => setOpen(undefined))}</div>}
+      {now && <div key={now.id}>{now.ask(fold)}</div>}
     </div>
   );
 }

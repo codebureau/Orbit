@@ -32,7 +32,7 @@ export function itemsOf(
   const answered = pastAnswers(db, householdId);
   const takers = everyUse(db, household);
   const facts = factsOf(db, householdId);
-  const past = pastOrders(db, household, facts);
+  const past = pastOrders(db, household, facts, answered);
   function supplyNow(id: string): Item['supply'] {
     const own = takers.get(id) ?? [];
     const supply = supplyFrom(
@@ -148,7 +148,12 @@ export function factsOf(db: Db, householdId: string): Map<string, Facts> {
 }
 
 /** The last few of each Item that arrived, newest first. */
-function pastOrders(db: Db, { id }: Home, facts: Map<string, Facts>): Map<string, Past[]> {
+function pastOrders(
+  db: Db,
+  { id }: Home,
+  facts: Map<string, Facts>,
+  answered: Map<string, PastAnswers>,
+): Map<string, Past[]> {
   const past = new Map<string, Past[]>();
   for (const row of db
     .prepare(
@@ -166,6 +171,8 @@ function pastOrders(db: Db, { id }: Home, facts: Map<string, Facts>): Map<string
         orderedOn: String(row.ordered_on),
         arrivedOn: row.arrived_on === null ? null : String(row.arrived_on),
         ...(row.got === 1 && { got: true as const }),
+        ...(answersAt(answered.get(String(row.item_id)), String(row.arrived_at)).kind ===
+          'service' && { booked: true as const }),
         ...facts.get(String(row.id)),
       },
     ]);

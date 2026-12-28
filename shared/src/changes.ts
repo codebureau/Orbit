@@ -62,7 +62,12 @@ export type ItemChange = Kept & { itemId: string } & (
     | { kind: 'undoReport'; lowId: string; addedItem: boolean }
     | { kind: 'ordered'; orderId: string }
     /** Something about an order, whether or not it has arrived. Null takes it back. */
-    | ({ kind: 'fact'; orderId: string } & SaidFact)
+    | ({
+        kind: 'fact';
+        orderId: string;
+        /** Only to undo: what it was changed to. If it is no longer that, it stands. */
+        was?: string | number | null;
+      } & SaidFact)
     /** `everyone`: it wasn't ordered at all, rather than only not by this Person. */
     | { kind: 'undoOrdered'; orderId: string; everyone: boolean }
     /** Takes back an undoOrdered. */
@@ -148,10 +153,12 @@ const withPast = ({ past = [] }: Item, one: Past) => [one, ...past].slice(0, MOS
 const pastOf = (
   { id, orderedOn, supplier, price }: NonNullable<Item['order']>,
   arrivedOn: string | null,
+  kind: Item['kind'],
 ): Past => ({
   id,
   orderedOn,
   arrivedOn,
+  ...(kind === 'service' && { booked: true as const }),
   ...(supplier && { supplier }),
   ...(typeof price === 'number' && { price }),
 });
@@ -362,7 +369,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
           order: null,
           low: dealtWith ? null : item.low,
           supply: afterGetting(dealtWith ? item : { ...item, low: null }, arrived),
-          past: withPast(item, pastOf(item.order, arrivedOn)),
+          past: withPast(item, pastOf(item.order, arrivedOn, item.kind)),
         };
       });
     case 'got':
@@ -370,7 +377,13 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         ...item,
         low: null,
         supply: afterGetting(item, day),
-        past: withPast(item, { id: change.orderId, orderedOn: day, arrivedOn: day, got: true }),
+        past: withPast(item, {
+          id: change.orderId,
+          orderedOn: day,
+          arrivedOn: day,
+          got: true,
+          ...(item.kind === 'service' && { booked: true as const }),
+        }),
       }));
     case 'undoGot':
       return edit((item) => ({ ...withoutPast(item, change.orderId), supply: change.supply }));

@@ -1,6 +1,6 @@
 import { amount } from './counting.ts';
 import { type DateOnly, dayName, daysFrom } from './dates.ts';
-import { type Facts, fromWords, priceName, timingWords } from './past.ts';
+import { type Facts, fromWords, priceName, stop, timingWords } from './past.ts';
 import { sentence } from './runningLow.ts';
 
 /** What it happened to. */
@@ -34,6 +34,8 @@ export type Happened = { id: string; of: Subject; day: DateOnly } & (
       fixedBy: string | null;
       /** Bought there and then, so ordering it was never a step. */
       got: boolean;
+      /** Who said each of the facts, where it wasn't whoever ordered it. */
+      saidBy?: { [What in keyof Facts]?: string };
     } & Facts)
   | { kind: 'left'; by: string; until: DateOnly }
   | { kind: 'count'; by: string; halves: number }
@@ -69,12 +71,12 @@ export function historyWords(one: Happened, today: DateOnly): { what: string; de
         fromWords(one.supplier, one.of.kind),
         typeof one.price === 'number' && `${priceName(one.price)}`,
       ].filter((words) => words !== false && words !== '');
-      const facts = said.length > 0 && `${sentence(said.join(', '))}.`;
-      const fixed = join(
-        facts,
-        timingWords(one.timing),
-        one.fixedBy && `Corrected by ${one.fixedBy}.`,
-      );
+      const facts =
+        said.length > 0 &&
+        stop(sentence(said.join(', ')) + saidBy(one.saidBy?.supplier, one.saidBy?.price));
+      const timing = timingWords(one.timing);
+      const went = timing?.replace('.', `${saidBy(one.saidBy?.timing)}.`);
+      const fixed = join(facts, went, one.fixedBy && `Corrected by ${one.fixedBy}.`);
       if (one.got) {
         return { what: service ? 'Done' : 'Got it', detail: join(`Said by ${one.by}.`, fixed) };
       }
@@ -125,5 +127,10 @@ export function historyWords(one: Happened, today: DateOnly): { what: string; de
   }
 }
 
-const join = (...parts: (string | false | null)[]) => parts.filter(Boolean).join(' ');
+const join = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ');
+/** " (said by Sam)", each only once. */
+function saidBy(...who: (string | undefined)[]) {
+  const names = [...new Set(who.filter((one) => one !== undefined))];
+  return names.length > 0 ? ` (said by ${names.join(' and ')})` : '';
+}
 const other = (who: string | null, by: string) => (who && who !== by ? ` by ${who}` : '');

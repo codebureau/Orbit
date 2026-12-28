@@ -199,6 +199,7 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
     case 'fact':
       return send('PUT', `/orders/${change.orderId}/facts/${change.what}`, {
         value: change.value,
+        was: change.was,
         ago,
       });
     case 'expected':

@@ -83,6 +83,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   );
   /** In the Orbit view, what has its card showing. */
   const [picked, setPicked] = useState<string>();
+  /** The last Item someone here said had arrived. */
+  const [cameLast, setCameLast] = useState<string>();
   /** The Item whose sheet is open. */
   const [about, setAbout] = useState<Pick<Item, 'id' | 'name'>>();
   const [aboutRoutine, setAboutRoutine] = useState<Pick<Routine, 'id' | 'name'>>();
@@ -308,6 +310,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     { id: itemId, name, kind, order, low, supply }: ComingItem,
     daysAgo: number | null,
   ) {
+    setCameLast(itemId);
     act(
       { kind: 'arrived', itemId, orderId: order.id, daysAgo },
       {
@@ -486,7 +489,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const oneAsk = (about: Item[]) => (
     <OneAsk
       items={about}
-      first={picked}
+      first={cameLast}
       today={today}
       onSay={(said, text, back) => act(said, { text, undo: () => act(back) })}
     />

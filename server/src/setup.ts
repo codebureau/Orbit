@@ -28,13 +28,16 @@ export function registerSetup(
     (request, reply) => {
       const { person, household } = acting(request);
       const { question } = request.params;
-      const value = checkAnswer(question, request.body.value);
+      const said = checkAnswer(question, request.body.value);
+      const at = before(request.body.ago);
+      const today = todayIn(household.timeZone, at);
+      // The phone's own clock may be ahead, which would keep Orbit quiet until then.
+      const value = question === 'soonAsked' && said && said > today ? today : said;
       if (value === undefined) {
         return reply.code(400).send({ error: 'not_an_answer' } satisfies ApiError);
       }
       const itemId = meaning(request, request.params.itemId);
       if (!current([itemId, household.id])) return answer(request, reply, false);
-      const at = before(request.body.ago);
       transaction(db, () => {
         const kept = db
           .prepare(

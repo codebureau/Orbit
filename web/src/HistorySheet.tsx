@@ -262,7 +262,8 @@ function PutRight({
         fix(one.id, { kind: 'dates', ...changes });
       const fact = { kind: 'fact' as const, itemId: one.of.id, orderId: one.id };
       const before = (what: SaidFact['what']) => ({ what, value: one[what] ?? null }) as SaidFact;
-      const say = (said: SaidFact) => onDo({ ...fact, ...said }, { ...fact, ...before(said.what) });
+      const say = (said: SaidFact) =>
+        onDo({ ...fact, ...said }, { ...fact, ...before(said.what), was: said.value });
       const longAgo = addDays(today, -LONG_AGO_DAYS);
       const asks: Asked[] = [
         ...(one.got

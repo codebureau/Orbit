@@ -2,7 +2,14 @@ import { expect, test } from 'vitest';
 import type { Item } from '../src/api.ts';
 import { addDays } from '../src/dates.ts';
 import type { Past, Timing } from '../src/past.ts';
-import { deliveryWords, leadChanges, suggest, suggestionWords } from '../src/suggest.ts';
+import {
+  declined,
+  deliveryWords,
+  leadChanges,
+  type Suggestion,
+  suggest,
+  suggestionWords,
+} from '../src/suggest.ts';
 
 /** Newest first, as the phone has them: how long each took, and how that went. */
 function item(orders: [days: number | null, timing?: Timing, more?: Partial<Past>][], more = {}) {
@@ -127,11 +134,47 @@ test('once settled, only what arrives afterwards counts', () => {
   expect(offered(late, { soonAsked: '2026-02-21' })).toBeUndefined(); // One since.
   expect(offered(late, { soonAsked: '2026-02-20' })).toEqual(['soon', 14]);
   // Changing the Lead time settles it too, or orders that were slow would now look prompt.
-  expect(leadChanges(item(late), 5, '2026-03-24')).toEqual([
-    { kind: 'lead', days: 5 },
+  expect(leadChanges(item(late), 4, '2026-03-24')).toEqual([
+    { kind: 'lead', days: 4 },
     { kind: 'answer', question: 'soonAsked', value: '2026-03-24' },
   ]);
+  // Nor does Orbit argue with what someone has just said.
+  const five = item([[5], [5], [5]], { leadDays: 0 });
+  expect(leadChanges(five, 0, '2026-03-24')).toContainEqual({
+    kind: 'answer',
+    question: 'leadKept',
+    value: 5,
+  });
+  expect(leadChanges(five, 5, '2026-03-24')).toHaveLength(2);
   expect(leadChanges({}, 5, '2026-03-24')).toEqual([{ kind: 'lead', days: 5 }]);
+});
+
+test('turning one offer down doesn’t bring up another from the same orders', () => {
+  const one = item([[4, 'early'], [4, 'early'], [4]], { leadDays: 10 });
+  const offer = suggest(one);
+  expect(offer?.kind).toBe('lead');
+  const said = declined(offer as Suggestion, '2026-03-24');
+  const after = Object.fromEntries(said.map(({ question, value }) => [question, value]));
+  expect(suggest({ ...one, ...after })).toBeUndefined();
+});
+
+test('bookings say nothing about deliveries, nor lateness without a Lead time', () => {
+  const booked = { booked: true } as const;
+  const bookings: Parameters<typeof item>[0] = [
+    [20, undefined, booked],
+    [20, undefined, booked],
+    [20, undefined, booked],
+  ];
+  expect(offered(bookings)).toBeUndefined();
+  expect(
+    offered(
+      [
+        [20, 'ranOut'],
+        [20, 'ranOut'],
+      ],
+      { leadDays: null },
+    ),
+  ).toBeUndefined();
 });
 
 test('each offer says what each answer does', () => {
@@ -171,6 +214,7 @@ test('how long orders have taken, by Supplier once there are two', () => {
   const from = (supplier: string) => ({ supplier });
   expect(deliveryWords(item([]))).toBe('');
   expect(deliveryWords(item([[null], [0, undefined, { got: true }]]))).toBe('');
+  expect(deliveryWords(item([[0], [0]]))).toBe('Lately it has taken less than a day to arrive.');
   expect(deliveryWords(item([[4]]))).toBe('Last time it took 4 days to arrive.');
   expect(deliveryWords(item([[4, undefined, from('Example Pets')], [6]]))).toBe(
     'Lately it has taken about 6 days to arrive.',
