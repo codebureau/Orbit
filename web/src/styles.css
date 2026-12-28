@@ -18,6 +18,11 @@ html {
   scroll-padding-bottom: 6rem;
 }
 
+/* So nothing reached with a keyboard hides behind the notice either. */
+html:has(.notice) {
+  scroll-padding-bottom: 12rem;
+}
+
 [tabindex="-1"]:focus {
   outline: none;
 }
@@ -266,6 +271,11 @@ button {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.row button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .card > .row {

@@ -19,7 +19,8 @@ export type Change = {
   | { kind: 'undoGotIt'; lowId: string; low: NonNullable<Item['low']> }
   | { kind: 'undoReport'; lowId: string; addedItem: boolean }
   | { kind: 'ordered'; orderId: string }
-  | { kind: 'undoOrdered'; orderId: string }
+  /** `everyone`: it wasn't ordered at all, rather than only not by this Person. */
+  | { kind: 'undoOrdered'; orderId: string; everyone: boolean }
   /** Takes back an undoOrdered. */
   | { kind: 'keepOrder'; orderId: string; order: NonNullable<Item['order']> }
   /** `daysAgo` null: nobody is sure when. */

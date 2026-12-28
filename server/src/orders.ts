@@ -2,12 +2,16 @@ import type { FastifyInstance } from 'fastify';
 import { todayIn } from '../../shared/src/dates.ts';
 import { arrivalDay, dealsWith } from '../../shared/src/onItsWay.ts';
 import { acting, body } from './auth.ts';
-import { ago, changesTo, id, orJustAfter } from './changes.ts';
+import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 
 // Every statement below names the Household, so an id from someone else's never matches.
 const HOUSE_ORDER = 'id = ? AND item_id IN (SELECT id FROM item WHERE household_id = ?)';
 const OWN_ORDER = `${HOUSE_ORDER} AND undone_at IS NULL`;
+/** Even if that one has arrived too, bringing back an older one would be wrong. */
+const NONE_SINCE = `NOT EXISTS (SELECT 1 FROM item_order AS newer
+  WHERE newer.item_id = item_order.item_id AND newer.id <> item_order.id
+    AND newer.undone_at IS NULL AND newer.ordered_at > item_order.ordered_at)`;
 
 /** Ordered and Arrived. An Item is On its way once at a time. */
 export function registerOrders(
@@ -59,33 +63,53 @@ export function registerOrders(
     },
   );
 
-  /** It was not ordered after all. If it has since arrived, that stands. */
-  app.delete<{ Params: { orderId: string } }>(`${base}/orders/:orderId`, (request, reply) => {
-    const { person, household } = acting(request);
-    const { orderId } = request.params;
-    const found = transaction(db, () => {
-      // Someone else ordered it too: theirs is still on its way.
-      if (withdraw(orderId, household)) return true;
-      db.prepare(
-        `UPDATE item_order SET undone_at = ?, undone_by = ? WHERE ${OWN_ORDER} AND arrived_at IS NULL`,
-      ).run(now().toISOString(), person.id, orderId, household.id);
-      const known = db.prepare(`SELECT 1 FROM item_order WHERE ${HOUSE_ORDER}`);
-      return known.get(orderId, household.id) !== undefined;
-    });
-    return answer(request, reply, found);
-  });
+  /**
+   * It was not ordered after all. If it has since arrived, or been kept, that stands. Undoing only
+   * your own (`everyone` false) also leaves it if someone else ordered it too.
+   */
+  app.delete<{ Params: { orderId: string }; Body: { everyone: boolean; ago: number } }>(
+    `${base}/orders/:orderId`,
+    { schema: body({ everyone: { type: 'boolean' }, ago }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const { orderId } = request.params;
+      const { everyone } = request.body;
+      const at = before(request.body.ago);
+      const found = transaction(db, () => {
+        if (withdraw(orderId, household) && !everyone) return true;
+        const own = [meaning(request, orderId), household.id];
+        const shared = db
+          .prepare('SELECT 1 FROM same_as WHERE real_id = ? AND household_id = ? AND withdrawn = 0')
+          .get(...own);
+        if (!shared || everyone) {
+          db.prepare(
+            `UPDATE item_order SET undone_at = ?, undone_by = ?
+             WHERE ${OWN_ORDER} AND arrived_at IS NULL AND (kept_at IS NULL OR kept_at <= ?)`,
+          ).run(at.toISOString(), person.id, ...own, orJustAfter(at));
+        }
+        return (
+          db.prepare(`SELECT 1 FROM item_order WHERE ${HOUSE_ORDER}`).get(...own) !== undefined
+        );
+      });
+      return answer(request, reply, found);
+    },
+  );
 
   /** Takes that back, for the Person who said it, unless it has been ordered again since. */
-  app.put<{ Params: { orderId: string } }>(`${base}/orders/:orderId/kept`, (request, reply) => {
-    const { person, household } = acting(request);
-    const own = [meaning(request, request.params.orderId), household.id];
-    db.prepare(
-      `UPDATE OR IGNORE item_order SET undone_at = NULL, undone_by = NULL
-       WHERE ${HOUSE_ORDER} AND undone_by = ?`,
-    ).run(...own, person.id);
-    const known = db.prepare(`SELECT 1 FROM item_order WHERE ${HOUSE_ORDER}`).get(...own);
-    return answer(request, reply, known !== undefined);
-  });
+  app.put<{ Params: { orderId: string }; Body: { ago: number } }>(
+    `${base}/orders/:orderId/kept`,
+    { schema: body({ ago }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const own = [meaning(request, request.params.orderId), household.id];
+      db.prepare(
+        `UPDATE OR IGNORE item_order SET undone_at = NULL, undone_by = NULL, kept_at = ?
+         WHERE ${HOUSE_ORDER} AND undone_by = ? AND ${NONE_SINCE}`,
+      ).run(before(request.body.ago).toISOString(), ...own, person.id);
+      const known = db.prepare(`SELECT 1 FROM item_order WHERE ${HOUSE_ORDER}`).get(...own);
+      return answer(request, reply, known !== undefined);
+    },
+  );
 
   /** The first Person to say so is the one remembered. It also deals with the Item Running low. */
   app.put<{ Params: { orderId: string }; Body: { daysAgo: number | null; ago: number } }>(
@@ -144,13 +168,13 @@ export function registerOrders(
           .prepare(
             `UPDATE OR IGNORE item_order
              SET arrived_on = NULL, arrived_at = NULL, arrived_by = NULL, low_id = NULL
-             WHERE id = ? AND arrived_by = ? AND arrived_at <= ?`,
+             WHERE id = ? AND arrived_by = ? AND arrived_at <= ? AND ${NONE_SINCE}`,
           )
           .run(String(order.id), person.id, orJustAfter(before(request.body.ago)));
         if (undone.changes > 0 && order.low_id !== null) {
           // Ignored if it has been reported Running low again since.
           db.prepare(
-            'UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL WHERE id = ?',
+            `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL WHERE id = ? AND ${NOT_REPORTED_SINCE}`,
           ).run(String(order.low_id));
         }
         return true;

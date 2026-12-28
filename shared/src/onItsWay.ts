@@ -3,7 +3,7 @@ import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
 import { sentence } from './runningLow.ts';
 
 /** How long after an order was expected the Daily summary asks, once, whether it has arrived. */
-export const ASK_AFTER_DAYS = 2;
+const ASK_AFTER_DAYS = 2;
 const MOST_DAYS_AGO = 3;
 
 export interface Waiting {
@@ -51,6 +51,13 @@ export function onItsWay(
     headline: `should arrive ${about(expectedOn, today)}`,
     detail: join(ordered, gone, first),
   };
+}
+
+/** Whether it is late enough to ask if it has arrived. Asked once, so it may be later than that. */
+export function askArrived(item: Item, today: DateOnly): boolean {
+  if (!item.order) return false;
+  const { expectedOn } = onItsWay(item.order, item.low, item.leadDays, today);
+  return expectedOn !== undefined && daysFrom(expectedOn, today) >= ASK_AFTER_DAYS;
 }
 
 function about(date: DateOnly, today: DateOnly): string {

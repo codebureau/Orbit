@@ -419,8 +419,8 @@ test('nothing in another Household can be seen or changed', async () => {
     ['POST', `/items/${theirItem}/orders`, { id: randomUUID(), ago: 0 }],
     ['PUT', `/orders/${theirOrder}/arrived`, { daysAgo: 0, ago: 0 }],
     ['DELETE', `/orders/${theirOrder}/arrived`, { ago: 0 }],
-    ['DELETE', `/orders/${theirOrder}`],
-    ['PUT', `/orders/${theirOrder}/kept`],
+    ['DELETE', `/orders/${theirOrder}`, { everyone: true, ago: 0 }],
+    ['PUT', `/orders/${theirOrder}/kept`, { ago: 0 }],
   ];
   for (const [method, path, payload] of tries) {
     // Through their own Household, and by naming the other one.

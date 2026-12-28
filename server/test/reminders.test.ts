@@ -379,3 +379,34 @@ test('once ordered it goes quiet, then asks once if it has not been said to arri
   expect(await at('2026-03-11', '08:00')).toEqual(['phone: Tea: has it arrived?']);
   expect(await at('2026-03-12', '08:00')).toEqual([]);
 });
+
+/** Light bulbs expected on Thursday 5 March. */
+async function lateOrder() {
+  const bulbs = await low('Light bulbs', 7);
+  const url = `/api/households/${home}/items/${bulbs.id}/orders`;
+  await call('POST', url, { id: randomUUID(), ago: 0 });
+}
+const putOff = () => call('POST', `/api/reminders/${sent.at(-1)?.push.reminderId}/later`);
+
+test('a missed morning only delays the question', async () => {
+  await lateOrder();
+  // Nobody to ask yet.
+  await at('2026-03-07', '08:00');
+  await turnOn('phone');
+  // The server is off on the 8th.
+  expect(await at('2026-03-09', '08:00')).toEqual(['phone: Light bulbs: has it arrived?']);
+  expect(await at('2026-03-10', '08:00')).toEqual([]);
+});
+
+test('putting off the question brings it back once, but not in a later summary', async () => {
+  await turnOn('phone');
+  await lateOrder();
+  await at('2026-03-07', '08:00');
+  clock = sydney('2026-03-07', '22:30');
+  await putOff();
+  expect(await at('2026-03-08', '00:30')).toEqual(['phone: Light bulbs: has it arrived?']);
+  await low('Cat litter', 7);
+  expect(await at('2026-03-09', '08:00')).toEqual(['phone: Cat litter: order by Thursday']);
+  await putOff();
+  expect(await at('2026-03-09', '10:00')).toEqual(['phone: Cat litter: order by Thursday']);
+});

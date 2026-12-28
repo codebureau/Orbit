@@ -70,3 +70,27 @@ test('when it is late to be recorded, Orbit asks which day rather than assuming'
   await bulbs.getByRole('button', { name: 'Not sure' }).click();
   await expect(bulbs).toBeHidden();
 });
+
+test('it says so if someone else had already ordered it', async ({ page, browser }, info) => {
+  const context = await browser.newContext({
+    baseURL: info.project.use.baseURL,
+    storageState: 'test-results/.signed-in.json',
+    serviceWorkers: 'block',
+  });
+  const other = await context.newPage();
+  for (const phone of [page, other]) await phone.goto('/');
+  await page.getByRole('button', { name: 'Running low', exact: true }).click();
+  const reported = page.waitForResponse('**/running-low');
+  await page.getByRole('dialog').getByRole('button', { name: 'Light bulbs' }).click();
+  await reported;
+  await other.reload();
+  await expect(card(other, 'Light bulbs')).toBeVisible();
+  await other.route('**/items', (route) => route.abort()); // It doesn't hear of the first order.
+  await press(page, 'Light bulbs', 'Ordered');
+  await expect(card(page, 'Light bulbs')).toContainText('should arrive about');
+  await press(other, 'Light bulbs', 'Ordered');
+  await expect(other.getByText('Light bulbs was already on its way')).toBeVisible();
+  await expect(other.getByRole('button', { name: 'Undo' })).toBeHidden();
+  await press(page, 'Light bulbs', 'Arrived');
+  await context.close();
+});

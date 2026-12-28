@@ -18,6 +18,11 @@ const SLOWEST_REQUEST_MS = 15_000;
  */
 export const orJustAfter = (at: Date) => new Date(at.getTime() + SLOWEST_REQUEST_MS).toISOString();
 
+/** For undoing: even if a newer report has been dealt with too, bringing back this one would be wrong. */
+export const NOT_REPORTED_SINCE = `NOT EXISTS (SELECT 1 FROM running_low AS newer
+  WHERE newer.item_id = running_low.item_id AND newer.id <> running_low.id
+    AND newer.undone_at IS NULL AND newer.reported_at > running_low.reported_at)`;
+
 export function changesTo(db: Db, now: () => Date) {
   return {
     before: (seconds: number) => new Date(now().getTime() - seconds * 1000),
