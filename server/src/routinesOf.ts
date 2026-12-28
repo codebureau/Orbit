@@ -1,7 +1,7 @@
 import type { Household } from '../../shared/src/api.ts';
 import type { Portion } from '../../shared/src/counting.ts';
 import { addDays, todayIn } from '../../shared/src/dates.ts';
-import type { Once, Part, Routine } from '../../shared/src/routines.ts';
+import type { Away, Once, Part, Routine } from '../../shared/src/routines.ts';
 import type { Db } from './db.ts';
 
 /** Anything older no longer shows on the home screen. */
@@ -34,12 +34,22 @@ export function routinesOf(
       `SELECT * FROM routine_once WHERE ${own} AND max(on_date, to_date) >= ? ORDER BY on_date`,
     )
     .all(householdId, since);
+  const away = db
+    .prepare(
+      `SELECT * FROM routine_away WHERE ${own} AND undone_at IS NULL AND until_on > ?
+       ORDER BY from_on`,
+    )
+    .all(householdId, since);
   const done = db
     .prepare(
       `SELECT DISTINCT routine_id, on_date FROM routine_done
        WHERE ${own} AND undone_at IS NULL AND on_date >= ? ORDER BY on_date`,
     )
     .all(householdId, since);
+  const awayFrom = (id: unknown): Pick<Routine, 'away'> => {
+    const times = away.filter((one) => one.routine_id === id).map(awayOf);
+    return times.length > 0 ? { away: times } : {};
+  };
   return db
     .prepare(
       `SELECT * FROM routine WHERE household_id = ? AND removed_at IS NULL
@@ -50,6 +60,7 @@ export function routinesOf(
       id: String(row.id),
       name: String(row.name),
       parts: parts.filter((part) => part.routine_id === row.id).map(partOf),
+      ...awayFrom(row.id),
       once: once.filter((one) => one.routine_id === row.id).map(onceOf),
       portions: portions.filter((portion) => portion.routine_id === row.id).map(portionOf),
       remind:
@@ -73,8 +84,12 @@ export const partOf = (row: Row): Part => ({
   every: Number(row.every),
   unit: row.unit as Part['unit'],
   startsOn: String(row.starts_on),
-  ...(row.from_on !== null && { from: String(row.from_on) }),
   until: text(row.until_on),
+});
+
+export const awayOf = (row: Row): Away => ({
+  from: String(row.from_on),
+  until: String(row.until_on),
 });
 
 export const onceOf = (row: Row): Once => ({

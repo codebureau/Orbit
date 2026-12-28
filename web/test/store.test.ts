@@ -119,7 +119,10 @@ test('a refused change is dropped and explained, and the rest still go', async (
     path.endsWith('/running-low') ? { status: 404, body: { error: 'not_found' } } : fine();
   await store.sync();
   expect(changes()).toHaveLength(2);
-  expect(refused).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('another device'));
+  expect(refused).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining('another device'),
+    expect.objectContaining({ kind: 'report' }),
+  );
   expect(store.view()).toEqual({ items: [tea], routines: [], waiting: [], problem: undefined });
 });
 

@@ -3,7 +3,7 @@ import { dayName, daysFrom, todayIn } from '../../shared/src/dates.ts';
 
 /** Whether what has been recorded is safe. On the home screen only when it may not be. */
 export function Backup({ at, late }: BackupState) {
-  if (!at) return <p className="backup">Orbit has never been backed up. Check its server.</p>;
+  if (!at) return <p className="backup">Orbit can’t find a backup. Check its server.</p>;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const today = todayIn(zone, new Date());
   const day = todayIn(zone, new Date(at));

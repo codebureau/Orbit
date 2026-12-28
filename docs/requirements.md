@@ -71,8 +71,10 @@ built around that moment.
 ### Corrections
 
 - What has happened can be put right where it is shown: the days of an order, something that didn't
-  happen, a Routine's day that was or wasn't done, a name. The estimates follow. Each can be undone.
-- A correction says who made it. Undoing one never replaces something newer.
+  happen, a Routine's day that was or wasn't done. The estimates follow. Each can be undone.
+- A name is changed, and changed back, where the Item or Routine is set up.
+- A correction says who made it. Undoing one never replaces something newer, and a late one
+  never takes away what was recorded after it.
 - Something removed can be brought back. A Routine used nothing, and wasn't due, while it was away.
 - If the order that dealt with Running low didn't happen, the Item is Running low again, unless
   something newer is known.

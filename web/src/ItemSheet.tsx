@@ -41,6 +41,8 @@ interface Props {
   onRoutine: () => void;
   onHistory: () => void;
   onRename: (name: string) => string | undefined;
+  /** What the server wouldn't accept. */
+  problem?: string;
   onRemove: () => void;
   onClose: () => void;
 }
@@ -52,6 +54,7 @@ export function ItemSheet({
   onRoutine,
   onHistory,
   onRename,
+  problem,
   onRemove,
   onClose,
 }: Props) {
@@ -67,6 +70,7 @@ export function ItemSheet({
       }
       onHistory={onHistory}
       onRename={onRename}
+      problem={problem}
       onRemove={onRemove}
       onClose={onClose}
     />

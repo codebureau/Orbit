@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { Fix } from '../../shared/src/changes.ts';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Change, Fix } from '../../shared/src/changes.ts';
 import { addDays, dayName } from '../../shared/src/dates.ts';
 import { type Happened, type History, historyWords } from '../../shared/src/history.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
@@ -23,27 +23,58 @@ interface Props {
   version: unknown;
   /** Whether something kept now has its name. */
   isUsed: (removed: Happened['of']) => boolean;
+  /** Done here, but the server doesn't have it yet. */
+  waiting: Change[];
+  offline: boolean;
+  refused?: { text: string; change: Change };
   onDo: (change: Doing) => void;
+  onSync: () => Promise<void>;
   onClose: () => void;
 }
 
+/** What tells one change from another before and after it is kept. */
+const same = (a: Doing, b: Change) =>
+  a.kind === b.kind &&
+  (('fixId' in a && 'fixId' in b && a.fixId === b.fixId) ||
+    ('doneId' in a && 'doneId' in b && a.doneId === b.doneId));
+
 /** What has been recorded, newest first. The phone doesn't keep it, so it needs a connection. */
-export function HistorySheet({ asking, of, today, version, isUsed, onDo, onClose }: Props) {
+export function HistorySheet({
+  asking,
+  of,
+  today,
+  version,
+  isUsed,
+  waiting,
+  offline,
+  refused,
+  onDo,
+  onSync,
+  onClose,
+}: Props) {
   const [history, setHistory] = useState<History>();
   const [most, setMost] = useState(PAGE);
   const [problem, setProblem] = useState('');
   /** The one being put right. */
   const [open, setOpen] = useState<string>();
-  const [undo, setUndo] = useState<Doing>();
+  /** What was last put right, and how to undo it unless that was the undoing. */
+  const [last, setLast] = useState<{ change: Doing; undo?: Doing }>();
+  const said = useRef<HTMLDivElement>(null);
+  /** Only the answer to the latest question counts. */
+  const asked = useRef(0);
   const { personId, householdId } = asking;
   const id = of?.id;
 
   const look = useCallback(async () => {
+    asked.current += 1;
+    const mine = asked.current;
     try {
-      setHistory(await getHistory({ personId, householdId }, id, most));
+      const answer = await getHistory({ personId, householdId }, id, most);
+      if (mine !== asked.current) return;
+      setHistory(answer);
       setProblem('');
     } catch (error) {
-      setProblem(explain(error));
+      if (mine === asked.current) setProblem(explain(error));
     }
   }, [personId, householdId, id, most]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: looked up again when something has changed
@@ -51,26 +82,36 @@ export function HistorySheet({ asking, of, today, version, isUsed, onDo, onClose
     look();
   }, [look, version]);
 
-  function act(change: Doing, back: Doing) {
+  // The button just used has gone, so carry on from what came of it.
+  useEffect(() => {
+    if (last) said.current?.focus();
+  }, [last]);
+
+  function act(change: Doing, undo?: Doing) {
     setOpen(undefined);
-    setUndo(back);
+    setLast({ change, undo });
     onDo(change);
+  }
+
+  const wrong = last && refused && same(last.change, refused.change) ? refused.text : undefined;
+  const unsent = last && waiting.some((one) => same(last.change, one));
+  const undo = wrong ? undefined : last?.undo;
+  function outcome() {
+    if (wrong) return wrong;
+    if (unsent) return offline ? 'This will be sent when Orbit is back.' : 'Saving …';
+    return last?.undo ? 'Put right.' : 'Undone.';
   }
 
   return (
     <Sheet title={of ? `${of.name} so far` : 'What has happened'} onClose={onClose}>
-      {undo && (
-        <div className="notice" role="status">
-          <p>Put right.</p>
-          <button
-            type="button"
-            onClick={() => {
-              setUndo(undefined);
-              onDo(undo);
-            }}
-          >
-            Undo
-          </button>
+      {last && (
+        <div className="notice" role="status" tabIndex={-1} ref={said}>
+          <p>{outcome()}</p>
+          {undo && (
+            <button type="button" onClick={() => act(undo)}>
+              Undo
+            </button>
+          )}
         </div>
       )}
       {history?.happened.length === 0 && <p>Nothing yet.</p>}
@@ -102,7 +143,7 @@ export function HistorySheet({ asking, of, today, version, isUsed, onDo, onClose
       })}
       <p role="status">{problem || (history ? '' : 'Looking …')}</p>
       {problem && (
-        <button className="chip" type="button" onClick={look}>
+        <button className="chip" type="button" onClick={() => onSync().then(look)}>
           Try again
         </button>
       )}
@@ -190,8 +231,9 @@ function PutRight({
     }
     case 'order': {
       const { orderedOn, arrived, arrivedOn } = one;
+      // Only the day that was wrong, as someone else may have said the other since.
       const dates = (changes: { orderedOn?: string; arrivedOn?: string | null }) =>
-        fix(one.id, { kind: 'dates', orderedOn, arrivedOn, ...changes });
+        fix(one.id, { kind: 'dates', ...changes });
       const longAgo = addDays(today, -LONG_AGO_DAYS);
       return (
         <div className="put-right">

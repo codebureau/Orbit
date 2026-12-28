@@ -7,13 +7,20 @@ import {
   newestFirst,
   type Subject,
 } from '../../shared/src/history.ts';
-import { dueNow, isOver, occurrences, type Part, partNames } from '../../shared/src/routines.ts';
+import {
+  dueNow,
+  isAway,
+  isOver,
+  occurrences,
+  type Part,
+  partNames,
+} from '../../shared/src/routines.ts';
 import { acting } from './auth.ts';
 import { changesTo, orJustAfter } from './changes.ts';
 import type { Db } from './db.ts';
-import { onceOf, partOf } from './routinesOf.ts';
+import { awayOf, onceOf, partOf } from './routinesOf.ts';
 
-const MOST = 500;
+const MOST = 9999;
 type Row = Record<string, unknown>;
 type Found = Happened & { at: string };
 const text = (value: unknown) => (value === null ? null : String(value));
@@ -30,7 +37,7 @@ export function registerHistory(
       schema: {
         querystring: {
           type: 'object',
-          properties: { of: { type: 'string' }, most: { type: 'string', pattern: '^\\d{1,3}$' } },
+          properties: { of: { type: 'string' }, most: { type: 'string', pattern: '^\\d{1,4}$' } },
         },
       },
     },
@@ -119,11 +126,12 @@ export function historyOf(
     });
   }
 
+  const fixes = rows(
+    `SELECT about, edits, fixed_at, person.name FROM fix JOIN person ON person.id = fixed_by
+     WHERE household_id = ? AND kind = 'dates' AND undone_at IS NULL ORDER BY fix.rowid DESC`,
+  );
   for (const row of rows(
-    `SELECT item_order.*, orderer.name AS by_name, arriver.name AS arrived_name,
-       (SELECT person.name FROM fix JOIN person ON person.id = fixed_by
-        WHERE about = item_order.id AND kind = 'dates' AND fix.undone_at IS NULL
-        ORDER BY fixed_at DESC, fix.rowid DESC LIMIT 1) AS fixed_name
+    `SELECT item_order.*, orderer.name AS by_name, arriver.name AS arrived_name
      FROM item_order JOIN item ON item.id = item_id
      JOIN person AS orderer ON orderer.id = ordered_by
      LEFT JOIN person AS arriver ON arriver.id = arrived_by
@@ -133,6 +141,13 @@ export function historyOf(
     if (!base) continue;
     const [orderedOn, arrivedOn] = [String(row.ordered_on), text(row.arrived_on)];
     const arrived = row.arrived_at !== null;
+    // Not one about an arrival that was taken back, and said again since.
+    const fixed = fixes.find(
+      ({ about, edits, fixed_at }) =>
+        about === row.id &&
+        (!String(edits).includes('"arrived_on"') ||
+          orJustAfter(new Date(String(fixed_at))) >= String(row.arrived_at)),
+    );
     found.push({
       ...base,
       kind: 'order',
@@ -143,7 +158,7 @@ export function historyOf(
       arrived,
       arrivedOn,
       arrivedBy: text(row.arrived_name),
-      fixedBy: text(row.fixed_name),
+      fixedBy: text(fixed?.name ?? null),
       got:
         arrivedOn === orderedOn &&
         row.arrived_by === row.ordered_by &&
@@ -217,7 +232,10 @@ function routineDays(db: Db, household: Household, now: Date, of: Subject, all: 
     const names = by.includes(String(row.name)) ? by : [...by, String(row.name)];
     done.set(String(row.on_date), { by: names, at: String(row.done_at) });
   }
-  const starts = parts.map(({ startsOn }) => startsOn).sort();
+  const away = rows('SELECT * FROM routine_away WHERE routine_id = ? AND undone_at IS NULL').map(
+    awayOf,
+  );
+  const starts = [...parts.map(({ startsOn }) => startsOn), ...once.map(({ to }) => to)].sort();
   const last = [clock.today, ...done.keys()].sort().at(-1) ?? clock.today;
   const came = starts[0] ? occurrences({ parts, once }, starts[0], last) : [];
   const removed = text(routine.removed_at);
@@ -225,7 +243,7 @@ function routineDays(db: Db, household: Household, now: Date, of: Subject, all: 
   const cutOff = text(routine.cut_off);
   const days = routine.remind_days_before;
   const remind = days === null ? null : { daysBefore: Number(days), at: text(routine.remind_at) };
-  const current = dueNow({ parts, once, remind, cutOff, done: [...done.keys()] }, clock)?.on;
+  const current = dueNow({ parts, once, away, remind, cutOff, done: [...done.keys()] }, clock)?.on;
   const say = (day: DateOnly, those: Part[], was: DateOnly | null): Found => ({
     id: `${of.id} ${day}`,
     of,
@@ -240,7 +258,7 @@ function routineDays(db: Db, household: Household, now: Date, of: Subject, all: 
     .filter(({ on }) => {
       if (done.has(on)) return true;
       // One still for doing isn't history yet.
-      if (!all || (ended && on >= ended)) return false;
+      if (!all || (ended && on >= ended) || isAway({ away }, on)) return false;
       if (!removed && on === current) return false;
       return on < clock.today || (on === clock.today && isOver({ cutOff }, on, clock));
     })

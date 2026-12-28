@@ -23,8 +23,8 @@ export type FixChange = Kept & { fixId: string; about: string } & (
     | { kind: 'undoFix' }
   );
 export type Fix =
-  /** An order's. `arrivedOn` null: nobody is sure, or it hasn't. */
-  | { kind: 'dates'; orderedOn: DateOnly; arrivedOn: DateOnly | null }
+  /** An order's: only those that were wrong. `arrivedOn` null: nobody is sure. */
+  | { kind: 'dates'; orderedOn?: DateOnly; arrivedOn?: DateOnly | null }
   /** It never happened. `left` is anything said about how much there was. */
   | { kind: 'notSo'; what: 'low' | 'order' | 'left' }
   /** A Routine was not done that day, whoever said so. */
@@ -114,7 +114,9 @@ function applyFix({ items, routines }: Everything, { about, fix }: FixChange & {
     items: named(items).map((item): Item => {
       const { low, order } = item;
       if (order?.id === about) {
-        if (fix.kind === 'dates') return { ...item, order: { ...order, orderedOn: fix.orderedOn } };
+        if (fix.kind === 'dates') {
+          return { ...item, order: { ...order, orderedOn: fix.orderedOn ?? order.orderedOn } };
+        }
         if (fix.kind === 'notSo') return { ...item, order: null };
       }
       return low?.id === about && fix.kind === 'notSo' ? { ...item, low: null } : item;
@@ -143,12 +145,6 @@ function afterRemoving(item: Item, gone: Routine[], { at }: Kept, timeZone: stri
   // Anything else that uses it still has its own to take since then.
   const on = inUse(item.uses ?? []) ? count.on : left.on;
   return { ...item, supply: { ...item.supply, count: { on, halves: left.halves } } };
-}
-
-/** A Routine that was away for a while still was, however its pattern is changed. */
-function away(parts: Part[], partId: string): Pick<Part, 'from'> {
-  const from = parts.find((part) => part.id === partId && !part.until)?.from;
-  return from ? { from } : {};
 }
 
 function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string): Routine[] {
@@ -184,10 +180,7 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
       ];
     case 'setPart':
       return edit(({ parts }) => ({
-        parts: [
-          ...ending(parts, change.part.id),
-          { ...change.part, ...away(parts, change.part.id), until: null },
-        ],
+        parts: [...ending(parts, change.part.id), { ...change.part, until: null }],
       }));
     case 'removePart':
       return edit(({ parts }) => ({ parts: ending(parts, change.partId) }));

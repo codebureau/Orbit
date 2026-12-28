@@ -44,7 +44,7 @@ const at = (today: string, time = '09:00') => {
   const [hours = 0, minutes = 0] = time.split(':').map(Number);
   return { today, minutes: hours * 60 + minutes };
 };
-const days = (routine: Pick<Routine, 'parts' | 'once'>, from: string, to: string) =>
+const days = (routine: Pick<Routine, 'parts' | 'once' | 'away'>, from: string, to: string) =>
   occurrences(routine, from, to).map(({ on, parts }) => [on, ...parts.map(({ name }) => name)]);
 
 test('each part comes round at its own frequency, across a clock change', () => {
@@ -283,10 +283,21 @@ test('a move is forgotten if the pattern no longer comes round that day', () => 
   ]);
 });
 
-test('a part that was away is not due before it came back, and keeps its days', () => {
-  const back = { parts: [part(null, { every: 2, from: '2026-03-10' })] };
+test('nothing is due while it was away, by the day it is really on', () => {
+  const back = {
+    parts: [part(null)],
+    away: [{ from: '2026-03-10', until: '2026-03-25' }],
+    once: [
+      { on: '2026-03-12', to: '2026-03-09', parts: null },
+      { on: '2026-03-19', to: '2026-03-27', parts: null },
+      { on: '2026-04-02', to: '2026-03-24', parts: null },
+    ],
+  };
   expect(days(back, '2026-03-01', '2026-04-10')).toEqual([
-    ['2026-03-19', null],
-    ['2026-04-02', null],
+    ['2026-03-05', null],
+    ['2026-03-09', null],
+    ['2026-03-26', null],
+    ['2026-03-27', null],
+    ['2026-04-09', null],
   ]);
 });

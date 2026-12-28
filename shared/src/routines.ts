@@ -23,8 +23,6 @@ export interface Part {
   every: number;
   unit: Unit;
   startsOn: DateOnly;
-  /** The first day it applies, if the Routine was away until then. */
-  from?: DateOnly;
   /** The first day it no longer applies, because the pattern was changed. */
   until: DateOnly | null;
 }
@@ -43,7 +41,18 @@ export interface Routine {
   portions?: Portion[];
   /** Occurrences moved or swapped, just that time. */
   once?: Once[];
+  /** When it wasn't due, because it had been removed. */
+  away?: Away[];
 }
+
+export interface Away {
+  from: DateOnly;
+  /** The day it was brought back. Null while it is still removed. */
+  until: DateOnly | null;
+}
+
+export const isAway = ({ away = [] }: Pick<Routine, 'away'>, day: DateOnly) =>
+  away.some(({ from, until }) => day >= from && (!until || day < until));
 
 /** One occurrence that is different from the pattern, which carries on as before. */
 export interface Once {
@@ -90,8 +99,7 @@ function daysOf(part: Part, from: DateOnly, to: DateOnly): DateOnly[] {
   const shortest = part.every * { day: 1, week: 7, month: 31 }[part.unit];
   let turn = Math.max(0, Math.floor(daysFrom(part.startsOn, from) / shortest));
   for (let day = dayOf(part, turn); day <= to; day = dayOf(part, turn)) {
-    const applies = day >= (part.from ?? '') && (!part.until || day < part.until);
-    if (day >= from && applies) days.push(day);
+    if (day >= from && (!part.until || day < part.until)) days.push(day);
     turn += 1;
   }
   return days;
@@ -99,7 +107,7 @@ function daysOf(part: Part, from: DateOnly, to: DateOnly): DateOnly[] {
 
 /** Every time it comes round from one day to another, both included, soonest first. */
 export function occurrences(
-  { parts, once = [] }: Pick<Routine, 'parts' | 'once'>,
+  { parts, once = [], away }: Pick<Routine, 'parts' | 'once' | 'away'>,
   from: DateOnly,
   to: DateOnly,
 ): Occurrence[] {
@@ -129,7 +137,10 @@ export function occurrences(
         : next,
     );
   }
-  return [...all.values()].sort((a, b) => a.on.localeCompare(b.on));
+  // By the day it is really on, so one moved out of the time away still counts.
+  return [...all.values()]
+    .filter(({ on }) => !isAway({ away }, on))
+    .sort((a, b) => a.on.localeCompare(b.on));
 }
 
 const both = (some: Part[], others: Part[]) => [

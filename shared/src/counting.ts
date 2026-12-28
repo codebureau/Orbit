@@ -1,5 +1,13 @@
 import { addDays, type DateOnly, dayName } from './dates.ts';
-import { LONGEST_GAP_DAYS, type Once, occurrences, type Part, type Routine } from './routines.ts';
+import {
+  type Away,
+  isAway,
+  LONGEST_GAP_DAYS,
+  type Once,
+  occurrences,
+  type Part,
+  type Routine,
+} from './routines.ts';
 
 // Supply of something a Routine uses. Kept in halves, so half a tablet is exact (ADR-0003).
 
@@ -19,6 +27,7 @@ export interface Portion {
 export interface Use {
   parts: Part[];
   once?: Once[];
+  away?: Away[];
   portions: Pick<Portion, 'halves' | 'from' | 'until'>[];
   done: DateOnly[];
 }
@@ -34,9 +43,9 @@ export const MOST_HALVES = 2 * 9999;
 export const MOST_PORTION_HALVES = 2 * 99;
 
 export const usesOf = (routines: Routine[], itemId: string): Use[] =>
-  routines.flatMap(({ parts, once, done, portions = [] }) => {
+  routines.flatMap(({ parts, once, away, done, portions = [] }) => {
     const own = portions.filter((portion) => portion.itemId === itemId);
-    return own.length > 0 ? [{ parts, once, done, portions: own }] : [];
+    return own.length > 0 ? [{ parts, once, ...(away && { away }), done, portions: own }] : [];
   });
 
 /**
@@ -49,8 +58,10 @@ export const changesFrom = (done: DateOnly[], today: DateOnly): DateOnly =>
 /** Whether anything still takes from it, rather than only having done so. */
 export const inUse = (uses: Use[]) =>
   uses.some(
-    ({ parts, portions }) =>
-      parts.some(({ until }) => !until) && portions.some(({ until }) => !until),
+    ({ parts, portions, away = [] }) =>
+      away.every(({ until }) => until) &&
+      parts.some(({ until }) => !until) &&
+      portions.some(({ until }) => !until),
   );
 
 const applies = ({ from, until }: Use['portions'][number], day: DateOnly) =>
@@ -123,7 +134,8 @@ export const leftNow = (count: Count, uses: Use[], today: DateOnly): number =>
 
 /** About how much there is if it will last this long, or nothing if no Routine used it then. */
 export function lasting(days: number, uses: Use[], day: DateOnly): Count | undefined {
-  if (!uses.some((use) => use.portions.some((one) => applies(one, day)))) return undefined;
+  const using = (use: Use) => !isAway(use, day) && use.portions.some((one) => applies(one, day));
+  if (!uses.some(using)) return undefined;
   const halves = takes(uses, day, addDays(day, days)).reduce((sum, take) => sum + take.halves, 0);
   return { on: day, halves };
 }

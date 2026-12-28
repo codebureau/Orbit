@@ -119,7 +119,7 @@ test('one is made each day while Orbit runs, and soon after a start that finds a
   expect(listBackups(dir)).toHaveLength(1);
   hours(24);
   vi.advanceTimersByTime(1000);
-  expect(lastBackup(dir)).toEqual(clock);
+  expect(lastBackup(dir, clock)).toEqual(clock);
   stop();
   hours(30);
   stop = startBackups(dir, () => clock, 1000);

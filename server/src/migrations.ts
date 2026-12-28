@@ -326,7 +326,15 @@ export const migrations: readonly string[] = [
   ALTER TABLE supply_check ADD COLUMN undone_by TEXT REFERENCES person (id);
   -- 1 if what dealt with it turned out not to have happened, so how it ended is not known.
   ALTER TABLE running_low ADD COLUMN not_got INTEGER NOT NULL DEFAULT 0;
-  -- The first day it applies, if that is later than its pattern alone says.
-  ALTER TABLE routine_part ADD COLUMN from_on TEXT;
+  -- From the day a Routine was removed to the day it was brought back, when it wasn't due.
+  CREATE TABLE routine_away (
+    id TEXT PRIMARY KEY,
+    routine_id TEXT NOT NULL REFERENCES routine (id),
+    from_on TEXT NOT NULL,
+    until_on TEXT NOT NULL,
+    removed_at TEXT NOT NULL,
+    undone_at TEXT
+  ) STRICT;
+  CREATE INDEX routine_away_routine ON routine_away (routine_id);
   `,
 ];

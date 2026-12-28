@@ -28,6 +28,7 @@ export default defineConfig({
         'routines.spec.ts',
         'portions.spec.ts',
         'history.spec.ts',
+        'corrections.spec.ts',
         'notifications.spec.ts',
       ],
       dependencies: ['setup'],
@@ -80,6 +81,12 @@ export default defineConfig({
       name: 'history',
       testMatch: 'history.spec.ts',
       dependencies: ['portions'],
+      use: { storageState: 'test-results/.signed-in.json' },
+    },
+    {
+      name: 'corrections',
+      testMatch: 'corrections.spec.ts',
+      dependencies: ['history'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
     {

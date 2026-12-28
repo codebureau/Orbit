@@ -18,6 +18,8 @@ interface Props {
   onHistory: () => void;
   /** Answers with what is wrong with the name, if anything. */
   onRename: (name: string) => string | undefined;
+  /** What the server wouldn't accept. */
+  problem?: string;
   onRemove: () => void;
   onClose: () => void;
 }
@@ -32,6 +34,7 @@ export function Steps({
   steps: stepsFor,
   onHistory,
   onRename,
+  problem,
   onRemove,
   onClose,
 }: Props) {
@@ -79,6 +82,11 @@ export function Steps({
       <p ref={top} role="status" tabIndex={-1}>
         {plan}
       </p>
+      {problem && (
+        <p className="problem" role="alert">
+          {problem}
+        </p>
+      )}
       {step && (
         <div className="panel" key={step.id} ref={question} tabIndex={-1}>
           {step.ask}

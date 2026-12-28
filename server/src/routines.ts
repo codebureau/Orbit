@@ -170,9 +170,8 @@ export function registerRoutines(
         if (tooLate('part', version, routineId, partId, at)) return;
         end('part', routineId, partId, at, todayIn(household.timeZone, at), person.id);
         db.prepare(
-          `INSERT INTO routine_part (version, routine_id, part_id, name, every, unit, starts_on, set_at, set_by, from_on)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
-             (SELECT max(from_on) FROM routine_part WHERE routine_id = ?2 AND part_id = ?3))`,
+          `INSERT INTO routine_part (version, routine_id, part_id, name, every, unit, starts_on, set_at, set_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           version,
           routineId,
@@ -378,15 +377,20 @@ export function registerRoutines(
       if (!isDate(on)) return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
       const routineId = current(request);
       if (routineId) {
+        const at = before(request.body.ago);
+        // Unless someone has since said that it wasn't.
         db.prepare(
           `INSERT INTO routine_done (id, routine_id, on_date, done_at, done_by)
-           VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+           SELECT ?1, ?2, ?3, ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM fix
+             WHERE about = ?2 AND kind = 'notDone ' || ?3 AND undone_at IS NULL AND fixed_at > ?6)
+           ON CONFLICT DO NOTHING`,
         ).run(
           request.body.id,
           routineId,
           on,
-          before(request.body.ago).toISOString(),
+          at.toISOString(),
           acting(request).person.id,
+          orJustAfter(at),
         );
       }
       return answer(request, reply, routineId !== undefined);

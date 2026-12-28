@@ -1,9 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ApiError } from '../../shared/src/api.ts';
 import type { Fix } from '../../shared/src/changes.ts';
-import { changesFrom } from '../../shared/src/counting.ts';
 import { isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
+import { dealsWith } from '../../shared/src/onItsWay.ts';
 import { arrivedAbout } from '../../shared/src/supply.ts';
 import { acting, body, text } from './auth.ts';
 import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
@@ -19,9 +19,21 @@ interface Edit {
   now: Values;
 }
 
+type Row = Record<string, unknown>;
+interface Standing {
+  order: number;
+  id: string;
+  about: string;
+  kind: string;
+  edits: Edit[];
+  at: string;
+}
+/** Two days of one Routine are corrected separately. */
+const keyOf = (fix: Fix) => (fix.kind === 'notDone' ? `notDone ${fix.on}` : fix.kind);
+
 const RECORDS = { low: 'running_low', order: 'item_order', left: 'supply_check' } as const;
 const KEPT = ['item', 'routine'] as const;
-/** Newer than anything said about how much there was, so an old report can still be the latest word. */
+/** Nothing newer says how much there was, so a report can still be the latest word. */
 const NOTHING_SINCE = `NOT EXISTS (SELECT 1 FROM supply_check
     WHERE item_id = running_low.item_id AND undone_at IS NULL AND said_at > ?1)
   AND NOT EXISTS (SELECT 1 FROM item_order
@@ -55,10 +67,123 @@ export function registerFixes(
       .all(householdId)
       .some((other) => other.id !== except && sameName(String(other.name), name));
 
-  /** What it changes, or undefined if there is no such thing in this Household. */
-  function apply(request: FastifyRequest, about: string, fix: Fix, at: Date): Edit[] | undefined {
+  const get = (table: string, rowId: string) =>
+    db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(rowId);
+
+  /** Takes back that a report was dealt with. If more is known since, only that isn't known. */
+  function reopen(lowId: string, since: string): Edit | undefined {
+    const open = db
+      .prepare(
+        `SELECT 1 FROM running_low WHERE id = ?2 AND ${NOTHING_SINCE} AND ${NOT_REPORTED_SINCE}`,
+      )
+      .get(since, lowId);
+    return edit(
+      'running_low',
+      lowId,
+      open ? { got_at: null, got_by: null, not_got: 0 } : { got_at: since, not_got: 1 },
+    );
+  }
+
+  /** With what was newer gone, an earlier report may be the latest word again. */
+  function reopenLast(itemId: string): Edit | undefined {
+    const low = db
+      .prepare(
+        `SELECT id, got_at FROM running_low WHERE item_id = ? AND undone_at IS NULL
+         ORDER BY reported_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(itemId);
+    const lost = low && get('running_low', String(low.id))?.not_got === 1;
+    if (!lost) return undefined;
+    const found = reopen(String(low.id), String(low.got_at));
+    return found?.now.not_got === 0 ? found : undefined;
+  }
+
+  /** An arrival on another day may deal with a different report, or none. */
+  function relink(order: Row, arrivedOn: string | null): (Edit | undefined)[] {
+    const orderId = String(order.id);
+    const low = order.low_id === null ? undefined : get('running_low', String(order.low_id));
+    if (low) {
+      if (dealsWith(arrivedOn, String(low.noticed_on))) return [];
+      return [
+        edit('item_order', orderId, { low_id: null }),
+        low.got_by === order.arrived_by
+          ? reopen(String(low.id), String(order.arrived_at))
+          : undefined,
+      ];
+    }
+    const open = db
+      .prepare(
+        `SELECT id, noticed_on FROM running_low WHERE item_id = ? AND got_at IS NULL
+           AND undone_at IS NULL AND reported_at <= ?`,
+      )
+      .get(String(order.item_id), String(order.arrived_at));
+    if (!open || !dealsWith(arrivedOn, String(open.noticed_on))) return [];
+    return [
+      edit('item_order', orderId, { low_id: String(open.id) }),
+      edit('running_low', String(open.id), {
+        got_at: String(order.arrived_at),
+        got_by: order.arrived_by as Value,
+      }),
+    ];
+  }
+
+  /** About when it arrived, if nobody is sure. It follows from the rest, so it is never put back. */
+  function estimateArrival(orderId: string, timeZone: string) {
+    const order = db
+      .prepare(
+        `SELECT item_order.*, lead_days,
+           (SELECT noticed_on FROM running_low WHERE id = low_id) AS noticed_on
+         FROM item_order JOIN item ON item.id = item_id
+         WHERE item_order.id = ? AND arrived_at IS NOT NULL`,
+      )
+      .get(orderId);
+    if (!order) return;
+    const about = arrivedAbout(
+      {
+        orderedOn: String(order.ordered_on),
+        expectedOn: order.expected_on === null ? null : String(order.expected_on),
+      },
+      null,
+      todayIn(timeZone, new Date(String(order.arrived_at))),
+      order.lead_days === null ? null : Number(order.lead_days),
+      order.noticed_on === null ? undefined : String(order.noticed_on),
+    );
+    db.prepare('UPDATE item_order SET arrived_about = ? WHERE id = ?').run(
+      order.arrived_on === null ? about : null,
+      orderId,
+    );
+  }
+
+  /** Corrections that still stand, oldest first. */
+  const standing = (householdId: string): Standing[] =>
+    db
+      .prepare(
+        `SELECT rowid, id, about, kind, edits, fixed_at FROM fix
+         WHERE household_id = ? AND undone_at IS NULL ORDER BY rowid`,
+      )
+      .all(householdId)
+      .map((row) => ({
+        order: Number(row.rowid),
+        id: String(row.id),
+        about: String(row.about),
+        kind: String(row.kind),
+        edits: JSON.parse(String(row.edits)),
+        at: String(row.fixed_at),
+      }));
+
+  /**
+   * What it changes, the thing itself first. Undefined if there is no such thing in this Household,
+   * and null if something newer stands.
+   */
+  function apply(
+    request: FastifyRequest,
+    about: string,
+    fix: Fix,
+    at: Date,
+  ): Edit[] | null | undefined {
     const { person, household } = acting(request);
     const undone = { undone_at: at.toISOString(), undone_by: person.id };
+    const newer = (time: unknown) => time !== null && String(time) > orJustAfter(at);
     const own = (table: string) =>
       db
         .prepare(
@@ -78,57 +203,43 @@ export function registerFixes(
       case 'dates': {
         const order = own('item_order');
         if (!order) return undefined;
-        if (order.undone_at !== null) return [];
+        if (order.undone_at !== null) return null;
         const today = todayIn(household.timeZone, at);
-        const { orderedOn, arrivedOn } = fix;
-        const latest = arrivedOn ?? today;
-        if (!isDate(orderedOn) || !isDate(latest) || orderedOn > latest || latest > today) {
+        const arrived = order.arrived_at !== null;
+        const orderedOn = fix.orderedOn ?? String(order.ordered_on);
+        const arrivedOn = fix.arrivedOn === undefined ? order.arrived_on : fix.arrivedOn;
+        const said = arrived ? todayIn(household.timeZone, new Date(String(order.arrived_at))) : '';
+        const latest = arrived ? String(arrivedOn ?? said) : today;
+        // One sent late may be from before it arrived.
+        const ahead = latest > today && latest > said;
+        if (!isDate(orderedOn) || !isDate(latest) || orderedOn > latest || ahead) {
           throw new Refusal('not_a_date');
         }
-        if (order.arrived_at === null) {
-          // Expected on another day now, so it may be worth asking again.
-          db.prepare('DELETE FROM arrival_question WHERE order_id = ?').run(about);
-          return all(edit('item_order', about, { ordered_on: orderedOn }));
-        }
-        const facts = db
-          .prepare(
-            `SELECT lead_days, (SELECT noticed_on FROM running_low WHERE id = ?) AS noticed_on
-             FROM item WHERE id = ?`,
-          )
-          .get(order.low_id ?? null, String(order.item_id));
-        const estimate = arrivedAbout(
-          { orderedOn, expectedOn: order.expected_on === null ? null : String(order.expected_on) },
-          null,
-          todayIn(household.timeZone, new Date(String(order.arrived_at))),
-          facts?.lead_days === null ? null : Number(facts?.lead_days),
-          facts?.noticed_on ? String(facts.noticed_on) : undefined,
-        );
+        const values: Values = {
+          ...(fix.orderedOn && { ordered_on: orderedOn }),
+          ...(arrived && fix.arrivedOn !== undefined && { arrived_on: fix.arrivedOn }),
+        };
+        // Expected on another day now, so it may be worth asking again.
+        if (!arrived) db.prepare('DELETE FROM arrival_question WHERE order_id = ?').run(about);
+        if (Object.keys(values).length === 0) return null;
         return all(
-          edit('item_order', about, {
-            ordered_on: orderedOn,
-            arrived_on: arrivedOn,
-            arrived_about: arrivedOn ? null : estimate,
-          }),
+          edit('item_order', about, values),
+          ...('arrived_on' in values ? relink(order, fix.arrivedOn ?? null) : []),
         );
       }
       case 'notSo': {
         const table = RECORDS[fix.what];
         const row = own(table);
         if (!row) return undefined;
-        if (row.undone_at !== null) return [];
+        if (newer(row.arrived_at ?? null) || newer(row.got_at ?? null)) return null;
+        const already = row.undone_at !== null;
         const edits = [edit(table, about, undone)];
-        if (fix.what === 'order' && row.low_id !== null) {
-          const lowId = String(row.low_id);
-          const open = db
-            .prepare(
-              `SELECT 1 FROM running_low WHERE id = ?2 AND ${NOTHING_SINCE} AND ${NOT_REPORTED_SINCE}`,
-            )
-            .get(String(row.arrived_at), lowId);
-          // It is still Running low, unless so much has happened since that nobody can say how it ended.
-          edits.push(
-            edit('running_low', lowId, open ? { got_at: null, got_by: null } : { not_got: 1 }),
-          );
+        const low = row.low_id ? get('running_low', String(row.low_id)) : undefined;
+        // If someone else said they got it, that stands.
+        if (low && !already && low.got_by === row.arrived_by) {
+          edits.push(reopen(String(low.id), String(row.arrived_at)));
         }
+        if (fix.what !== 'low' && !already) edits.push(reopenLast(String(row.item_id)));
         return all(...edits);
       }
       case 'notDone': {
@@ -137,10 +248,15 @@ export function registerFixes(
           .prepare(
             'SELECT id FROM routine_done WHERE routine_id = ? AND on_date = ? AND undone_at IS NULL AND done_at <= ?',
           )
-          .all(about, fix.on, orJustAfter(at));
+          .all(about, fix.on, orJustAfter(at))
+          .map((row) => String(row.id));
+        // Said by two People, it takes both to take it back.
+        const before = standing(household.id)
+          .filter((one) => one.about === about && one.kind === keyOf(fix))
+          .flatMap((one) => one.edits.map((past) => past.id));
         return all(
-          ...rows.map((row) =>
-            edit('routine_done', String(row.id), { undone_at: at.toISOString() }),
+          ...[...new Set([...rows, ...before])].map((row) =>
+            edit('routine_done', row, { undone_at: at.toISOString() }),
           ),
         );
       }
@@ -154,53 +270,87 @@ export function registerFixes(
       case 'bringBack': {
         if (!kept) return undefined;
         const { table, row } = kept;
-        if (!row || row.removed_at === null) return [];
+        if (!row || newer(row.removed_at)) return null;
         if (nameUsed(table, household.id, String(row.name), about)) throw new Refusal('name_used');
-        if (table === 'routine') carryOn(about, String(row.removed_at), at, household.timeZone);
-        return all(edit(table, about, { removed_at: null, removed_by: null }));
+        return all(
+          edit(table, about, { removed_at: null, removed_by: null }),
+          table === 'routine' && row.removed_at !== null
+            ? wasAway(about, String(row.removed_at), at, household.timeZone)
+            : undefined,
+        );
       }
     }
   }
 
+  /** While a Routine was removed nothing was due and nothing used. */
+  function wasAway(routineId: string, removedAt: string, at: Date, timeZone: string) {
+    const [from, until] = [todayIn(timeZone, new Date(removedAt)), todayIn(timeZone, at)];
+    if (from >= until) return undefined;
+    const awayId = crypto.randomUUID();
+    db.prepare(
+      `INSERT INTO routine_away (id, routine_id, from_on, until_on, removed_at, undone_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(awayId, routineId, from, until, removedAt, at.toISOString());
+    return edit('routine_away', awayId, { undone_at: null });
+  }
+
   /**
-   * While a Routine was removed nothing was due and nothing used, so its pattern stops on the day it
-   * was removed and carries on from the day it is brought back.
+   * Puts back what one correction changed. Where a later one changed the same thing, that one stands,
+   * and takes over what to put back if it is undone too.
    */
-  function carryOn(routineId: string, removedAt: string, at: Date, timeZone: string) {
-    const done = db
-      .prepare('SELECT on_date FROM routine_done WHERE routine_id = ? AND undone_at IS NULL')
-      .all(routineId)
-      .map((row) => String(row.on_date));
-    const [removed, today] = [todayIn(timeZone, new Date(removedAt)), todayIn(timeZone, at)];
-    const stopped = changesFrom(
-      done.filter((on) => on <= today),
-      removed,
-    );
-    if (stopped >= today) return;
-    for (const table of ['routine_part', 'routine_portion']) {
-      const rows = db
-        .prepare(`SELECT * FROM ${table} WHERE routine_id = ? AND until_on IS NULL`)
-        .all(routineId);
-      for (const row of rows) {
-        const next = {
-          ...row,
-          version: crypto.randomUUID(),
-          from_on: today,
-          set_at: at.toISOString(),
-        };
-        db.prepare(`UPDATE ${table} SET until_on = ?, ended_at = ? WHERE version = ?`).run(
-          stopped,
-          removedAt,
-          String(row.version),
+  function putBack(edits: Edit[], later: Standing[], householdId: string) {
+    const changed = new Set<Standing>();
+    const heirOf = (one: Edit, name: string) => {
+      for (const heir of later) {
+        const same = heir.edits.find(
+          ({ table, id: rowId, now }) => table === one.table && rowId === one.id && name in now,
         );
-        db.prepare(
-          `INSERT INTO ${table} (${Object.keys(next).join(', ')})
-           VALUES (${Object.keys(next)
-             .map(() => '?')
-             .join(', ')})`,
-        ).run(...(Object.values(next) as Value[]));
+        if (same) return { heir, same };
       }
+      return undefined;
+    };
+    /** Whether anything came of it. */
+    function put(one: Edit): boolean {
+      const values: Values = {};
+      for (const [name, was] of Object.entries(one.was)) {
+        const found = heirOf(one, name);
+        if (found) {
+          found.same.was[name] = was;
+          changed.add(found.heir);
+        } else values[name] = was;
+      }
+      const row = get(one.table, one.id);
+      const names = Object.keys(values);
+      if (names.length === 0) return true;
+      if (!row || names.some((name) => row[name] !== one.now[name])) return false;
+      if (!fits(one, { ...row, ...values }, householdId)) return false;
+      return edit(one.table, one.id, values) !== undefined;
     }
+    const [first, ...rest] = edits;
+    const taken = first && Object.keys(first.was).map((name) => heirOf(first, name));
+    const heir = taken?.[0]?.heir;
+    if (!first || !put(first)) return;
+    for (const one of rest) {
+      const shared = Object.keys(one.was).some((name) => heirOf(one, name));
+      // What followed from it still does, for as long as the later one stands.
+      if (heir && taken.every(Boolean) && !shared) {
+        heir.edits.push(one);
+        changed.add(heir);
+      } else put(one);
+    }
+    for (const { id: heirId, edits: now } of changed) {
+      db.prepare('UPDATE fix SET edits = ? WHERE id = ?').run(JSON.stringify(now), heirId);
+    }
+  }
+
+  /** Whether a row would still make sense with what has been recorded since. */
+  function fits(one: Edit, row: Row, householdId: string): boolean {
+    if (one.table === 'item_order') {
+      if (row.arrived_at === null) return row.arrived_on === null;
+      return row.arrived_on === null || String(row.ordered_on) <= String(row.arrived_on);
+    }
+    if (!('name' in one.was) || row.removed_at !== null) return true;
+    return !nameUsed(one.table, householdId, String(row.name), one.id);
   }
 
   app.put<{ Params: { fixId: string }; Body: { about: string; fix: Fix; ago: number } }>(
@@ -214,16 +364,25 @@ export function registerFixes(
       const about = meaning(request, request.body.about);
       try {
         const found = transaction(db, () => {
-          // Sent again, or late: a newer correction of the same thing stands.
-          const settled = db
-            .prepare(
-              `SELECT 1 FROM fix WHERE id = ? OR (household_id = ? AND about = ? AND kind = ?
-                 AND undone_at IS NULL AND fixed_at > ?)`,
-            )
-            .get(fixId, household.id, about, fix.kind, orJustAfter(at));
+          // Sent again.
+          if (db.prepare('SELECT 1 FROM fix WHERE id = ?').get(fixId)) return true;
+          // Late: a newer correction of the same thing stands.
+          const settled = standing(household.id).some(
+            (one) =>
+              one.about === about &&
+              one.kind === keyOf(fix) &&
+              one.at > orJustAfter(at) &&
+              (fix.kind !== 'dates' ||
+                one.edits.some(
+                  ({ now }) =>
+                    ('ordered_on' in now && fix.orderedOn) ||
+                    ('arrived_on' in now && fix.arrivedOn !== undefined),
+                )),
+          );
           if (settled) return true;
           const edits = apply(request, about, fix, at);
-          if (!edits) return false;
+          if (!edits) return edits === null;
+          if (fix.kind === 'dates') estimateArrival(about, household.timeZone);
           db.prepare(
             `INSERT INTO fix (id, household_id, about, kind, edits, fixed_at, fixed_by)
              VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -231,7 +390,7 @@ export function registerFixes(
             fixId,
             household.id,
             about,
-            fix.kind,
+            keyOf(fix),
             JSON.stringify(edits),
             at.toISOString(),
             person.id,
@@ -253,24 +412,23 @@ export function registerFixes(
     (request, reply) => {
       const { person, household } = acting(request);
       transaction(db, () => {
-        const fix = db
+        const all = standing(household.id);
+        const fix = all.find(({ id: known }) => known === request.params.fixId);
+        const undone = db
           .prepare(
             `UPDATE fix SET undone_at = ? WHERE id = ? AND household_id = ? AND fixed_by = ?
-               AND undone_at IS NULL RETURNING edits`,
+               AND undone_at IS NULL`,
           )
-          .get(
+          .run(
             before(request.body.ago).toISOString(),
             request.params.fixId,
             household.id,
             person.id,
           );
-        for (const one of JSON.parse(String(fix?.edits ?? '[]')) as Edit[]) {
-          const [now, was] = [Object.entries(one.now), Object.entries(one.was)];
-          db.prepare(
-            `UPDATE OR IGNORE ${one.table} SET ${was.map(([name]) => `${name} = ?`).join(', ')}
-             WHERE id = ? AND ${now.map(([name]) => `${name} IS ?`).join(' AND ')}`,
-          ).run(...was.map(([, value]) => value), one.id, ...now.map(([, value]) => value));
-        }
+        if (!fix || undone.changes === 0) return;
+        const later = all.filter(({ order }) => order > fix.order);
+        putBack(fix.edits, later, household.id);
+        if (fix.kind === 'dates') estimateArrival(fix.about, household.timeZone);
       });
       return answer(request, reply, true);
     },
@@ -285,7 +443,14 @@ const kindOf = (kind: Fix['kind'], properties: Record<string, object> = {}) => (
 });
 const FIX = {
   oneOf: [
-    kindOf('dates', { orderedOn: day, arrivedOn: { ...day, nullable: true } }),
+    {
+      ...kindOf('dates'),
+      properties: {
+        kind: { const: 'dates' },
+        orderedOn: day,
+        arrivedOn: { ...day, nullable: true },
+      },
+    },
     kindOf('notSo', { what: { enum: Object.keys(RECORDS) } }),
     kindOf('notDone', { on: day }),
     kindOf('rename', { name: text(60) }),

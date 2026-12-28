@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { BackupState, Household, Item, Person } from '../../shared/src/api.ts';
+import type { Change } from '../../shared/src/changes.ts';
 import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
@@ -85,16 +86,25 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   /** What has happened, to one Item or Routine or to everything. */
   const [history, setHistory] = useState<{ of?: { id: string; name: string } }>();
   const [notice, setNotice] = useState<Notice>();
+  /** What the server wouldn't accept, said in the sheet that is open. */
+  const [refused, setRefused] = useState<{ text: string; change: Change }>();
   const [clock, setClock] = useState(() => clockIn(household.timeZone, new Date()));
   const { today } = clock;
   const heading = useRef<HTMLHeadingElement>(null);
   const acted = useRef(false);
 
   useEffect(() => {
-    store.onRefused = (text) => setNotice({ text });
+    store.onRefused = (text, change) => {
+      setNotice({ text });
+      setRefused({ text, change });
+    };
     store.onSignedOut = onSignedOut;
     return store.start();
   }, [store, onSignedOut]);
+
+  // It was about the sheet that was open then.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when another opens or this closes
+  useEffect(() => setRefused(undefined), [about?.id, aboutRoutine?.id, history]);
 
   // Midnight, or a Cut-off, can pass while someone is looking, or while the phone sleeps.
   useEffect(() => {
@@ -136,6 +146,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     else moving(update);
   }
 
+  /** Only a rename, because the rest say so by what they show. */
+  const refusedAbout = (id: string) =>
+    refused && 'fixId' in refused.change && refused.change.about === id ? refused.text : undefined;
+
   /** Answers with what is wrong with the name, if anything. */
   function rename(about: string, others: { id: string; name: string }[], given: string) {
     const name = cleanName(given);
@@ -143,6 +157,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     if (others.some((other) => other.id !== about && sameName(other.name, name))) {
       return 'Something else already has that name.';
     }
+    setRefused(undefined);
     store.do({ kind: 'fix', fixId: crypto.randomUUID(), about, fix: { kind: 'rename', name } });
     return undefined;
   }
@@ -588,6 +603,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             setAbout(undefined);
             setAboutRoutine({ id: routineId, name: shown.name });
           }}
+          problem={refusedAbout(shown.id)}
           onRename={(name) => rename(shown.id, items ?? [], name)}
           onHistory={() => {
             setAbout(undefined);
@@ -615,6 +631,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           onDo={(change) => store.do({ ...change, routineId: shownRoutine.id })}
           onItem={(itemId, change) => store.do({ ...change, itemId })}
           onNewItem={newItem}
+          problem={refusedAbout(shownRoutine.id)}
           onRename={(name) => rename(shownRoutine.id, routines, name)}
           onHistory={() => {
             setAboutRoutine(undefined);
@@ -643,7 +660,11 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           isUsed={({ kind, name }) =>
             (kind === 'routine' ? routines : (items ?? [])).some((one) => sameName(one.name, name))
           }
+          waiting={waiting}
+          offline={problem !== undefined}
+          refused={refused}
           onDo={(change) => store.do(change)}
+          onSync={() => store.sync()}
           onClose={() => setHistory(undefined)}
         />
       )}

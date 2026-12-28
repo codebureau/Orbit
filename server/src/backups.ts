@@ -31,27 +31,40 @@ export function listBackups(dataDir: string): string[] {
 export const readable = (dataDir: string) =>
   listBackups(dataDir).find((name) => schemaOf(name) <= migrations.length);
 
-/** When the newest was made. Only a good one gets a name, so this is when Orbit was last safe. */
-export function lastBackup(dataDir: string): Date | undefined {
-  const [, date, time] = /-(\d{8})T(\d{6})Z/.exec(listBackups(dataDir)[0] ?? '') ?? [];
+/**
+ * When the newest was made. Only a good one gets a name, so this is when Orbit was last safe. One
+ * made while the server's clock was ahead says nothing.
+ */
+export const lastBackup = (dataDir: string, now: Date): Date | undefined =>
+  listBackups(dataDir)
+    .map(madeAt)
+    .find((at) => at && at <= now);
+
+function madeAt(name: string): Date | undefined {
+  const [, date, time] = /-(\d{8})T(\d{6})Z/.exec(name) ?? [];
   if (!date || !time) return undefined;
   const pairs = time.match(/../g)?.join(':');
   return new Date(`${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}T${pairs}Z`);
 }
 
 export function backupState(dataDir: string, now: Date): BackupState {
-  const last = lastBackup(dataDir);
-  return {
-    at: last?.toISOString() ?? null,
-    late: !last || now.getTime() - last.getTime() > LATE_MS,
-  };
+  try {
+    const last = lastBackup(dataDir, now);
+    return {
+      at: last?.toISOString() ?? null,
+      late: !last || now.getTime() - last.getTime() > LATE_MS,
+    };
+  } catch {
+    // They can't be read, so nobody can say that there is one. The rest of Orbit still works.
+    return { at: null, late: true };
+  }
 }
 
 /** Backs up once a day while Orbit runs, and soon after it starts if it has been longer than that. */
 export function startBackups(dataDir: string, clock: () => Date, everyMs = HOUR_MS / 6) {
   const check = () => {
     try {
-      const last = lastBackup(dataDir);
+      const last = lastBackup(dataDir, clock());
       if (last && clock().getTime() - last.getTime() < EVERY_MS) return;
       const made = takeBackup(dataDir, clock());
       if (made) console.log(`Backed up to ${made.name}`);
