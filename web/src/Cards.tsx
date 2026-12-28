@@ -1,8 +1,14 @@
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
-import { daysFrom } from '../../shared/src/dates.ts';
+import { type Clock, daysFrom } from '../../shared/src/dates.ts';
 import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
-import type { Doing, Occurrence, Once, Routine } from '../../shared/src/routines.ts';
+import {
+  type Doing,
+  type Occurrence,
+  type Once,
+  type Routine,
+  routineStanding,
+} from '../../shared/src/routines.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { standing, usually } from '../../shared/src/supply.ts';
 import { Choices } from './Choices.tsx';
@@ -308,6 +314,35 @@ export function RoutineCard({
         </button>
       }
     />
+  );
+}
+
+/** One that isn't for doing yet. Only the Orbit view shows one. */
+export function RestingRoutineCard({
+  routine,
+  clock,
+  onSetUp,
+}: {
+  routine: Routine;
+  clock: Clock;
+  onSetUp: () => void;
+}) {
+  return (
+    <section className="card" aria-label={routine.name}>
+      <h3>
+        {routine.name}: {routineStanding(routine, clock)}
+      </h3>
+      <div className="row">
+        <button
+          className="chip"
+          type="button"
+          aria-label={`Set up: ${routine.name}`}
+          onClick={onSetUp}
+        >
+          Set up
+        </button>
+      </div>
+    </section>
   );
 }
 

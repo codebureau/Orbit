@@ -151,3 +151,23 @@ test('a Routine can be removed, and that can be undone', async ({ page }) => {
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(water).toBeVisible();
 });
+
+test('in the Orbit view a Routine circles with everything else, with the same actions', async ({
+  page,
+}, info) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Orbit', exact: true }).click();
+  const sky = page.getByRole('group', { name: /circling home/ });
+  await sky.getByRole('button', { name: /^Bins/ }).click();
+  await expect(card(page, 'Bins').getByRole('button', { name: 'Set up' })).toBeVisible();
+  const water = sky.getByRole('button', { name: /^Water plants/ });
+  await water.click();
+  await expect(card(page, 'Bins')).toBeHidden();
+  await page.screenshot({ path: info.outputPath('orbit.png'), animations: 'disabled' });
+  await card(page, 'Water plants').getByRole('button', { name: 'Done' }).click();
+  await expect(card(page, 'Water plants')).toContainText('next');
+  await expect(water).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(card(page, 'Water plants').getByRole('button', { name: 'Done' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cards', exact: true }).click();
+});

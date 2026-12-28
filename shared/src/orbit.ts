@@ -1,12 +1,13 @@
-import type { Item } from './api.ts';
-import { type DateOnly, daysFrom } from './dates.ts';
+import type { Everything, Item } from './api.ts';
+import { type Clock, type DateOnly, daysFrom } from './dates.ts';
 import { expectedOn } from './onItsWay.ts';
+import { dueNow, type Routine, upNext } from './routines.ts';
 import { attention, runsOutOn } from './supply.ts';
 
 /** How close to home something is. The rings are Today, This week and Later. */
 export type Ring = 0 | 1 | 2;
 
-/** More than this on a ring can't be read, so the rest are left to All Items. */
+/** More than this on a ring can't be read, so the rest are left to Everything. */
 const MOST: Record<Ring, number> = { 0: 3, 1: 4, 2: 5 };
 
 /** The size the layout is worked out for. The screen stretches it to fit. */
@@ -23,13 +24,17 @@ const TURNS = 48;
 /** Goes over the whole sky this many times, moving each planet to its best place. */
 const PASSES = 8;
 
-export interface Planet {
-  item: Item;
+/** One or the other. */
+type Thing = { item: Item; routine?: undefined } | { routine: Routine; item?: undefined };
+
+export type Planet = Thing & {
+  id: string;
+  name: string;
   ring: Ring;
   /** From the top left, in the units of SKY. */
   x: number;
   y: number;
-}
+};
 
 function when(item: Item, today: DateOnly): DateOnly | undefined {
   if (item.order) return expectedOn({ order: item.order, leadDays: item.leadDays });
@@ -45,22 +50,40 @@ function ringOf(item: Item, today: DateOnly): Ring {
   return days < 7 ? 1 : 2;
 }
 
+/** Today from when it is first brought up, which can be the day before. */
+function whereRoutine(routine: Routine, clock: Clock): { ring: Ring; day: DateOnly } {
+  const now = dueNow(routine, clock);
+  if (now) return { ring: 0, day: now.on };
+  const day = upNext(routine, clock)?.on;
+  if (!day) return { ring: 2, day: '9999' };
+  return { ring: daysFrom(clock.today, day) < 7 ? 1 : 2, day };
+}
+
 /**
  * Everything circling home, the most urgent first, placed so names don't cover each other. `keep` is
- * the Item someone is looking at, which is shown however full its ring is.
+ * the one someone is looking at, which is shown however full its ring is.
  */
 export function orbit(
-  items: Item[],
-  today: DateOnly,
+  { items, routines }: Everything,
+  clock: Clock,
   keep?: string,
 ): { planets: Planet[]; more: number } {
-  const all = items
-    .map((item) => ({
+  const { today } = clock;
+  const all = [
+    ...items.map((item) => ({
       item,
+      id: item.id,
+      name: item.name,
       ring: ringOf(item, today),
       day: when(item, today) ?? (item.order ? '9998' : '9999'),
-    }))
-    .sort((a, b) => a.ring - b.ring || a.day.localeCompare(b.day));
+    })),
+    ...routines.map((routine) => ({
+      routine,
+      id: routine.id,
+      name: routine.name,
+      ...whereRoutine(routine, clock),
+    })),
+  ].sort((a, b) => a.ring - b.ring || a.day.localeCompare(b.day));
   const planets: Planet[] = [];
   const fixed: Box[] = [
     box(SKY.width / 2, SKY.height / 2, HOME, HOME),
@@ -73,7 +96,7 @@ export function orbit(
   for (const ring of [0, 1, 2] as const) {
     const every = all.filter((one) => one.ring === ring);
     const here = every.slice(0, MOST[ring]);
-    const left = every.slice(MOST[ring]).find(({ item }) => item.id === keep);
+    const left = every.slice(MOST[ring]).find(({ id }) => id === keep);
     if (left) here.splice(-1, 1, left);
     let best: { cost: number; places: Place[] } | undefined;
     for (let turn = 0; turn < TURNS && here.length > 0; turn += 1) {
@@ -87,14 +110,15 @@ export function orbit(
       if (!best || cost < best.cost) best = { cost, places };
     }
     for (const [index, place] of (best?.places ?? []).entries()) {
-      const item = here[index]?.item;
-      if (!item) continue;
-      planets.push({ item, ring, ...place });
+      const one = here[index];
+      if (!one) continue;
+      const { day, ...thing } = one;
+      planets.push({ ...thing, ...place });
       taken.push(around(place, RINGS[ring].dot));
     }
   }
   settle(planets, fixed);
-  return { planets, more: items.length - planets.length };
+  return { planets, more: all.length - planets.length };
 }
 
 /** Moves each planet along its own ring, away from whatever its name still covers. */

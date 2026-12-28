@@ -21,6 +21,7 @@ import {
   NeedingCard,
   type NeedingItem,
   RestingCard,
+  RestingRoutineCard,
   RoutineCard,
 } from './Cards.tsx';
 import { Choices } from './Choices.tsx';
@@ -73,7 +74,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   const [view, setView] = useState<'cards' | 'orbit'>(() =>
     load('view') === 'orbit' ? 'orbit' : 'cards',
   );
-  /** In the Orbit view, the Item whose card is showing. */
+  /** In the Orbit view, what has its card showing. */
   const [picked, setPicked] = useState<string>();
   /** The Item whose sheet is open. */
   const [about, setAbout] = useState<Pick<Item, 'id' | 'name'>>();
@@ -122,7 +123,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       setNotice(next);
       setOpen(opened);
       const [first] = [change].flat();
-      if (first && 'itemId' in first) setPicked(first.itemId);
+      if (first) setPicked('itemId' in first ? first.itemId : first.routineId);
     };
     // There, things glide to their new ring instead.
     if (view === 'orbit') update();
@@ -363,9 +364,10 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     setView(next);
   }
 
-  const circling = view === 'orbit' && items && items.length > 0;
-  const sky = circling ? orbit(items, today, picked) : { planets: [], more: 0 };
-  const chosen = items?.find((item) => item.id === picked) ?? sky.planets[0]?.item;
+  const anything = (items?.length ?? 0) + routines.length > 0;
+  const circling = view === 'orbit' && items && anything;
+  const sky = circling ? orbit({ items, routines }, clock, picked) : { planets: [], more: 0 };
+  const chosen = [...(items ?? []), ...routines].find(({ id }) => id === picked) ?? sky.planets[0];
   // Kept even if something more urgent turns up, so a card never changes under someone's thumb.
   if (circling && chosen && chosen.id !== picked) setPicked(chosen.id);
 
@@ -398,13 +400,16 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       routines.find(({ name }) => sameName(name, aboutRoutine.name)));
   if (aboutRoutine && !shownRoutine) setAboutRoutine(undefined);
 
-  const routineCards = due.map(({ routine, occurrence }) => (
+  const routineCard = ({ routine, occurrence }: (typeof due)[number]) => (
     <RoutineCard
       key={routine.id}
       routine={routine}
       doing={adviseRoutine(routine, occurrence, today, items)}
       open={open === routine.id}
-      onToggle={() => setOpen(open === routine.id ? undefined : routine.id)}
+      onToggle={() => {
+        setOpen(open === routine.id ? undefined : routine.id);
+        setPicked(routine.id);
+      }}
       unsent={
         problem !== undefined && waiting.some((c) => 'routineId' in c && c.routineId === routine.id)
       }
@@ -414,7 +419,27 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       onDone={() => done(routine, occurrence)}
       onOnce={(once) => changeOnce(routine, once)}
     />
-  ));
+  );
+
+  /** The card of whatever is picked in the Orbit view. */
+  function cardOf(id: string) {
+    const item = items?.find((one) => one.id === id);
+    if (item) return cardFor(item);
+    const now = due.find(({ routine }) => routine.id === id);
+    if (now) return routineCard(now);
+    const routine = routines.find((one) => one.id === id);
+    return (
+      routine && (
+        <RestingRoutineCard
+          key={id}
+          routine={routine}
+          clock={clock}
+          onSetUp={() => setAboutRoutine(routine)}
+        />
+      )
+    );
+  }
+
   const needed = soon.length + due.length;
   const quiet = needing.length + coming.length + due.length === 0;
 
@@ -435,11 +460,9 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           </button>
         </div>
       )}
-      {items && items.length + routines.length > 0 && (
+      {items && anything && (
         <div className="view">
-          {items.length > 0 && (
-            <Choices label="See home as" options={VIEWS} chosen={view} onChoose={look} />
-          )}
+          <Choices label="See home as" options={VIEWS} chosen={view} onChoose={look} />
           {!circling && !quiet && <Orbit small />}
         </div>
       )}
@@ -449,17 +472,16 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
             {quiet ? 'All quiet' : needsYou(needed)}
           </h1>
           {connection}
-          {routineCards}
           <OrbitView
             planets={sky.planets}
-            today={today}
+            clock={clock}
             picked={chosen?.id}
-            onPick={(item) => {
-              setPicked(item.id);
+            onPick={(id) => {
+              setPicked(id);
               setOpen(undefined);
             }}
           />
-          {chosen && cardFor(chosen)}
+          {chosen && cardOf(chosen.id)}
           {sky.more > 0 && <p>And {sky.more} more in Everything.</p>}
           {allItems}
         </div>
@@ -481,7 +503,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
             {needsYou(needed)}
           </h1>
           {connection}
-          {routineCards}
+          {due.map(routineCard)}
           {soon.map(card)}
           {bought.length > 0 && <h2>On its way</h2>}
           {bought.map(comingCard)}
