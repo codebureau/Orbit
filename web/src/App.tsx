@@ -70,11 +70,15 @@ export function App() {
     return <Welcome isNew={session.state === 'new'} onDone={refresh} />;
   }
 
+  function openSheet() {
+    setSheetOpen(true);
+    refresh().catch(() => undefined);
+  }
   const household = session.households.find((h) => h.id === chosen) ?? session.households[0];
 
   return (
     <main className="home">
-      <button className="who" type="button" onClick={() => setSheetOpen(true)}>
+      <button className="who" type="button" onClick={openSheet}>
         {session.person.name}
       </button>
       {household && (
@@ -82,6 +86,7 @@ export function App() {
           key={`${session.person.id} ${household.id}`}
           person={session.person}
           household={household}
+          backup={session.backup}
           onSignedOut={load}
         />
       )}
@@ -90,6 +95,7 @@ export function App() {
           person={session.person}
           households={session.households}
           current={household}
+          backup={session.backup}
           onChoose={(id) => setChosen(id)}
           onClose={() => setSheetOpen(false)}
         />

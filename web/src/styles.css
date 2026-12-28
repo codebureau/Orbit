@@ -296,6 +296,11 @@ button {
   color: var(--ink-soft);
 }
 
+.backup {
+  margin: 0 0 1.125rem;
+  color: var(--ink-soft);
+}
+
 .cards .connection {
   margin: 0 0 1.125rem;
   color: var(--ink-soft);

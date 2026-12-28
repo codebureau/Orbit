@@ -82,19 +82,28 @@ you can undo it the same way.
 
 ## Backups
 
-One is made before every deploy and kept with the data on the server: the newest ten, and always the
-newest that each older release can read. **They are on the same disk as the data, so they don't
-protect against losing the server.** To make one at any time, in Orbit's folder on the server:
+Orbit backs itself up every day and before every deploy. A backup is only kept once it has been restored
+into a temporary folder and opened there. The server keeps the newest fourteen, and always the newest
+that each older release can read. Tap your name in the app to see when the last one was made. If there
+hasn't been one for three days, the home screen says so.
+
+**Those are on the same disk as the data, so they don't protect against losing the server.** Now and
+then, bring one to your own computer:
 
 ```
-docker compose exec orbit node server/src/backup.ts
+deploy\deploy backup
 ```
 
-To copy them all somewhere else:
+It makes a new backup, copies it here, and tests the copy by restoring it. Copies go to
+`private/backups`, which Git ignores, or to `DEPLOY_BACKUPS` in `deploy/target.local.env`. They hold
+everything recorded in Orbit, so keep them somewhere private. Old copies are never deleted.
 
-```
-docker compose cp orbit:/data/backups <folder>
-```
+### If the server is lost
+
+1. Set up a new one: `deploy\deploy setup v0.3.0`, with the release you were using.
+2. Copy the backup to the server, into Orbit's folder.
+3. In that folder, run `docker compose cp <backup> orbit:/data/backups/`.
+4. On your own computer, run `deploy\deploy restore v0.3.0 <backup>`.
 
 ## If something goes wrong
 

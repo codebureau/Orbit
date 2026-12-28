@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import type { Household, Item, Person } from '../../shared/src/api.ts';
+import type { BackupState, Household, Item, Person } from '../../shared/src/api.ts';
 import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
@@ -15,6 +15,7 @@ import {
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { attention } from '../../shared/src/supply.ts';
 import { UNREACHABLE } from './api.ts';
+import { Backup } from './Backup.tsx';
 import {
   ComingCard,
   type ComingItem,
@@ -62,10 +63,11 @@ function moving(update: () => void) {
 interface HomeProps {
   person: Person;
   household: Household;
+  backup?: BackupState;
   onSignedOut: () => void;
 }
 
-export function Home({ person, household, onSignedOut }: HomeProps) {
+export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const [store] = useState(() => new Store(person, household));
   const { items, routines, waiting, problem } = useSyncExternalStore(store.subscribe, store.view);
   const [open, setOpen] = useState<string>();
@@ -236,9 +238,12 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   const instead = already();
 
   const connection = (
-    <p className="connection" role="status">
-      {problem && connectionWords(problem, waiting.length)}
-    </p>
+    <>
+      <p className="connection" role="status">
+        {problem && connectionWords(problem, waiting.length)}
+      </p>
+      {backup?.late && !problem && <Backup {...backup} />}
+    </>
   );
 
   const common = (item: Item) => ({

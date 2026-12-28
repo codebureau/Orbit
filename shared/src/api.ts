@@ -17,7 +17,14 @@ export interface Household {
 export type Session =
   | { state: 'new' }
   | { state: 'signed_out' }
-  | { state: 'signed_in'; person: Person; households: Household[] };
+  | { state: 'signed_in'; person: Person; households: Household[]; backup?: BackupState };
+
+export interface BackupState {
+  /** When Orbit was last backed up. */
+  at: string | null;
+  /** So long ago that something must be wrong. */
+  late: boolean;
+}
 
 export interface DeviceCode {
   code: string;

@@ -1,5 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { ApiError, DeviceCode, Household, Person, Session } from '../../shared/src/api.ts';
+import type {
+  ApiError,
+  BackupState,
+  DeviceCode,
+  Household,
+  Person,
+  Session,
+} from '../../shared/src/api.ts';
 import { GuessLimit, hashCode, sameHash } from './codes.ts';
 import type { Db } from './db.ts';
 import { noteUse } from './devices.ts';
@@ -30,6 +37,7 @@ export interface AuthOptions {
   db: Db;
   now: () => Date;
   setupCode?: string;
+  backup?: () => BackupState;
 }
 
 const COOKIE = 'orbit_device';
@@ -92,7 +100,10 @@ export function acting(request: FastifyRequest): { person: Person; household: Ho
  * Person unless it is marked public, and one with :householdId only opens for that Person's own
  * Households.
  */
-export function registerAuth(app: FastifyInstance, { db, now, setupCode }: AuthOptions): void {
+export function registerAuth(
+  app: FastifyInstance,
+  { db, now, setupCode, backup }: AuthOptions,
+): void {
   const guesses = new GuessLimit();
 
   app.decorateRequest('person', null);
@@ -154,7 +165,7 @@ export function registerAuth(app: FastifyInstance, { db, now, setupCode }: AuthO
     if (person) {
       saveToken(request, reply, request.deviceToken);
       const households = householdsOf(db, person.id);
-      return { state: 'signed_in', person, households } satisfies Session;
+      return { state: 'signed_in', person, households, backup: backup?.() } satisfies Session;
     }
     return { state: isSetUp(db) ? 'signed_out' : 'new' } satisfies Session;
   });

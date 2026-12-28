@@ -22,3 +22,22 @@ test('it can be installed', async ({ page, request }) => {
   expect(manifest.display).toBe('standalone');
   for (const icon of manifest.icons) expect((await request.get(icon.src)).ok()).toBe(true);
 });
+
+test('it says so when backups have stopped, and says nothing at home while they work', async ({
+  page,
+}, info) => {
+  let late = true;
+  await page.route('**/api/session', async (route) => {
+    const response = await route.fetch();
+    const at = new Date(Date.now() - (late ? 5 : 0) * 24 * 60 * 60 * 1000).toISOString();
+    await route.fulfill({ response, json: { ...(await response.json()), backup: { at, late } } });
+  });
+  await page.goto('/');
+  await expect(page.getByText(/^Orbit was last backed up .* Check its server\.$/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath('late.png'), animations: 'disabled' });
+  late = false;
+  await page.reload();
+  await expect(page.getByText('last backed up')).toBeHidden();
+  await page.getByRole('button', { name: 'Alex' }).click();
+  await expect(page.getByRole('dialog').getByText('Backed up today.')).toBeVisible();
+});
