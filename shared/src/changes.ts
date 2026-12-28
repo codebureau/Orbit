@@ -44,6 +44,8 @@ export type RoutineChange = Kept & { routineId: string } & (
     | { kind: 'removePortion'; portionId: string }
     | { kind: 'remind'; remind: Remind }
     | { kind: 'cutOff'; value: string }
+    /** Null takes it away. */
+    | { kind: 'note'; value: string | null }
     /** Moves or swaps one occurrence. To put it back: the day it was, and null. */
     | { kind: 'once'; once: Once }
     | { kind: 'done'; doneId: string; on: string }
@@ -239,6 +241,8 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
       return edit(() => ({ remind: change.remind }));
     case 'cutOff':
       return edit(() => ({ cutOff: change.value }));
+    case 'note':
+      return edit(() => ({ note: change.value }));
     case 'once':
       return edit(({ once = [] }) => ({
         once: [...once.filter(({ on }) => on !== change.once.on), change.once].sort((a, b) =>

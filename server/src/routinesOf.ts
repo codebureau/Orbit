@@ -71,6 +71,7 @@ export function routinesOf(
               at: row.remind_at === null ? null : String(row.remind_at),
             },
       cutOff: row.cut_off === null ? null : String(row.cut_off),
+      ...(row.note !== null && { note: String(row.note) }),
       done: done.filter((one) => one.routine_id === row.id).map((one) => String(one.on_date)),
     }));
 }

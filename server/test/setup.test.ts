@@ -159,6 +159,12 @@ test('the phone works out the same as the server', async () => {
     `${item}/answers/orderLasts`,
     { value: 35, ago: 0 },
   );
+  await both(
+    { kind: 'answer', question: 'note', value: 'Unscented\nTwo bags' },
+    'PUT',
+    `${item}/answers/note`,
+    { value: 'Unscented\nTwo bags', ago: 0 },
+  );
   await both({ kind: 'lead', days: 3 }, 'PUT', `${item}/lead-time`, { days: 3, ago: 0 });
   await both({ kind: 'left', checkId: 'c', days: 17 }, 'POST', `${item}/supply`, {
     id: randomUUID(),

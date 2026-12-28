@@ -2,12 +2,22 @@ import type { Item } from './api.ts';
 import { MOST_HOLDS } from './counting.ts';
 import { isDate } from './dates.ts';
 import { cleanName } from './names.ts';
+import { cleanNote, NOTE_LENGTH } from './notes.ts';
 
 /** What setting up an Item can ask, besides its Lead time. Each can be left unanswered. */
 export type Answers = Required<
   Pick<
     Item,
-    'kind' | 'orderLasts' | 'pack' | 'packs' | 'unit' | 'holds' | 'soon' | 'soonAsked' | 'leadKept'
+    | 'kind'
+    | 'orderLasts'
+    | 'pack'
+    | 'packs'
+    | 'unit'
+    | 'holds'
+    | 'soon'
+    | 'soonAsked'
+    | 'leadKept'
+    | 'note'
   >
 >;
 export type Question = keyof Answers;
@@ -21,6 +31,7 @@ const QUESTIONS = [
   'soon',
   'soonAsked',
   'leadKept',
+  'note',
 ];
 
 export const LONGEST_ORDER_DAYS = 730;
@@ -43,6 +54,10 @@ export function checkAnswer(question: string, value: unknown): string | number |
   if (question === 'soonAsked') return isDate(value) ? value : undefined;
   if (question === 'packs') return whole(value, 99) ? Number(value) : undefined;
   if (question === 'holds') return whole(value, MOST_HOLDS) ? Number(value) : undefined;
+  if (question === 'note') {
+    const note = typeof value === 'string' ? cleanNote(value) : '';
+    return note && note.length <= NOTE_LENGTH ? note : undefined;
+  }
   const most = { pack: PACK_LENGTH, unit: UNIT_LENGTH }[question];
   if (!most || typeof value !== 'string') return undefined;
   const words = cleanName(value);

@@ -353,4 +353,10 @@ export const migrations: readonly string[] = [
   UPDATE item_order SET got = 1 WHERE arrived_on = ordered_on AND arrived_by = ordered_by
     AND julianday(arrived_at) - julianday(ordered_at) <= 15.0 / 86400;
   `,
+  // 19: a note on a Routine. An Item's is one of its answers.
+  `
+  ALTER TABLE routine ADD COLUMN note TEXT;
+  ALTER TABLE routine ADD COLUMN note_set_at TEXT;
+  ALTER TABLE routine ADD COLUMN note_set_by TEXT REFERENCES person (id);
+  `,
 ];

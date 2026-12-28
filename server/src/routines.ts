@@ -3,6 +3,7 @@ import type { ApiError, Household } from '../../shared/src/api.ts';
 import { changesFrom, MOST_PORTION_HALVES } from '../../shared/src/counting.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
+import { cleanNote, NOTE_LENGTH } from '../../shared/src/notes.ts';
 import { FURTHEST_MOVE_DAYS, isPattern, isTime } from '../../shared/src/routines.ts';
 import { acting, body, text } from './auth.ts';
 import { ago, changesTo, id, orJustAfter } from './changes.ts';
@@ -324,6 +325,24 @@ export function registerRoutines(
            cut_off_set_at = max(coalesce(cut_off_set_at, ''), ?)
          WHERE id = ? AND (cut_off_set_at IS NULL OR cut_off_set_at <= ?)`,
       ).run(value, acting(request).person.id, at.toISOString(), routineId ?? '', orJustAfter(at));
+      return answer(request, reply, routineId !== undefined);
+    },
+  );
+
+  app.put<{ Params: { routineId: string }; Body: { value: string | null; ago: number } }>(
+    `${base}/routines/:routineId/note`,
+    { schema: body({ value: { type: 'string', nullable: true }, ago }) },
+    (request, reply) => {
+      const { value } = request.body;
+      const note = value === null ? null : cleanNote(value);
+      if (note === '' || (note && note.length > NOTE_LENGTH)) return reply.code(400).send(wrong);
+      const routineId = current(request);
+      const at = before(request.body.ago);
+      db.prepare(
+        `UPDATE routine SET note = ?, note_set_by = ?,
+           note_set_at = max(coalesce(note_set_at, ''), ?)
+         WHERE id = ? AND (note_set_at IS NULL OR note_set_at <= ?)`,
+      ).run(note, acting(request).person.id, at.toISOString(), routineId ?? '', orJustAfter(at));
       return answer(request, reply, routineId !== undefined);
     },
   );

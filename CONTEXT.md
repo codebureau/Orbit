@@ -20,6 +20,10 @@ _Avoid_: Observation, trigger, alert
 Something in the household worth keeping track of over time, such as cat litter, a window clean or the car.
 _Avoid_: Task, chore, product, asset
 
+**Note**:
+Something worth knowing about an Item or Routine that no question covers, in a Person's own words. Orbit shows it when the thing is needed, and never acts on it.
+_Avoid_: Comment, description, memo
+
 **Service**:
 An Item that needs doing rather than buying, such as a window clean. It is Booked and Done instead of Ordered and Arrived.
 _Avoid_: Job, task, appointment

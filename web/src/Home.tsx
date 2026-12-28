@@ -668,6 +668,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             const routineId = crypto.randomUUID();
             store.do({ kind: 'remove', itemId: shown.id });
             store.do({ kind: 'addRoutine', routineId, name: shown.name });
+            if (shown.note) store.do({ kind: 'note', routineId, value: shown.note });
             setAbout(undefined);
             setAboutRoutine({ id: routineId, name: shown.name });
           }}
