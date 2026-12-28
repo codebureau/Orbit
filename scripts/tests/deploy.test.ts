@@ -19,11 +19,13 @@ function server(answers: Record<string, () => Result> = {}) {
   const ran: string[] = [];
   const said: string[] = [];
   const input: string[] = [];
+  const shown: string[] = [];
   let running = { version: 'v0.1.0', commit: 'aaa' };
   const host: Host = (argv, options) => {
     const line = argv.join(' ');
     ran.push(line);
     if (options?.input) input.push(options.input);
+    if (options?.show) shown.push(line);
     for (const [text, answer] of Object.entries(answers)) if (line.includes(text)) return answer();
     if (line.includes('rev-parse')) return ok('bbb');
     if (line.includes('/health')) return ok(JSON.stringify({ status: 'ok', ...running }));
@@ -33,7 +35,7 @@ function server(answers: Record<string, () => Result> = {}) {
   };
   const deployer = new Deployer(target, host, (text) => said.push(text), 0);
   const at = (text: string) => ran.findIndex((line) => line.includes(text));
-  return { deployer, ran, said, input, at };
+  return { deployer, ran, said, input, shown, at };
 }
 
 test('it refuses to start while the settings are unfinished, naming each one', () => {
@@ -144,6 +146,8 @@ test('the HTTPS address never replaces another app’s, or one open to the inter
   fresh.deployer.https();
   expect(fresh.at('serve --bg --https=8460 http://127.0.0.1:8460')).toBeGreaterThan(0);
   expect(fresh.said.at(-1)).toContain(`https://${AT}`);
+  // It may ask for something, and would otherwise seem to hang.
+  expect(fresh.shown).toEqual([expect.stringContaining('tailscale serve --bg')]);
 
   const web = (to: string) => ({
     TCP: { 8460: { HTTPS: true } },

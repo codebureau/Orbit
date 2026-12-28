@@ -58,6 +58,9 @@ so something has to pass HTTPS on to it. If the server and phones are on Tailsca
 You only need to do this once. It won't replace another app's address, and it refuses a port that is
 open to the whole internet. If the port is taken, set another `DEPLOY_HTTPS_PORT`.
 
+The first time, Tailscale may print a link and wait. Open it and allow HTTPS, and the command carries
+on.
+
 If Tailscale says access is denied, run `sudo tailscale set --operator=$USER` on the server once.
 
 Any other HTTPS front end works too, if it passes on the original `Host` and sets
