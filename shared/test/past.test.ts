@@ -90,5 +90,9 @@ test('how the timing went is asked of what was bought, until the day after it ca
   // Nobody knows when it came.
   expect(asked({ arrivedOn: null })).toBeUndefined();
   const tea = item('tea', [past('2026-02-05')]);
-  expect(justArrived([item('litter', [past('2026-02-04')]), tea], '2026-02-05')?.item).toBe(tea);
+  const litter = item('litter', [past('2026-02-04')]);
+  expect(justArrived([litter, tea], '2026-02-05')?.item).toBe(tea);
+  // Whatever someone has just touched comes first.
+  expect(justArrived([litter, tea], '2026-02-05', 'litter')?.item).toBe(litter);
+  expect(justArrived([litter, tea], '2026-02-05', 'other')?.item).toBe(tea);
 });

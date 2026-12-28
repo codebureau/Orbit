@@ -481,7 +481,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
 
   /** In the Orbit view, only about the one picked. */
   function timingAsk(about: Item[]) {
-    const { item, one } = justArrived(about, today) ?? {};
+    const { item, one } = justArrived(about, today, picked) ?? {};
     if (!item || !one) return null;
     const say = (value: Timing | null) => ({
       kind: 'fact' as const,
