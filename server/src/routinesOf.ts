@@ -1,16 +1,13 @@
-import type { Everything, Household } from '../../shared/src/api.ts';
+import type { Household } from '../../shared/src/api.ts';
+import type { Portion } from '../../shared/src/counting.ts';
 import { addDays, todayIn } from '../../shared/src/dates.ts';
 import type { Part, Routine } from '../../shared/src/routines.ts';
 import type { Db } from './db.ts';
-import { itemsOf } from './itemsOf.ts';
 
 /** Anything older no longer shows on the home screen. */
 const RECENT_DAYS = 14;
 
-export const everythingOf = (db: Db, household: Household, now: Date): Everything => ({
-  items: itemsOf(db, household.id),
-  routines: routinesOf(db, household, now),
-});
+export type Home = Pick<Household, 'id' | 'timeZone'>;
 
 export function routinesOf(
   db: Db,
@@ -23,6 +20,12 @@ export function routinesOf(
   const parts = db
     .prepare(
       `SELECT * FROM routine_part WHERE ${own} AND (until_on IS NULL OR (until_on > ? AND until_on > starts_on))
+       ORDER BY rowid`,
+    )
+    .all(householdId, since);
+  const portions = db
+    .prepare(
+      `SELECT * FROM routine_portion WHERE ${own} AND (until_on IS NULL OR (until_on > ? AND until_on > from_on))
        ORDER BY rowid`,
     )
     .all(householdId, since);
@@ -41,16 +44,8 @@ export function routinesOf(
     .map((row) => ({
       id: String(row.id),
       name: String(row.name),
-      parts: parts
-        .filter((part) => part.routine_id === row.id)
-        .map((part) => ({
-          id: String(part.part_id),
-          name: part.name === null ? null : String(part.name),
-          every: Number(part.every),
-          unit: part.unit as Part['unit'],
-          startsOn: String(part.starts_on),
-          until: part.until_on === null ? null : String(part.until_on),
-        })),
+      parts: parts.filter((part) => part.routine_id === row.id).map(partOf),
+      portions: portions.filter((portion) => portion.routine_id === row.id).map(portionOf),
       remind:
         row.remind_days_before === null
           ? null
@@ -62,3 +57,24 @@ export function routinesOf(
       done: done.filter((one) => one.routine_id === row.id).map((one) => String(one.on_date)),
     }));
 }
+
+type Row = Record<string, unknown>;
+const text = (value: unknown) => (value === null ? null : String(value));
+
+export const partOf = (row: Row): Part => ({
+  id: String(row.part_id),
+  name: text(row.name),
+  every: Number(row.every),
+  unit: row.unit as Part['unit'],
+  startsOn: String(row.starts_on),
+  until: text(row.until_on),
+});
+
+export const portionOf = (row: Row): Portion => ({
+  id: String(row.portion_id),
+  name: text(row.name),
+  itemId: String(row.item_id),
+  halves: Number(row.halves),
+  from: String(row.from_on),
+  until: text(row.until_on),
+});

@@ -1,4 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import type { Item } from '../../shared/src/api.ts';
+import { amount, type Portion } from '../../shared/src/counting.ts';
 import { type Clock, dayName } from '../../shared/src/dates.ts';
 import {
   everyName,
@@ -14,6 +16,7 @@ import {
 } from '../../shared/src/routines.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
 import { Choices } from './Choices.tsx';
+import { type Counting, countSteps, PortionAsk, unitStep, WordAsk } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import { type Step, Steps } from './Steps.tsx';
 
@@ -23,12 +26,19 @@ type Doing =
   | { kind: 'setPart'; version: string; part: NewPart }
   | { kind: 'removePart'; partId: string }
   | { kind: 'remind'; remind: Remind }
-  | { kind: 'cutOff'; value: string };
+  | { kind: 'cutOff'; value: string }
+  | { kind: 'setPortion'; version: string; portion: NewPortion }
+  | { kind: 'removePortion'; portionId: string };
+type NewPortion = Omit<Portion, 'from' | 'until'>;
 
 interface Props {
   routine: Routine;
   clock: Clock;
+  items: Item[];
   onDo: (change: Doing) => void;
+  onItem: (itemId: string, change: Counting) => void;
+  /** Something to buy that Orbit doesn't know yet. Answers with its id. */
+  onNewItem: (name: string) => string;
   onRemove: () => void;
   onClose: () => void;
 }
@@ -53,19 +63,60 @@ const DAYS_BEFORE = [
 const OTHER = 'other';
 const other = { value: OTHER, label: 'Something else' };
 
-export function RoutineSheet({ routine, clock, onDo, onRemove, onClose }: Props) {
+export function RoutineSheet({
+  routine,
+  clock,
+  items,
+  onDo,
+  onItem,
+  onNewItem,
+  onRemove,
+  onClose,
+}: Props) {
   /** Whether its parts take turns, until there is one to tell from. */
   const [turns, setTurns] = useState<boolean>();
+  /** What it uses and whether by more than one, until there is a Portion to tell from. */
+  const [using, setUsing] = useState<string | null>();
+  const [several, setSeveral] = useState<boolean>();
+  // Most use nothing, so it is only asked the first time through.
+  const [setting] = useState(routine.parts.length === 0);
   return (
     <Steps
       title={routine.name}
       plan={routinePlan(routine, clock)}
-      steps={(answered) =>
-        stepsFor(routine, clock, turns, setTurns, (change) => {
+      steps={(answered) => {
+        const say = (change: Doing) => {
           answered();
           onDo(change);
-        })
-      }
+        };
+        const steps = stepsFor(routine, clock, turns, setTurns, say);
+        if (!routine.parts.some(({ until }) => !until)) return steps;
+        return [
+          ...steps,
+          ...usingSteps({
+            routine,
+            items,
+            today: clock.today,
+            using,
+            several,
+            asked: !setting || using === null,
+            onUse: (itemId) => {
+              answered();
+              setUsing(itemId);
+            },
+            onSeveral: (value) => {
+              answered();
+              setSeveral(value);
+            },
+            onNewItem,
+            say,
+            onItem: (itemId, change) => {
+              answered();
+              onItem(itemId, change);
+            },
+          }),
+        ];
+      }}
       onRemove={onRemove}
       onClose={onClose}
     />
@@ -150,6 +201,155 @@ function stepsFor(
       ask: <CutOffAsk chosen={cutOff} onChoose={(value) => say({ kind: 'cutOff', value })} />,
     },
   ];
+}
+
+interface Using {
+  routine: Routine;
+  items: Item[];
+  today: string;
+  using?: string | null;
+  several?: boolean;
+  asked: boolean;
+  onUse: (itemId: string | null) => void;
+  onSeveral: (several: boolean) => void;
+  onNewItem: (name: string) => string;
+  say: (change: Doing) => void;
+  onItem: (itemId: string, change: Counting) => void;
+}
+
+/** What it uses, how much for whom, and how much of it there is. */
+function usingSteps(props: Using): Step[] {
+  const { routine, items, today, asked, onUse, onSeveral, onNewItem, say, onItem } = props;
+  const all = (routine.portions ?? []).filter(({ until }) => !until);
+  const portions = all.filter(({ itemId }) => items.some(({ id }) => id === itemId));
+  const item = items.find(({ id }) => id === (portions[0]?.itemId ?? props.using));
+  const save = (portion: NewPortion) =>
+    say({ kind: 'setPortion', version: crypto.randomUUID(), portion });
+
+  function choose(itemId: string | null) {
+    onUse(itemId);
+    for (const { from, until, ...portion } of all) {
+      if (itemId) save({ ...portion, itemId });
+      else say({ kind: 'removePortion', portionId: portion.id });
+    }
+  }
+  const steps: Step[] = [
+    {
+      id: 'uses',
+      fact: 'It uses',
+      known: item?.name ?? (asked ? 'Nothing you buy' : undefined),
+      ask: (
+        <UsesAsk
+          items={items.filter(({ kind }) => kind !== 'service')}
+          chosen={item?.id}
+          onChoose={choose}
+          onNew={(name) => choose(onNewItem(name))}
+        />
+      ),
+    },
+  ];
+  if (!item) return steps;
+  const sayItem = (change: Counting) => onItem(item.id, change);
+  steps.push(unitStep(item, sayItem));
+  const named = portions[0] ? portions[0].name !== null : props.several;
+  for (const portion of portions) {
+    steps.push({
+      id: portion.id,
+      fact: portion.name ? `For ${portion.name}` : 'Each time',
+      known: sentence(amount(portion.halves, item.unit)),
+      ask: (
+        <>
+          <PortionAsk
+            unit={item.unit}
+            name={portion.name}
+            named={portion.name !== null}
+            chosen={portion.halves}
+            onSave={(name, halves) => save({ id: portion.id, itemId: item.id, name, halves })}
+          />
+          {portions.length > 1 && (
+            <button
+              className="quiet"
+              type="button"
+              onClick={() => say({ kind: 'removePortion', portionId: portion.id })}
+            >
+              Remove {portion.name}
+            </button>
+          )}
+        </>
+      ),
+    });
+  }
+  if (portions.length === 0 && named === undefined) {
+    steps.push({
+      id: 'several',
+      fact: 'Who it is for',
+      ask: (
+        <Choices
+          label="Is it for more than one, each with their own amount?"
+          options={[
+            { value: 0, label: 'Just one amount' },
+            { value: 1, label: 'More than one' },
+          ]}
+          onChoose={(value) => onSeveral(value === 1)}
+        />
+      ),
+    });
+    return steps;
+  }
+  if (portions.length === 0 || named) {
+    steps.push({
+      id: `portion ${portions.length}`,
+      fact: portions.length > 0 ? 'Someone else' : 'Each time',
+      known: portions.length > 1 ? 'Add' : undefined,
+      ask: (
+        <PortionAsk
+          unit={item.unit}
+          named={named === true}
+          onSave={(name, halves) =>
+            save({ id: crypto.randomUUID(), itemId: item.id, name, halves })
+          }
+        />
+      ),
+    });
+  }
+  return portions.length > 0 ? [...steps, ...countSteps(item, today, sayItem)] : steps;
+}
+
+function UsesAsk({
+  items,
+  chosen,
+  onChoose,
+  onNew,
+}: {
+  items: Item[];
+  chosen?: string;
+  onChoose: (itemId: string | null) => void;
+  onNew: (name: string) => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  if (asking) {
+    return (
+      <WordAsk
+        label="What is it?"
+        hint="Such as “cat tablets”."
+        most={60}
+        action="Next"
+        onChoose={onNew}
+      />
+    );
+  }
+  return (
+    <Choices<string | null>
+      label="Does it use up something you buy?"
+      options={[
+        { value: null, label: 'No' },
+        ...items.map(({ id, name }) => ({ value: id, label: name })),
+        { value: OTHER, label: 'Something new' },
+      ]}
+      chosen={chosen}
+      onChoose={(value) => (value === OTHER ? setAsking(true) : onChoose(value))}
+    />
+  );
 }
 
 /** "today" and "tomorrow" say enough alone. */

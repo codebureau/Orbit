@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { checkAnswer, LONGEST_ORDER_DAYS } from '../../shared/src/answers.ts';
 import type { ApiError } from '../../shared/src/api.ts';
+import { MOST_HALVES } from '../../shared/src/counting.ts';
 import { todayIn } from '../../shared/src/dates.ts';
 import { sameName } from '../../shared/src/names.ts';
 import { acting, body } from './auth.ts';
@@ -78,6 +79,30 @@ export function registerSetup(
     },
   );
 
+  /** About how many there are, in halves. */
+  app.post<{ Params: { itemId: string }; Body: { id: string; halves: number; ago: number } }>(
+    `${base}/count`,
+    { schema: body({ id, halves: { type: 'integer', minimum: 0, maximum: MOST_HALVES }, ago }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const itemId = meaning(request, request.params.itemId);
+      if (!current([itemId, household.id])) return answer(request, reply, false);
+      const at = before(request.body.ago);
+      db.prepare(
+        `INSERT INTO supply_check (id, item_id, days, halves, said_on, said_at, said_by)
+         VALUES (?, ?, 0, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+      ).run(
+        request.body.id,
+        itemId,
+        request.body.halves,
+        todayIn(household.timeZone, at),
+        afterLast(db, itemId, at),
+        person.id,
+      );
+      return answer(request, reply, true);
+    },
+  );
+
   /** Nothing recorded is lost. If it has been reported or ordered since, it stays. */
   app.put<{ Params: { itemId: string }; Body: { ago: number } }>(
     `${base}/removed`,
@@ -107,7 +132,7 @@ export function registerSetup(
       const item = db.prepare(`SELECT name FROM item WHERE ${HOUSE_ITEM}`).get(...own);
       if (!item) return false;
       const name = String(item.name);
-      if (itemsOf(db, household.id).some((other) => sameName(other.name, name))) return true;
+      if (itemsOf(db, household, now()).some((other) => sameName(other.name, name))) return true;
       db.prepare(
         `UPDATE item SET removed_at = NULL, removed_by = NULL WHERE ${HOUSE_ITEM} AND removed_by = ?`,
       ).run(...own, person.id);

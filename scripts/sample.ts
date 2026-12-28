@@ -39,7 +39,7 @@ async function item(name: string, lasts: number, leads: number, then?: 'got it' 
   }
 }
 await item('Cat litter', 3, 3); // Order today.
-await item('Cat treatment', 7, 3); // Order within the week.
+await item('Printer ink', 7, 3); // Order within the week.
 await item('Tea', 21, 7); // Coming up.
 await item('Dish soap', 7, 0, 'got it'); // Known, but not low.
 
@@ -64,19 +64,48 @@ await item('Light bulbs', 14, 2, 'ordered'); // On its way, and late.
 
 /** Whatever day it is, collected tomorrow. */
 const bins = randomUUID();
-const tomorrow = (weeks = 0) => {
+const inDays = (days: number) => {
   const day = new Date();
-  day.setDate(day.getDate() + 1 + 7 * weeks);
+  day.setDate(day.getDate() + days);
   return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
 };
 await send('POST', `${home}/routines`, { id: bins, name: 'Bins', ago: 0 });
 for (const [name, every, startsOn] of [
-  ['general waste', 1, tomorrow()],
-  ['recycling', 2, tomorrow()],
-  ['garden waste', 2, tomorrow(1)],
+  ['general waste', 1, inDays(1)],
+  ['recycling', 2, inDays(1)],
+  ['garden waste', 2, inDays(8)],
 ] as const) {
   const part = { version: randomUUID(), name, every, unit: 'week', startsOn, ago: 0 };
   await send('PUT', `${home}/routines/${bins}/parts/${randomUUID()}`, part);
 }
 await send('PUT', `${home}/routines/${bins}/reminder`, { daysBefore: 1, at: '19:00', ago: 0 });
 await send('PUT', `${home}/routines/${bins}/cut-off`, { value: '10:00', ago: 0 });
+
+/** Monthly, in three days, for two cats. There is enough for that one but not the next. */
+const [treatment, tablets] = [randomUUID(), randomUUID()];
+await send('POST', `${home}/routines`, { id: treatment, name: 'Cat treatment', ago: 0 });
+await send('PUT', `${home}/routines/${treatment}/parts/${randomUUID()}`, {
+  version: randomUUID(),
+  name: null,
+  every: 1,
+  unit: 'month',
+  startsOn: inDays(3),
+  ago: 0,
+});
+await send('POST', `${home}/tracked`, { id: tablets, name: 'Cat tablets', ago: 0 });
+for (const [question, value] of [
+  ['kind', 'buy'],
+  ['unit', 'tablet'],
+  ['holds', 6],
+] as const) {
+  await send('PUT', `${home}/items/${tablets}/answers/${question}`, { value, ago: 0 });
+}
+await send('PUT', `${home}/items/${tablets}/lead-time`, { days: 3, ago: 0 });
+for (const [name, halves] of [
+  ['Miso', 2],
+  ['Tofu', 1],
+] as const) {
+  const portion = { version: randomUUID(), itemId: tablets, name, halves, ago: 0 };
+  await send('PUT', `${home}/routines/${treatment}/portions/${randomUUID()}`, portion);
+}
+await send('POST', `${home}/items/${tablets}/count`, { id: randomUUID(), halves: 4, ago: 0 });

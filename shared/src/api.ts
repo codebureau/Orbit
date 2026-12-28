@@ -1,5 +1,6 @@
 /** What the server and the phone app say to each other. */
 
+import type { Count, Use } from './counting.ts';
 import type { Routine } from './routines.ts';
 
 export interface Person {
@@ -56,10 +57,18 @@ export interface Item {
   pack: string | null;
   packs: number | null;
   /**
-   * What Supply is estimated from: on that day there were `left` days' worth, plus `orders` just
-   * arrived. Null if nothing has ever been recorded.
+   * For something a Routine uses: what one is called, such as "tablet", how many of them are in what is
+   * bought, and what takes from it. Missing if this phone last heard from an older Orbit.
    */
-  supply: { on: string; left: number; orders: number } | null;
+  unit?: string | null;
+  holds?: number | null;
+  uses?: Use[];
+  /**
+   * What Supply is estimated from: on that day there were `left` days' worth, plus `orders` just
+   * arrived. Null if nothing has ever been recorded. `count` is instead how many there were, once
+   * known, and is what counts for something a Routine uses.
+   */
+  supply: { on: string; left: number; orders: number; count?: Count } | null;
   low: { id: string; noticedOn: string; lastsDays: number } | null;
   /** Set while it is On its way. */
   order: {

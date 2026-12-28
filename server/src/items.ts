@@ -35,7 +35,7 @@ export function registerItems(
     addedItem: boolean,
     at: Date,
   ): boolean {
-    const item = itemsOf(db, who.household.id).find((i) => i.id === itemId);
+    const item = itemsOf(db, who.household, now()).find((i) => i.id === itemId);
     if (!item) return false;
     const other = db
       .prepare(
@@ -96,7 +96,7 @@ export function registerItems(
         // A repeat of an earlier request, perhaps after it was removed, must not add it again.
         const seen = db.prepare('SELECT 1 FROM item WHERE id = ? AND household_id = ?');
         if (seen.get(given, who.household.id) || meaning(request, given) !== given) return true;
-        const known = itemsOf(db, who.household.id).find((item) => sameName(item.name, name));
+        const known = itemsOf(db, who.household, now()).find((item) => sameName(item.name, name));
         if (known) sameAs(given, who.household, known.id);
         return known !== undefined || newItem(who, given, name, before(request.body.ago));
       });
@@ -118,7 +118,7 @@ export function registerItems(
         const seen = db.prepare(`SELECT 1 FROM running_low WHERE ${OWN_LOW}`);
         const { lowId } = request.body;
         if (seen.get(lowId, who.household.id) || meaning(request, lowId) !== lowId) return true;
-        const known = itemsOf(db, who.household.id).find((item) => sameName(item.name, name));
+        const known = itemsOf(db, who.household, now()).find((item) => sameName(item.name, name));
         if (known) sameAs(request.body.id, who.household, known.id);
         if (known) return report(who, request.body.lowId, known.id, false, at);
         const added = newItem(who, request.body.id, name, at);

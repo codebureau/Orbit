@@ -71,7 +71,7 @@ export function summary(
     ({ routine, occurrence }): Line => ({
       name: routine.name,
       button: { canDo: { routineId: routine.id, on: occurrence.on } },
-      advice: adviseRoutine(routine, occurrence, today),
+      advice: adviseRoutine(routine, occurrence, today, items),
       day: occurrence.on,
     }),
   );
@@ -166,10 +166,15 @@ export function ownReminders(
 }
 
 /** The reminder at a Routine's own time, unless that day has been dealt with or no longer matters. */
-export function routineReminder(routine: Routine, on: DateOnly, clock: Clock): Message | undefined {
+export function routineReminder(
+  routine: Routine,
+  on: DateOnly,
+  clock: Clock,
+  items: Item[] = [],
+): Message | undefined {
   const [occurrence] = occurrences(routine, on, on);
   if (!occurrence || noLongerNeeded(routine, on, clock)) return undefined;
-  const { headline, detail } = adviseRoutine(routine, occurrence, clock.today);
+  const { headline, detail } = adviseRoutine(routine, occurrence, clock.today, items);
   return {
     title: `${routine.name}: ${headline}`,
     body: detail,

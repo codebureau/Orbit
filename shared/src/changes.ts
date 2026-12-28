@@ -1,11 +1,12 @@
 import type { Answers, Question } from './answers.ts';
 import type { Everything, Item } from './api.ts';
+import { type Portion, usesOf } from './counting.ts';
 import { todayIn } from './dates.ts';
 import { sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
 import type { Part, Remind, Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
-import { afterGetting, arrivedAbout } from './supply.ts';
+import { afterCounting, afterGetting, afterSaying, arrivedAbout } from './supply.ts';
 
 interface Kept {
   id: string;
@@ -21,6 +22,9 @@ export type RoutineChange = Kept & { routineId: string } & (
     /** Adds a part, or changes its pattern from today. `version` is new each time. */
     | { kind: 'setPart'; version: string; part: Omit<Part, 'until'> }
     | { kind: 'removePart'; partId: string }
+    /** What one recipient uses each time from today. `version` is new each time. */
+    | { kind: 'setPortion'; version: string; portion: Omit<Portion, 'from' | 'until'> }
+    | { kind: 'removePortion'; portionId: string }
     | { kind: 'remind'; remind: Remind }
     | { kind: 'cutOff'; value: string }
     | { kind: 'done'; doneId: string; on: string }
@@ -61,16 +65,27 @@ export type ItemChange = Kept & { itemId: string } & (
     | { kind: 'answer'; question: Question; value: Answers[Question] }
     /** What there is now will last this many days. */
     | { kind: 'left'; checkId: string; days: number }
+    /** There are this many now, in halves. */
+    | { kind: 'count'; checkId: string; halves: number }
     | { kind: 'remove' }
     | { kind: 'undoRemove'; item: Item }
   );
 
 /** Everything as it should look once `change` is sent. */
 export function applyTo(all: Everything, change: Change, timeZone: string): Everything {
-  return 'itemId' in change
-    ? { ...all, items: applyChange(all.items, change, timeZone) }
-    : { ...all, routines: applyToRoutines(all.routines, change, timeZone) };
+  if ('itemId' in change) {
+    const items = applyChange(all.items, change, timeZone);
+    // One brought back may have been taken from differently since.
+    return change.kind === 'undoRemove' ? joined({ ...all, items }) : { ...all, items };
+  }
+  return joined({ ...all, routines: applyToRoutines(all.routines, change, timeZone) });
 }
+
+/** Each Item with what the Routines take from it. */
+const joined = ({ items, routines }: Everything): Everything => ({
+  items: items.map((item) => ({ ...item, uses: usesOf(routines, item.id) })),
+  routines,
+});
 
 function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string): Routine[] {
   const edit = (update: (routine: Routine) => Partial<Routine>) =>
@@ -81,6 +96,11 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
     parts.flatMap((part) => {
       if (part.id !== partId || part.until) return [part];
       return part.startsOn < today ? [{ ...part, until: today }] : [];
+    });
+  const endingPortion = (portions: Portion[], portionId: string) =>
+    portions.flatMap((portion) => {
+      if (portion.id !== portionId || portion.until) return [portion];
+      return portion.from < today ? [{ ...portion, until: today }] : [];
     });
   switch (change.kind) {
     case 'addRoutine':
@@ -94,6 +114,7 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
           remind: null,
           cutOff: null,
           done: [],
+          portions: [],
         },
       ];
     case 'setPart':
@@ -102,6 +123,15 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
       }));
     case 'removePart':
       return edit(({ parts }) => ({ parts: ending(parts, change.partId) }));
+    case 'setPortion':
+      return edit(({ portions = [] }) => ({
+        portions: [
+          ...endingPortion(portions, change.portion.id),
+          { ...change.portion, from: today, until: null },
+        ],
+      }));
+    case 'removePortion':
+      return edit(({ portions = [] }) => ({ portions: endingPortion(portions, change.portionId) }));
     case 'remind':
       return edit(() => ({ remind: change.remind }));
     case 'cutOff':
@@ -143,6 +173,9 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
     orderLasts: null,
     pack: null,
     packs: null,
+    unit: null,
+    holds: null,
+    uses: [],
     supply: null,
     low: null,
     order: null,
@@ -242,7 +275,12 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
     case 'answer':
       return edit((item) => ({ ...item, [change.question]: change.value }));
     case 'left':
-      return edit((item) => ({ ...item, supply: { on: day, left: change.days, orders: 0 } }));
+      return edit((item) => ({ ...item, supply: afterSaying(change.days, item.uses ?? [], day) }));
+    case 'count':
+      return edit((item) => ({
+        ...item,
+        supply: afterCounting(change.halves, item.uses ?? [], day),
+      }));
     case 'remove':
       return items.filter((item) => item.id !== change.itemId);
     case 'undoRemove':

@@ -310,6 +310,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
         item.low && act({ kind: 'lasts', itemId: item.id, lowId: item.low.id, days })
       }
       onLeft={(days) => act({ kind: 'left', itemId: item.id, checkId: crypto.randomUUID(), days })}
+      onCount={(change) => act({ ...change, itemId: item.id })}
       onGotIt={() => gotIt(item)}
     />
   );
@@ -323,6 +324,16 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     if (routine && !known) return setAboutRoutine(routine);
     if (!known) store.do({ kind: 'track', itemId, name: cleanName(name) });
     setAbout({ id: itemId, name: known?.name ?? cleanName(name) });
+  }
+
+  /** Something a Routine uses. */
+  function newItem(name: string): string {
+    const known = items?.find((item) => sameName(item.name, name));
+    if (known) return known.id;
+    const itemId = crypto.randomUUID();
+    store.do({ kind: 'track', itemId, name: cleanName(name) });
+    store.do({ kind: 'answer', itemId, question: 'kind', value: 'buy' });
+    return itemId;
   }
 
   function look(next: 'cards' | 'orbit') {
@@ -369,7 +380,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     <RoutineCard
       key={routine.id}
       routine={routine}
-      doing={adviseRoutine(routine, occurrence, today)}
+      doing={adviseRoutine(routine, occurrence, today, items)}
       open={open === routine.id}
       onToggle={() => setOpen(open === routine.id ? undefined : routine.id)}
       unsent={
@@ -523,7 +534,10 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           key={shownRoutine.id}
           routine={shownRoutine}
           clock={clock}
+          items={items ?? []}
           onDo={(change) => store.do({ ...change, routineId: shownRoutine.id })}
+          onItem={(itemId, change) => store.do({ ...change, itemId })}
+          onNewItem={newItem}
           onRemove={() => {
             setAboutRoutine(undefined);
             const routineId = shownRoutine.id;

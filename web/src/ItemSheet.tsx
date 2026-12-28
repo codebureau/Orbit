@@ -5,6 +5,7 @@ import { dayName, daysFrom } from '../../shared/src/dates.ts';
 import { duration, sentence } from '../../shared/src/runningLow.ts';
 import { plan, runsOutOn } from '../../shared/src/supply.ts';
 import { Choices } from './Choices.tsx';
+import { type Counting, countSteps, unitStep } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import {
   DUE_LABEL,
@@ -29,7 +30,8 @@ const UNITS = [
 type Doing =
   | { [Q in keyof Answers]: { kind: 'answer'; question: Q; value: Answers[Q] } }[keyof Answers]
   | { kind: 'lead'; days: number }
-  | { kind: 'left'; checkId: string; days: number };
+  | { kind: 'left'; checkId: string; days: number }
+  | Counting;
 
 interface Props {
   item: Item;
@@ -139,23 +141,27 @@ function stepsFor(
       },
     ];
   }
+  // A Routine uses it, so there is no need to guess how long it lasts.
+  const used = Boolean(item.uses?.length);
+  const amounts: Step[] = used ? [unitStep(item, say), ...countSteps(item, today, say)] : [];
+  const lasts: Step = {
+    id: 'orderLasts',
+    fact: 'An order lasts about',
+    known: known(orderLasts, duration),
+    ask: (
+      <HowLong
+        label="How long does an order usually last?"
+        options={ORDER_LASTS}
+        chosen={orderLasts}
+        onChoose={(value) => say({ kind: 'answer', question: 'orderLasts', value })}
+      />
+    ),
+  };
   return [
     kindStep,
-    {
-      id: 'orderLasts',
-      fact: 'An order lasts about',
-      known: known(orderLasts, duration),
-      ask: (
-        <HowLong
-          label="How long does an order usually last?"
-          options={ORDER_LASTS}
-          chosen={orderLasts}
-          onChoose={(value) => say({ kind: 'answer', question: 'orderLasts', value })}
-        />
-      ),
-    },
+    ...(used ? amounts : [lasts]),
     // While it is Running low or On its way, that says more than this would.
-    ...(orderLasts && !item.low && !item.order
+    ...(!used && orderLasts && !item.low && !item.order
       ? [
           {
             id: 'left',

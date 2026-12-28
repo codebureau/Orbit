@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import { daysFrom } from '../../shared/src/dates.ts';
 import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
@@ -6,6 +6,7 @@ import type { Doing, Routine } from '../../shared/src/routines.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { standing, usually } from '../../shared/src/supply.ts';
 import { Choices } from './Choices.tsx';
+import { CountAsk } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import { DUE_LABEL, LEFT_LABEL, leadQuestion, leftChoices } from './questions.ts';
 
@@ -92,6 +93,8 @@ interface NeedingProps extends Common {
   onLasts: (days: number) => void;
   /** What there is will last this long, so the estimate was wrong. */
   onLeft: (days: number) => void;
+  /** The same, for something a Routine uses. */
+  onCount: ComponentProps<typeof CountAsk>['onCount'];
   onOrdered: () => void;
   onGotIt: () => void;
 }
@@ -101,6 +104,7 @@ export function NeedingCard({
   today,
   onLasts,
   onLeft,
+  onCount,
   onLead,
   onOrdered,
   onGotIt,
@@ -109,6 +113,7 @@ export function NeedingCard({
   const { open } = common;
   const local = item.leadDays === 0;
   const service = item.kind === 'service';
+  const counts = !service && Boolean(item.uses?.length);
   const [ordered, gotIt] = service ? ['Booked', 'Done'] : ['Ordered', 'Got it'];
   return (
     <Card
@@ -139,7 +144,8 @@ export function NeedingCard({
               onChoose={(day) => onLeft(daysFrom(today, day))}
             />
           )}
-          {open && !item.low && !service && (
+          {open && counts && <CountAsk item={item} onCount={onCount} />}
+          {open && !item.low && !service && !counts && (
             <Choices
               label={LEFT_LABEL}
               options={item.orderLasts ? leftChoices(item.orderLasts) : LASTS}

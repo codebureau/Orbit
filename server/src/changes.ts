@@ -2,8 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { ApiError, Everything, Household, Item } from '../../shared/src/api.ts';
 import { acting } from './auth.ts';
 import type { Db } from './db.ts';
-import { itemsOf } from './itemsOf.ts';
-import { everythingOf } from './routinesOf.ts';
+import { everythingOf, itemsOf } from './itemsOf.ts';
 
 // What every Change a phone sends has in common: it can be late, and it can be sent twice.
 
@@ -48,7 +47,7 @@ export function changesTo(db: Db, now: () => Date) {
   const answerFor = (request: FastifyRequest): Item[] | Everything => {
     const { household } = acting(request);
     if (request.headers['orbit-answer'] === 'everything') return everythingOf(db, household, now());
-    return itemsOf(db, household.id);
+    return itemsOf(db, household, now());
   };
 
   return {

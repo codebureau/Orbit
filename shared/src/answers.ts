@@ -1,26 +1,32 @@
 import type { Item } from './api.ts';
+import { MOST_HOLDS } from './counting.ts';
 import { cleanName } from './names.ts';
 
 /** What setting up an Item can ask, besides its Lead time. Each can be left unanswered. */
-export type Answers = Pick<Item, 'kind' | 'orderLasts' | 'pack' | 'packs'>;
+export type Answers = Required<
+  Pick<Item, 'kind' | 'orderLasts' | 'pack' | 'packs' | 'unit' | 'holds'>
+>;
 export type Question = keyof Answers;
+const QUESTIONS = ['kind', 'orderLasts', 'pack', 'packs', 'unit', 'holds'];
 
 export const LONGEST_ORDER_DAYS = 730;
 export const PACK_LENGTH = 40;
+export const UNIT_LENGTH = 20;
 
 const whole = (value: unknown, most: number) =>
   Number.isInteger(value) && Number(value) >= 1 && Number(value) <= most;
 
 /** The answer as it should be kept, or undefined if it isn't one. Null takes an answer back. */
 export function checkAnswer(question: string, value: unknown): string | number | null | undefined {
-  if (value === null)
-    return ['kind', 'orderLasts', 'pack', 'packs'].includes(question) ? null : undefined;
+  if (value === null) return QUESTIONS.includes(question) ? null : undefined;
   if (question === 'orderLasts') {
     return whole(value, LONGEST_ORDER_DAYS) ? Number(value) : undefined;
   }
   if (question === 'kind') return value === 'buy' || value === 'service' ? value : undefined;
   if (question === 'packs') return whole(value, 99) ? Number(value) : undefined;
-  if (question !== 'pack' || typeof value !== 'string') return undefined;
-  const pack = cleanName(value);
-  return pack && pack.length <= PACK_LENGTH ? pack : undefined;
+  if (question === 'holds') return whole(value, MOST_HOLDS) ? Number(value) : undefined;
+  const most = { pack: PACK_LENGTH, unit: UNIT_LENGTH }[question];
+  if (!most || typeof value !== 'string') return undefined;
+  const words = cleanName(value);
+  return words && words.length <= most ? words : undefined;
 }

@@ -106,6 +106,12 @@ function sendRoutineChange(send: Sending, change: RoutineChange, ago: number) {
     }
     case 'removePart':
       return send('DELETE', `${routine}/parts/${change.partId}`, { ago });
+    case 'setPortion': {
+      const { id, ...portion } = change.portion;
+      return send('PUT', `${routine}/portions/${id}`, { version: change.version, ...portion, ago });
+    }
+    case 'removePortion':
+      return send('DELETE', `${routine}/portions/${change.portionId}`, { ago });
     case 'remind':
       return send('PUT', `${routine}/reminder`, { ...change.remind, ago });
     case 'cutOff':
@@ -153,6 +159,12 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
       return send('POST', `/items/${itemId}/supply`, {
         id: change.checkId,
         days: change.days,
+        ago,
+      });
+    case 'count':
+      return send('POST', `/items/${itemId}/count`, {
+        id: change.checkId,
+        halves: change.halves,
         ago,
       });
     case 'remove':

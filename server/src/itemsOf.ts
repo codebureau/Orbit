@@ -1,12 +1,39 @@
-import type { Item } from '../../shared/src/api.ts';
+import type { Everything, Item } from '../../shared/src/api.ts';
+import { settle, type Use, usesOf } from '../../shared/src/counting.ts';
 import { type DateOnly, todayIn } from '../../shared/src/dates.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { arrivedAbout, type SupplyEvent, supplyFrom } from '../../shared/src/supply.ts';
 import type { Db } from './db.ts';
+import { type Home, partOf, portionOf, routinesOf } from './routinesOf.ts';
 
-export function itemsOf(db: Db, householdId: string): Item[] {
+export function everythingOf(db: Db, household: Home, now: Date): Everything {
+  const routines = routinesOf(db, household, now);
+  return { items: itemsOf(db, household, now, routines), routines };
+}
+
+export function itemsOf(
+  db: Db,
+  household: Home,
+  now: Date,
+  routines = routinesOf(db, household, now),
+): Item[] {
+  const { id: householdId } = household;
+  const today = todayIn(household.timeZone, now);
   const events = supplyEvents(db, householdId);
   const past = pastAnswers(db, householdId);
+  const takers = everyUse(db, household);
+  function supplyNow(id: string): Item['supply'] {
+    const own = takers.get(id) ?? [];
+    const uses = usesBy(own);
+    const supply = supplyFrom(
+      events.get(id) ?? [],
+      (at) => answersAt(past.get(id), at),
+      uses,
+      (at) => usesBy(own, at),
+    );
+    // Worked out to today, so the phone needn't know what the Routines were like before.
+    return supply?.count ? { ...supply, count: settle(supply.count, uses, today) } : supply;
+  }
   return db
     .prepare(
       `SELECT item.id, item.name, item.lead_days,
@@ -33,6 +60,8 @@ export function itemsOf(db: Db, householdId: string): Item[] {
         orderLasts = null,
         pack = null,
         packs = null,
+        unit = null,
+        holds = null,
       } = JSON.parse(String(row.answers));
       return {
         id,
@@ -43,7 +72,10 @@ export function itemsOf(db: Db, householdId: string): Item[] {
         orderLasts,
         pack,
         packs,
-        supply: supplyFrom(events.get(id) ?? [], (at) => answersAt(past.get(id), at)),
+        unit,
+        holds,
+        uses: usesOf(routines, id),
+        supply: supplyNow(id),
         low:
           row.low_id === null
             ? null
@@ -64,6 +96,49 @@ export function itemsOf(db: Db, householdId: string): Item[] {
     });
 }
 
+interface Taker {
+  parts: Use['parts'];
+  portions: Use['portions'];
+  done: { on: DateOnly; at: string }[];
+}
+
+/** With only what had been done by then, if that is asked. */
+const usesBy = (takers: Taker[], by?: string): Use[] =>
+  takers.map(({ parts, portions, done }) => ({
+    parts,
+    portions,
+    done: done.filter(({ at }) => !by || at <= by).map(({ on }) => on),
+  }));
+
+/** Everything any Routine ever took from each Item, including Routines since changed or removed. */
+function everyUse(db: Db, { id: householdId, timeZone }: Home): Map<string, Taker[]> {
+  const takers = new Map<string, Taker[]>();
+  const rows = (from: string, routineId: unknown) =>
+    db.prepare(`SELECT * FROM ${from} WHERE routine_id = ?`).all(String(routineId));
+  for (const routine of db
+    .prepare(
+      `SELECT id, removed_at FROM routine WHERE household_id = ?
+         AND id IN (SELECT routine_id FROM routine_portion)`,
+    )
+    .all(householdId)) {
+    const gone = routine.removed_at && todayIn(timeZone, new Date(String(routine.removed_at)));
+    const parts = rows('routine_part', routine.id)
+      .map(partOf)
+      .map((part) => (gone ? { ...part, until: earlier(part.until, String(gone)) } : part));
+    const done = rows('routine_done', routine.id)
+      .filter(({ undone_at }) => undone_at === null)
+      .map((one) => ({ on: String(one.on_date), at: String(one.done_at) }));
+    const portions = rows('routine_portion', routine.id).map(portionOf);
+    for (const itemId of new Set(portions.map((portion) => portion.itemId))) {
+      const own = portions.filter((portion) => portion.itemId === itemId);
+      takers.set(itemId, [...(takers.get(itemId) ?? []), { parts, portions: own, done }]);
+    }
+  }
+  return takers;
+}
+
+const earlier = (day: DateOnly | null, other: DateOnly) => (day && day < other ? day : other);
+
 type Past = { question: string; value: unknown; setAt: string }[];
 
 /** Every answer each Item has had, oldest first. */
@@ -72,7 +147,7 @@ function pastAnswers(db: Db, householdId: string): Map<string, Past> {
   for (const { item_id, question, value, set_at } of db
     .prepare(
       `SELECT past_answer.* FROM past_answer JOIN item ON item.id = item_id
-       WHERE household_id = ? AND removed_at IS NULL AND question IN ('orderLasts', 'kind')
+       WHERE household_id = ? AND removed_at IS NULL AND question IN ('orderLasts', 'kind', 'packs', 'holds')
        ORDER BY set_at`,
     )
     .all(householdId)) {
@@ -83,11 +158,16 @@ function pastAnswers(db: Db, householdId: string): Map<string, Past> {
   return past;
 }
 
-function answersAt(past: Past = [], at: string): Pick<Item, 'orderLasts' | 'kind'> {
+function answersAt(
+  past: Past = [],
+  at: string,
+): Pick<Item, 'orderLasts' | 'kind' | 'packs' | 'holds'> {
   const then = past.filter(({ setAt }) => setAt <= at);
   return {
     orderLasts: null,
     kind: null,
+    packs: null,
+    holds: null,
     ...Object.fromEntries(then.map(({ question, value }) => [question, value])),
   };
 }
@@ -141,7 +221,12 @@ function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
     'SELECT supply_check.* FROM supply_check JOIN item ON item.id = item_id WHERE 1 = 1',
   )) {
     const [day, at] = [String(check.said_on), String(check.said_at)];
-    add(check.item_id, { day, at, kind: 'left', days: Number(check.days) });
+    add(
+      check.item_id,
+      check.halves === null
+        ? { day, at, kind: 'left', days: Number(check.days) }
+        : { day, at, kind: 'count', halves: Number(check.halves) },
+    );
   }
   return events;
 }

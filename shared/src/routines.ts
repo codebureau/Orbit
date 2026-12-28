@@ -1,3 +1,5 @@
+import type { Item } from './api.ts';
+import { type Portion, portionNames } from './counting.ts';
 import { addDays, type Clock, type DateOnly, dayName, daysFrom } from './dates.ts';
 import { duration, sentence } from './runningLow.ts';
 
@@ -6,7 +8,7 @@ const STAYS_DAYS = 3;
 /** The Daily summary, in minutes after midnight. */
 export const SUMMARY_AT = 8 * 60;
 /** Far enough ahead to find the next of anything. */
-const LONGEST_GAP_DAYS = 800;
+export const LONGEST_GAP_DAYS = 800;
 
 export type Unit = 'day' | 'week' | 'month';
 export const LONGEST_EVERY: Record<Unit, number> = { day: 60, week: 52, month: 24 };
@@ -33,6 +35,8 @@ export interface Routine {
   cutOff: string | null;
   /** The days it was for, not when it was done. Only recent ones. */
   done: DateOnly[];
+  /** What it uses each time. Missing if this phone last heard from an older Orbit. */
+  portions?: Portion[];
 }
 
 export interface Remind {
@@ -145,16 +149,26 @@ export interface Doing {
 }
 
 /** What to tell someone about one that is for doing now. */
-export function adviseRoutine(routine: Routine, { on, parts }: Occurrence, today: DateOnly): Doing {
+export function adviseRoutine(
+  routine: Routine,
+  { on, parts }: Occurrence,
+  today: DateOnly,
+  items: Pick<Item, 'id' | 'unit'>[] = [],
+): Doing {
   const what = partNames(parts);
   const day = dayName(on, today);
   const headline =
     on < today ? `${what ? `${what}, ` : ''}was due ${day}` : `${what} ${day}`.trim();
   const { cutOff } = routine;
-  if (cutOff && cutOff !== 'never') {
-    return { headline, detail: `Until about ${timeName(cutOff)}${on === today ? '' : ` ${day}`}.` };
-  }
-  return { headline, detail: '' };
+  const amounts = portionNames(routine, on, items);
+  const until =
+    cutOff && cutOff !== 'never'
+      ? `Until about ${timeName(cutOff)}${on === today ? '' : ` ${day}`}.`
+      : '';
+  return {
+    headline,
+    detail: [amounts && `${sentence(amounts)}.`, until].filter(Boolean).join(' '),
+  };
 }
 
 /** Where it stands, in a few words. */

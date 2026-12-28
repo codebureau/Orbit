@@ -45,7 +45,7 @@ export function planReminders(db: Db, now: Date): void {
     for (const { kind, minutesLeft } of dueNow(zone, now)) {
       transaction(db, () => {
         if (!decide(db, person, household, kind, today)) return;
-        const items = itemsOf(db, household);
+        const items = itemsOf(db, { id: household, timeZone: zone }, now);
         const about =
           kind === 'summary' ? [null] : items.map((item) => nudge(item, today) && item.id);
         const expires = new Date(now.getTime() + minutesLeft * 60_000);
@@ -175,7 +175,7 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
       const household = { id: String(row.household_id), timeZone: String(row.time_zone) };
       const time = clockIn(household.timeZone, now);
       const { today } = time;
-      const items = itemsOf(db, household.id);
+      const items = itemsOf(db, household, now);
       const routines = routinesOf(db, household, now);
       const routine = routines.find(({ id }) => id === row.routine_id);
       const item = items.find(({ id }) => id === row.item_id);
@@ -190,7 +190,7 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
           return summary(items, today, askedFor, new Set(asking), doing);
         },
         nudge: () => item && nudge(item, today, askedFor),
-        routine: () => routine && routineReminder(routine, String(row.on_date), time),
+        routine: () => routine && routineReminder(routine, String(row.on_date), time, items),
       }[row.kind as ReminderKind]();
       const [reminderId, deviceId] = [String(row.id), String(row.device_id)];
       let showing = false;

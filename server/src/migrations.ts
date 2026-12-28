@@ -269,4 +269,24 @@ export const migrations: readonly string[] = [
   -- When it was dismissed or replaced on that device, so it is not cleared from there later.
   ALTER TABLE reminder_device ADD COLUMN gone_at TEXT;
   `,
+  // 14: Portions, in halves. Changing one ends a row and adds another, like a Routine's pattern.
+  `
+  CREATE TABLE routine_portion (
+    version TEXT PRIMARY KEY,
+    routine_id TEXT NOT NULL REFERENCES routine (id),
+    portion_id TEXT NOT NULL,
+    name TEXT,
+    item_id TEXT NOT NULL REFERENCES item (id),
+    halves INTEGER NOT NULL,
+    from_on TEXT NOT NULL,
+    set_at TEXT NOT NULL,
+    set_by TEXT NOT NULL REFERENCES person (id),
+    until_on TEXT,
+    ended_at TEXT,
+    ended_by TEXT REFERENCES person (id)
+  ) STRICT;
+  CREATE INDEX routine_portion_routine ON routine_portion (routine_id);
+  -- Set if someone said how many there were, rather than for how long.
+  ALTER TABLE supply_check ADD COLUMN halves INTEGER;
+  `,
 ];

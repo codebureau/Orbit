@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ApiError } from '../../shared/src/api.ts';
+import { MOST_PORTION_HALVES } from '../../shared/src/counting.ts';
 import { isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { isPattern, isTime } from '../../shared/src/routines.ts';
@@ -63,11 +64,35 @@ export function registerRoutines(
   );
 
   /** Ends the part as it was, unless something newer has been said about it. */
-  function end(routineId: string, partId: string, at: Date, today: string, personId: string) {
+  function end(
+    what: 'part' | 'portion',
+    routineId: string,
+    partId: string,
+    at: Date,
+    today: string,
+    personId: string,
+  ) {
     db.prepare(
-      `UPDATE routine_part SET until_on = ?, ended_at = ?, ended_by = ?
-       WHERE routine_id = ? AND part_id = ? AND until_on IS NULL AND set_at <= ?`,
+      `UPDATE routine_${what} SET until_on = ?, ended_at = ?, ended_by = ?
+       WHERE routine_id = ? AND ${what}_id = ? AND until_on IS NULL AND set_at <= ?`,
     ).run(today, at.toISOString(), personId, routineId, partId, orJustAfter(at));
+  }
+
+  /** A late change never replaces a newer one, nor brings back what was removed since. */
+  function tooLate(
+    what: 'part' | 'portion',
+    version: string,
+    routineId: string,
+    partId: string,
+    at: Date,
+  ): boolean {
+    const row = db
+      .prepare(
+        `SELECT 1 FROM routine_${what} WHERE version = ?
+           OR (routine_id = ? AND ${what}_id = ? AND max(set_at, coalesce(ended_at, '')) > ?)`,
+      )
+      .get(version, routineId, partId, orJustAfter(at));
+    return row !== undefined;
   }
 
   app.put<{
@@ -104,16 +129,8 @@ export function registerRoutines(
       const { partId } = request.params;
       const at = before(request.body.ago);
       transaction(db, () => {
-        const seen = db.prepare('SELECT 1 FROM routine_part WHERE version = ?').get(version);
-        // A late change never replaces a newer one, nor brings back a part removed since.
-        const newer = db
-          .prepare(
-            `SELECT 1 FROM routine_part
-             WHERE routine_id = ? AND part_id = ? AND max(set_at, coalesce(ended_at, '')) > ?`,
-          )
-          .get(routineId, partId, orJustAfter(at));
-        if (seen || newer) return;
-        end(routineId, partId, at, todayIn(household.timeZone, at), person.id);
+        if (tooLate('part', version, routineId, partId, at)) return;
+        end('part', routineId, partId, at, todayIn(household.timeZone, at), person.id);
         db.prepare(
           `INSERT INTO routine_part (version, routine_id, part_id, name, every, unit, starts_on, set_at, set_by)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -141,7 +158,80 @@ export function registerRoutines(
       const routineId = current(request);
       const at = before(request.body.ago);
       if (routineId) {
-        end(routineId, request.params.partId, at, todayIn(household.timeZone, at), person.id);
+        end(
+          'part',
+          routineId,
+          request.params.partId,
+          at,
+          todayIn(household.timeZone, at),
+          person.id,
+        );
+      }
+      return answer(request, reply, routineId !== undefined);
+    },
+  );
+
+  /** What one recipient uses each time, from the day it was said. */
+  app.put<{
+    Params: { routineId: string; portionId: string };
+    Body: { version: string; name: string | null; itemId: string; halves: number; ago: number };
+  }>(
+    `${base}/routines/:routineId/portions/:portionId`,
+    {
+      schema: body({
+        version: id,
+        name,
+        itemId: id,
+        halves: { type: 'integer', minimum: 1, maximum: MOST_PORTION_HALVES },
+        ago,
+      }),
+    },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const { version, halves } = request.body;
+      const called = request.body.name === null ? null : cleanName(request.body.name);
+      if (called === '') return reply.code(400).send(wrong);
+      const routineId = current(request);
+      const item = db
+        .prepare(`SELECT id FROM item WHERE ${OWN} AND removed_at IS NULL`)
+        .get(meaning(request, request.body.itemId), household.id);
+      if (!routineId || !item) return answer(request, reply, false);
+      const { portionId } = request.params;
+      const at = before(request.body.ago);
+      const today = todayIn(household.timeZone, at);
+      transaction(db, () => {
+        if (tooLate('portion', version, routineId, portionId, at)) return;
+        end('portion', routineId, portionId, at, today, person.id);
+        db.prepare(
+          `INSERT INTO routine_portion
+             (version, routine_id, portion_id, name, item_id, halves, from_on, set_at, set_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          version,
+          routineId,
+          portionId,
+          called,
+          String(item.id),
+          halves,
+          today,
+          at.toISOString(),
+          person.id,
+        );
+      });
+      return answer(request, reply, true);
+    },
+  );
+
+  app.delete<{ Params: { routineId: string; portionId: string }; Body: { ago: number } }>(
+    `${base}/routines/:routineId/portions/:portionId`,
+    { schema: body({ ago }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const routineId = current(request);
+      const at = before(request.body.ago);
+      if (routineId) {
+        const today = todayIn(household.timeZone, at);
+        end('portion', routineId, request.params.portionId, at, today, person.id);
       }
       return answer(request, reply, routineId !== undefined);
     },

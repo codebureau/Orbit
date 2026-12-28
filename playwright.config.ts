@@ -26,6 +26,7 @@ export default defineConfig({
         'setting-up.spec.ts',
         'orbit.spec.ts',
         'routines.spec.ts',
+        'portions.spec.ts',
         'notifications.spec.ts',
       ],
       dependencies: ['setup'],
@@ -66,6 +67,12 @@ export default defineConfig({
       name: 'routines',
       testMatch: 'routines.spec.ts',
       dependencies: ['orbit'],
+      use: { storageState: 'test-results/.signed-in.json' },
+    },
+    {
+      name: 'portions',
+      testMatch: 'portions.spec.ts',
+      dependencies: ['routines'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
     {
