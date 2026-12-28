@@ -22,7 +22,8 @@ The canonical, tool-agnostic rules for any coding agent in this repo. Read first
    write code that assumes there is only one of either.
 6. **Thinnest change that reaches a visible outcome.** Don't build what a later milestone needs.
 7. **Fluid, not tabular.** Screens follow "Look and feel" in `docs/requirements.md`: cards and plain
-   sentences, one-tap actions, no tables or long forms.
+   sentences, one-tap actions, no tables or long forms. Build them from the parts in
+   [`docs/design.md`](docs/design.md).
 
 ## The invented sample household
 

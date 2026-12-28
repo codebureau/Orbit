@@ -39,6 +39,8 @@ type Doing =
 interface Props {
   item: Item;
   today: string;
+  /** The one question to ask, if not all of it. */
+  only?: string;
   onDo: (change: Doing) => void;
   /** It turns out to be a Routine, so it starts again as one. */
   onRoutine: () => void;
@@ -53,6 +55,7 @@ interface Props {
 export function ItemSheet({
   item,
   today,
+  only,
   onDo,
   onRoutine,
   onHistory,
@@ -65,18 +68,19 @@ export function ItemSheet({
     <Steps
       title={item.name}
       plan={plan(item, today)}
+      only={only}
       steps={(answered) => {
         const say = (...changes: Doing[]) => {
           answered();
           for (const change of changes) onDo(change);
         };
         return [
-          ...stepsFor(item, today, onRoutine, say),
           noteStep(
             item.note,
             (value) => say({ kind: 'answer', question: 'note', value }),
             answered,
           ),
+          ...stepsFor(item, today, onRoutine, say),
         ];
       }}
       onHistory={onHistory}

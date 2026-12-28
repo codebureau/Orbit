@@ -1,0 +1,68 @@
+# Design language
+
+How Orbit looks and behaves, so that each new screen is made of the same few parts. "Look and feel" in
+[`requirements.md`](requirements.md) says what it should be like to use. This says how that is done.
+
+## Every piece of text has one job
+
+If two jobs look alike, a screen turns into a sea of words. Each of these has its own look:
+
+| Job | Looks like | Example |
+|---|---|---|
+| **Say what is happening** | Large and bold | Cat litter: order today |
+| **Explain it** | Softer colour, regular weight | Runs out about Friday. |
+| **Someone's own words** (a Note) | Full colour, regular weight | The unscented one |
+| **Ask** | Full colour, bold, close to its answers | How long will it last? |
+| **Answer** | Light button, medium weight | A few days · A week |
+| **The answer now** | The same, with an outline | A week |
+| **Do the thing** | Solid dark button, bold | Ordered |
+| **Go somewhere else** | Full width, outlined, with an arrow | Everything · 14 things › |
+| **Step back or put aside** | No background, softer colour | Change, Skip |
+
+- **Solid dark is only for the thing to do.** One on a card or panel. Never for something chosen.
+- **Orange is only for what needs someone,** and for Running low.
+- A question sits closer to its answers than to whatever came before it.
+- If a new piece of text fits none of these jobs, it probably isn't needed.
+
+The switch between Cards and Orbit is the one exception: a small solid mark shows which it is.
+
+## Cards
+
+- The likely next action is first.
+- **The pencil opens everything about it.** It is on every card, in both views, in the same corner.
+- **Change opens a few quick answers in place:** what is likely to be different this time, and the Note.
+- What can be seen on a card can be changed from there, without going through Everything.
+
+## Panels
+
+- They slide up from the bottom, over the screen that opened them, and closing goes back to it.
+- **The way out is at the top and stays there:** a cross. Dragging the top down or tapping outside does the
+  same, unless something typed would be lost.
+- A panel opened for one question closes once it is answered.
+
+## Glyphs
+
+| Glyph | Always means |
+|---|---|
+| Cross | Close this panel |
+| Pencil | Change anything about this |
+| Arrow down | More of this, here. It turns over once open |
+| Arrow right | Goes somewhere else |
+
+- A small set, each with one meaning, in `web/src/Glyph.tsx`. Add one only for something common that is
+  already done in several places.
+- **Alone only for the cross and the pencil.** Anywhere else a glyph goes with words. Every button has a
+  name that a screen reader can say.
+
+## The panel behind someone's name
+
+It is for who is signed in and their devices, including this one's notifications. It is not a place for
+whatever has no home. The first real preference that isn't about those gets a Settings panel, and
+anything here that belongs in it moves there.
+
+## Always
+
+- Light and dark, 320 px wide, and text at twice the size.
+- A thumb needs 44 px, even where what it taps looks smaller.
+- Nothing is said by colour alone.
+- Movement explains where something went, and respects reduced-motion settings.

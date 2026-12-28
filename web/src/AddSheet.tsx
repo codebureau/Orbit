@@ -20,14 +20,7 @@ export function AddSheet({ onName, onClose }: Props) {
         <label className="field">
           Something to keep track of
           <span className="hint">You buy it, it needs doing, or it’s done on set days.</span>
-          <input
-            name="name"
-            required
-            maxLength={60}
-            autoComplete="off"
-            // biome-ignore lint/a11y/noAutofocus: the only thing here to do
-            autoFocus
-          />
+          <input name="name" required maxLength={60} autoComplete="off" data-first />
         </label>
         <button className="primary" type="submit">
           Add

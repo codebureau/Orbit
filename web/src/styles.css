@@ -222,7 +222,10 @@ button {
   width: 100%;
   max-width: 34rem;
   margin: auto auto 0;
-  padding: 1.75rem 1.25rem max(1.25rem, env(safe-area-inset-bottom));
+  /* What it scrolls to stays clear of the top, which doesn't scroll. */
+  scroll-padding-top: 5rem;
+  overscroll-behavior: contain;
+  padding: 0 1.25rem max(1.25rem, env(safe-area-inset-bottom));
   border: 0;
   border-radius: 1.75rem 1.75rem 0 0;
   background: var(--card);
@@ -241,9 +244,17 @@ button {
 }
 
 .sheet h2 {
+  display: -webkit-box;
+  flex: 1 1 6rem;
+  overflow: hidden;
   margin: 0;
+  /* Room for the tails of letters, which would be cut off. */
+  padding-bottom: 0.125rem;
   overflow-wrap: anywhere;
   font-size: 1.5rem;
+  line-height: 1.25;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .new-code {
@@ -261,6 +272,67 @@ button {
 
 .cards {
   grid-row: 2;
+}
+
+.glyph {
+  flex: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Only a glyph, with room around it for a thumb. */
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  color: var(--ink-soft);
+}
+
+/* In the corner, taking no more height than the words beside it. */
+.card .icon {
+  margin: -0.75rem -0.75rem -0.625rem 0;
+}
+
+.quiet .glyph {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0 -0.375rem 0 0.25rem;
+  vertical-align: -0.1875rem;
+}
+
+[aria-expanded="true"] > .glyph.open {
+  rotate: 180deg;
+}
+
+/* The way to somewhere else. Its edge says it can be tapped, without looking like an answer. */
+.way {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.75rem;
+  width: 100%;
+  padding: 0.625rem 0.875rem 0.625rem 1.125rem;
+  border: 1.5px solid var(--ring);
+  border-radius: 1.25rem;
+  font-weight: 600;
+  text-align: start;
+}
+
+.way span {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.way .glyph {
+  margin-inline-start: auto;
 }
 
 .cards > h1 {
@@ -285,7 +357,15 @@ button {
   background: var(--card);
 }
 
+.card header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
 .card h3 {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: 1.3125rem;
   line-height: 1.2;
@@ -367,31 +447,34 @@ button {
 .chip {
   max-width: 100%;
   background: var(--chip);
-  font-weight: 600;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
-.chip[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--paper);
+/* Chosen, or open. Never solid: that is only for the one thing to do. */
+.chip[aria-pressed="true"],
+.chip[aria-expanded="true"] {
+  box-shadow: inset 0 0 0 2px var(--ink);
+  font-weight: 650;
 }
 
 .quiet {
   color: var(--ink-soft);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .choices {
   min-width: 0;
-  margin: 0.875rem 0 0;
+  margin: 1.125rem 0 0;
   padding: 0;
   border: 0;
 }
 
+/* A question stands out from what explains, and sits closer to its answers than to what came before. */
 .choices legend {
   margin-bottom: 0.5rem;
   padding: 0;
-  color: var(--ink-soft);
+  font-weight: 600;
 }
 
 /* Only a question, so it takes little room. */
@@ -569,11 +652,6 @@ button {
   margin-top: 0.5rem;
 }
 
-.asks .chip[aria-expanded="true"] {
-  background: var(--ink);
-  color: var(--paper);
-}
-
 /* Something known, that can be tapped to change it. */
 .fact {
   display: flex;
@@ -656,12 +734,32 @@ button {
   width: 0;
 }
 
+/* Stays put, so the way out is never lost. Dragging it down closes the sheet. */
 .sheet header {
+  position: sticky;
+  z-index: 2;
+  top: 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 0.5rem;
+  margin-inline: -1.25rem;
+  padding: 1.25rem 0.75rem 0.5rem 1.25rem;
+  background: var(--card);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.sheet header::before {
+  content: "";
+  position: absolute;
+  top: 0.5rem;
+  left: 50%;
+  width: 2.5rem;
+  height: 0.25rem;
+  border-radius: 1rem;
+  background: var(--ring);
+  translate: -50%;
 }
 
 .sheet .version {
@@ -670,8 +768,7 @@ button {
 }
 
 .all-items {
-  display: block;
-  margin: 1rem auto 0;
+  margin-top: 1.5rem;
 }
 
 .unseen {
@@ -719,6 +816,8 @@ button {
 
 .view .chip[aria-pressed="true"] {
   background: var(--ink);
+  box-shadow: none;
+  color: var(--paper);
 }
 
 .sky {

@@ -1,5 +1,6 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Sheet } from './Sheet.tsx';
+import { Way } from './Way.tsx';
 
 /** Something that can be said about an Item or a Routine. `known` is missing until it has been. */
 export interface Step {
@@ -13,6 +14,8 @@ interface Props {
   title: string;
   /** What Orbit will do with the answers so far. */
   plan: string;
+  /** Only this one, from somewhere it can be seen. Answering it, or leaving it, goes back there. */
+  only?: string;
   /** `answered` is to be called with each answer, so the next question can follow. */
   steps: (answered: () => void) => Step[];
   onHistory: () => void;
@@ -31,6 +34,7 @@ interface Props {
 export function Steps({
   title,
   plan,
+  only,
   steps: stepsFor,
   onHistory,
   onRename,
@@ -39,12 +43,12 @@ export function Steps({
   onClose,
 }: Props) {
   const [skipped, setSkipped] = useState<string[]>([]);
-  const [changing, setChanging] = useState<string>();
+  const [changing, setChanging] = useState(only);
   const top = useRef<HTMLParagraphElement>(null);
   const question = useRef<HTMLDivElement>(null);
 
   const steps: Step[] = [
-    ...stepsFor(() => setChanging(undefined)),
+    ...stepsFor(only ? onClose : () => setChanging(undefined)),
     {
       id: 'name',
       fact: 'Called',
@@ -79,9 +83,11 @@ export function Steps({
 
   return (
     <Sheet title={title} onClose={onClose}>
-      <p ref={top} role="status" tabIndex={-1}>
-        {plan}
-      </p>
+      {!only && (
+        <p ref={top} role="status" tabIndex={-1}>
+          {plan}
+        </p>
+      )}
       {problem && (
         <p className="problem" role="alert">
           {problem}
@@ -94,6 +100,7 @@ export function Steps({
             className="quiet"
             type="button"
             onClick={() => {
+              if (only) return onClose();
               setChanging(undefined);
               if (!changing) setSkipped([...skipped, step.id]);
             }}
@@ -103,19 +110,21 @@ export function Steps({
         </div>
       )}
       {steps
-        .filter(({ id, known }) => id !== at && (known || skipped.includes(id)))
+        .filter(({ id, known }) => !only && id !== at && (known || skipped.includes(id)))
         .map(({ id, fact, known }) => (
           <button key={id} className="fact" type="button" onClick={() => setChanging(id)}>
             <span>{fact}</span>
             <strong>{known ?? 'Not said yet'}</strong>
           </button>
         ))}
-      <button className="quiet" type="button" onClick={onHistory}>
-        What has happened
-      </button>
-      <button className="quiet" type="button" onClick={onRemove}>
-        Remove
-      </button>
+      {!only && (
+        <>
+          <Way onGo={onHistory}>What has happened</Way>
+          <button className="quiet" type="button" onClick={onRemove}>
+            Remove
+          </button>
+        </>
+      )}
     </Sheet>
   );
 }

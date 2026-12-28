@@ -180,7 +180,7 @@ test('one thing on set days, with no Cut-off, stays a few days and fits in large
 test('a Routine can be removed, and that can be undone', async ({ page }) => {
   await page.goto('/');
   await card(page, 'Water plants').getByRole('button', { name: 'Change' }).click();
-  await card(page, 'Water plants').getByRole('button', { name: 'Set up' }).click();
+  await card(page, 'Water plants').getByRole('button', { name: 'Edit' }).click();
   await pick(page, 'Remove');
   await expect(card(page, 'Water plants')).toBeHidden();
   await page.getByRole('button', { name: 'Undo' }).click();
@@ -205,7 +205,7 @@ test('in the Orbit view a Routine circles with everything else, with the same ac
   await page.getByRole('button', { name: 'Orbit', exact: true }).click();
   const sky = page.getByRole('group', { name: /circling home/ });
   await sky.getByRole('button', { name: /^Bins/ }).click();
-  await expect(card(page, 'Bins').getByRole('button', { name: 'Set up' })).toBeVisible();
+  await expect(card(page, 'Bins').getByRole('button', { name: 'Edit' })).toBeVisible();
   const water = sky.getByRole('button', { name: /^Water plants/ });
   await water.click();
   await expect(card(page, 'Bins')).toBeHidden();
