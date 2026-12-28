@@ -41,6 +41,7 @@ import { RoutineSheet } from './RoutineSheet.tsx';
 import { load, save } from './saved.ts';
 import { Store, type View } from './store.ts';
 import { ignoreSecondTap } from './taps.ts';
+import { Way } from './Way.tsx';
 
 const VIEWS = [
   { value: 'cards', label: 'Cards' },
@@ -92,6 +93,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const [cameLast, setCameLast] = useState<string>();
   /** The Item whose sheet is open. */
   const [about, setAbout] = useState<Pick<Item, 'id' | 'name'>>();
+  /** Only its note, from its card. */
+  const [only, setOnly] = useState<'note'>();
   const [aboutRoutine, setAboutRoutine] = useState<Pick<Routine, 'id' | 'name'>>();
   /** What has happened, to one Item or Routine or to everything. */
   const [history, setHistory] = useState<{ of?: { id: string; name: string } }>();
@@ -295,7 +298,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     unsent: problem !== undefined && waiting.some((c) => 'itemId' in c && c.itemId === item.id),
     onLead: (days: number) =>
       act(leadChanges(item, days, today).map((each) => ({ ...each, itemId: item.id }))),
-    onSetUp: () => setAbout(item),
+    onEdit: (one?: 'note') => {
+      setOnly(one);
+      setAbout(item);
+    },
   });
 
   function ordered({ id: itemId, name, kind }: Item) {
@@ -406,6 +412,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     setPlace(compact ? { id } : undefined);
   }
   function closeAbout() {
+    setOnly(undefined);
     setAbout(undefined);
     setAboutRoutine(undefined);
     setHistory(undefined);
@@ -442,7 +449,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     setView(next);
   }
 
-  const anything = (items?.length ?? 0) + routines.length > 0;
+  const count = (items?.length ?? 0) + routines.length;
+  const anything = count > 0;
   const circling = view === 'orbit' && items && anything;
   const sky = circling ? orbit({ items, routines }, clock, picked) : { planets: [], more: 0 };
   const chosen = [...(items ?? []), ...routines].find(({ id }) => id === picked) ?? sky.planets[0];
@@ -460,7 +468,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
         item={item}
         today={today}
         onReport={() => reportItem(item)}
-        onSetUp={() => setAbout(item)}
+        onEdit={() => setAbout(item)}
       />
     );
   }
@@ -497,7 +505,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       unsent={
         problem !== undefined && waiting.some((c) => 'routineId' in c && c.routineId === routine.id)
       }
-      onSetUp={() => setAboutRoutine(routine)}
+      onEdit={(one) => {
+        setOnly(one);
+        setAboutRoutine(routine);
+      }}
       occurrence={occurrence}
       today={today}
       onDone={() => done(routine, occurrence)}
@@ -518,7 +529,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           key={id}
           routine={routine}
           clock={clock}
-          onSetUp={() => setAboutRoutine(routine)}
+          onEdit={() => setAboutRoutine(routine)}
         />
       )
     );
@@ -538,9 +549,11 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const quiet = needing.length + coming.length + due.length === 0;
 
   const allItems = (
-    <button className="quiet all-items" type="button" onClick={() => setListing(true)}>
-      Everything
-    </button>
+    <div className="all-items">
+      <Way hint={count === 1 ? 'One thing' : `${count} things`} onGo={() => setListing(true)}>
+        Everything
+      </Way>
+    </div>
   );
 
   return (
@@ -664,6 +677,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           key={about?.id}
           item={shown}
           today={today}
+          only={only}
           onDo={(change) => store.do({ ...change, itemId: shown.id })}
           onRoutine={() => {
             const routineId = crypto.randomUUID();
@@ -700,6 +714,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           routine={shownRoutine}
           clock={clock}
           items={items ?? []}
+          only={only}
           onDo={(change) => store.do({ ...change, routineId: shownRoutine.id })}
           onItem={(itemId, change) => store.do({ ...change, itemId })}
           onNewItem={newItem}

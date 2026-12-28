@@ -11,6 +11,7 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     ...devices['Pixel 7'],
+    trace: 'retain-on-failure',
     // The Household takes its zone from the phone that sets it up, so every test uses the same one.
     timezoneId: 'Australia/Sydney',
   },
@@ -32,6 +33,7 @@ export default defineConfig({
         'timing.spec.ts',
         'compact.spec.ts',
         'notes.spec.ts',
+        'panels.spec.ts',
         'notifications.spec.ts',
       ],
       dependencies: ['setup'],
@@ -109,6 +111,12 @@ export default defineConfig({
       name: 'notes',
       testMatch: 'notes.spec.ts',
       dependencies: ['compact'],
+      use: { storageState: 'test-results/.signed-in.json' },
+    },
+    {
+      name: 'panels',
+      testMatch: 'panels.spec.ts',
+      dependencies: ['notes'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
     {

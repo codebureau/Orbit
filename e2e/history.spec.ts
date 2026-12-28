@@ -169,6 +169,8 @@ test('a Routine’s past day can be said to be done after all, and not done', as
 test('who an order is from and what it cost: said, remembered and changed', async ({
   page,
 }, info) => {
+  // Many steps, each waiting out the pause after a tap.
+  test.setTimeout(20_000);
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/');
   const { households } = await (await page.request.get('/api/session')).json();

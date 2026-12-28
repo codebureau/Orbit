@@ -6,6 +6,7 @@ import { sentence } from '../../shared/src/runningLow.ts';
 import { standing } from '../../shared/src/supply.ts';
 import { type Compactness, CompactSwitch } from './Compact.tsx';
 import { Sheet } from './Sheet.tsx';
+import { Way } from './Way.tsx';
 
 interface Props extends Compactness {
   items: Item[];
@@ -70,9 +71,7 @@ export function ItemsSheet({
           </button>
         ))}
       </div>
-      <button className="quiet" type="button" onClick={onHistory}>
-        What has happened
-      </button>
+      <Way onGo={onHistory}>What has happened</Way>
     </Sheet>
   );
 }

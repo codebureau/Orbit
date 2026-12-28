@@ -143,7 +143,11 @@ for (const scale of [100, 200]) {
     await send('POST', `/items/${id}/orders`, { id: order, ago: 3 * 86400 });
     await send('PUT', `/orders/${order}/arrived`, { daysAgo: 1, ago: 0 });
     await page.goto('/');
-    await page.addStyleTag({ content: `html { font-size: ${scale}% !important }` });
+    // Wide letters, as some phones have.
+    await page.addStyleTag({
+      content: `html { font-size: ${scale}% !important } :root, :root * { font-family: Verdana, 'DejaVu Sans' !important }`,
+    });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
     await history(page, `Extraordinarily absorbent litter ${scale}`);
     await change(page, 'Arrived');
     await page.screenshot({ path: info.outputPath('fits.png') });

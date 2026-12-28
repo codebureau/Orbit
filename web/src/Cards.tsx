@@ -16,6 +16,7 @@ import { type Asked, Asks } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
 import { CountAsk } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
+import { Glyph } from './Glyph.tsx';
 import { Note } from './Note.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
 import { factAsks } from './OrderFacts.tsx';
@@ -35,14 +36,34 @@ interface CardProps {
   name: string;
   headline: string;
   detail: string;
+  /** What to show of its note. */
   note?: string | null;
+  /** Whether it has one, shown or not. */
+  noted: boolean;
   open: boolean;
   /** Asking something without being opened. */
   asking?: boolean;
   /** Something about it is still only on this phone. */
   unsent: boolean;
   onToggle: () => void;
-  onSetUp: () => void;
+  /** Everything about it, or only the one question. */
+  onEdit: (only?: 'note') => void;
+}
+
+/** What it is, with the way to change anything about it. */
+function Top({
+  name,
+  children,
+  onEdit,
+}: Pick<CardProps, 'name' | 'onEdit'> & { children: ReactNode }) {
+  return (
+    <header>
+      <h3>{children}</h3>
+      <button className="icon" type="button" aria-label={`Edit: ${name}`} onClick={() => onEdit()}>
+        <Glyph of="edit" />
+      </button>
+    </header>
+  );
 }
 
 /** One Item. `questions` sit above the buttons; the likely next action comes first in `actions`. */
@@ -52,7 +73,18 @@ function Card({
   actions,
   ...props
 }: CardProps & { id: string; questions: ReactNode; actions: ReactNode }) {
-  const { name, headline, detail, note, open, asking = false, unsent, onToggle, onSetUp } = props;
+  const {
+    name,
+    headline,
+    detail,
+    note,
+    noted,
+    open,
+    asking = false,
+    unsent,
+    onToggle,
+    onEdit,
+  } = props;
   const element = useRef<HTMLElement>(null);
 
   // A card that has just grown may be under the button at the bottom.
@@ -68,9 +100,9 @@ function Card({
       aria-label={name}
       style={{ viewTransitionName: `item-${id}` }}
     >
-      <h3>
+      <Top name={name} onEdit={onEdit}>
         {name}: {headline}
-      </h3>
+      </Top>
       {detail && <p>{detail}</p>}
       <Note name={name} note={note} />
       {unsent && <p className="unsent">Not sent yet</p>}
@@ -78,8 +110,13 @@ function Card({
       <div className="row">
         {actions}
         {open && (
-          <button className="chip" type="button" aria-label={`Set up: ${name}`} onClick={onSetUp}>
-            Set up
+          <button
+            className="chip"
+            type="button"
+            aria-label={`${noted ? 'Change the note' : 'Add a note'}: ${name}`}
+            onClick={() => onEdit('note')}
+          >
+            {noted ? 'Change the note' : 'Add a note'}
           </button>
         )}
         <button
@@ -90,13 +127,14 @@ function Card({
           onClick={onToggle}
         >
           {open ? 'Close' : 'Change'}
+          <Glyph of="open" />
         </button>
       </div>
     </section>
   );
 }
 
-type Common = Pick<CardProps, 'open' | 'unsent' | 'onToggle' | 'onSetUp'> & {
+type Common = Pick<CardProps, 'open' | 'unsent' | 'onToggle' | 'onEdit'> & {
   onLead: (days: number) => void;
 };
 
@@ -135,6 +173,7 @@ export function NeedingCard({
       headline={item.advice.headline}
       detail={[item.advice.detail, usually(item), lastFrom(item)].filter(Boolean).join(' ')}
       note={item.note}
+      noted={Boolean(item.note)}
       {...common}
       questions={
         <>
@@ -278,6 +317,7 @@ export function ComingCard({
       {...item.waiting}
       // Something bought is only waited for. A service still has to happen.
       note={service ? item.note : null}
+      noted={Boolean(item.note)}
       {...common}
       asking={asking && late}
       questions={
@@ -316,7 +356,7 @@ export function ComingCard({
   );
 }
 
-interface RoutineProps extends Pick<CardProps, 'open' | 'unsent' | 'onToggle' | 'onSetUp'> {
+interface RoutineProps extends Pick<CardProps, 'open' | 'unsent' | 'onToggle' | 'onEdit'> {
   routine: Routine;
   doing: Doing;
   occurrence: Occurrence;
@@ -340,6 +380,7 @@ export function RoutineCard({
       id={routine.id}
       name={routine.name}
       note={routine.note}
+      noted={Boolean(routine.note)}
       {...doing}
       {...common}
       questions={
@@ -365,27 +406,18 @@ export function RoutineCard({
 export function RestingRoutineCard({
   routine,
   clock,
-  onSetUp,
+  onEdit,
 }: {
   routine: Routine;
   clock: Clock;
-  onSetUp: () => void;
+  onEdit: () => void;
 }) {
   return (
     <section className="card" aria-label={routine.name}>
-      <h3>
+      <Top name={routine.name} onEdit={onEdit}>
         {routine.name}: {routineStanding(routine, clock)}
-      </h3>
-      <div className="row">
-        <button
-          className="chip"
-          type="button"
-          aria-label={`Set up: ${routine.name}`}
-          onClick={onSetUp}
-        >
-          Set up
-        </button>
-      </div>
+      </Top>
+      <Note name={routine.name} note={routine.note} />
     </section>
   );
 }
@@ -394,27 +426,20 @@ interface RestingProps {
   item: Item;
   today: string;
   onReport: () => void;
-  onSetUp: () => void;
+  onEdit: () => void;
 }
 
 /** Something that needs nothing now. Only the Orbit view shows one. */
-export function RestingCard({ item, today, onReport, onSetUp }: RestingProps) {
+export function RestingCard({ item, today, onReport, onEdit }: RestingProps) {
   return (
     <section className="card" aria-label={item.name}>
-      <h3>
+      <Top name={item.name} onEdit={onEdit}>
         {item.name}: {standing(item, today)}
-      </h3>
+      </Top>
+      <Note name={item.name} note={item.note} />
       <div className="row">
         <button
           className="chip"
-          type="button"
-          aria-label={`Set up: ${item.name}`}
-          onClick={onSetUp}
-        >
-          Set up
-        </button>
-        <button
-          className="quiet"
           type="button"
           aria-label={`${item.kind === 'service' ? 'Needed soon' : 'Running low'}: ${item.name}`}
           onClick={onReport}

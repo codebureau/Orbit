@@ -43,6 +43,8 @@ interface Props {
   routine: Routine;
   clock: Clock;
   items: Item[];
+  /** The one question to ask, if not all of it. */
+  only?: string;
   onDo: (change: Doing) => void;
   onItem: (itemId: string, change: Counting) => void;
   /** Something to buy that Orbit doesn't know yet. Answers with its id. */
@@ -87,6 +89,7 @@ export function RoutineSheet({
   routine,
   clock,
   items,
+  only,
   onDo,
   onItem,
   onNewItem,
@@ -109,6 +112,7 @@ export function RoutineSheet({
     <Steps
       title={routine.name}
       plan={routinePlan(routine, clock)}
+      only={only}
       steps={(answered) => {
         const say = (change: Doing) => {
           answered();
@@ -120,8 +124,9 @@ export function RoutineSheet({
         };
         const steps = stepsFor(routine, clock, turns, sayTurns, say);
         const note = noteStep(routine.note, (value) => say({ kind: 'note', value }), answered);
-        if (!routine.parts.some(({ until }) => !until)) return [...steps, note];
+        if (!routine.parts.some(({ until }) => !until)) return [note, ...steps];
         return [
+          note,
           ...steps,
           ...usingSteps({
             routine,
@@ -145,7 +150,6 @@ export function RoutineSheet({
               onItem(itemId, change);
             },
           }),
-          note,
         ];
       }}
       onHistory={onHistory}

@@ -74,8 +74,9 @@ built around that moment.
 
 ### Notes
 
-- An Item or a Routine can have a Note. It is added where the thing is set up, and never asked for.
-- It shows on the card when something needs ordering, booking or doing. A Service keeps it while Booked.
+- An Item or a Routine can have a Note. It is added from its card or where it is set up, and never asked for.
+- It shows on the card when something needs ordering, booking or doing, and when it is picked in Orbit
+  with nothing to do. A Service keeps it while Booked.
   A long one is cut short until tapped. A web address in it can be tapped.
 - It is never put in a notification, which others may see.
 
@@ -112,6 +113,8 @@ built around that moment.
 Anything recorded offline is saved on the phone and sent later. Sending twice never records twice.
 
 ## Look and feel
+
+[`design.md`](design.md) says how each of these is done: what text, buttons, panels and glyphs look like.
 
 Existing products are the reference points. Grocy is capable but tabular and rigid, which is what to
 avoid. OneHaus is closer to the right feel. Donetick handles recurrence well but frames everything as
