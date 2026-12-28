@@ -245,13 +245,14 @@ button {
 
 .sheet h2 {
   display: -webkit-box;
-  flex: 1 1 6rem;
+  flex: 1 1 5.5rem;
   overflow: hidden;
   margin: 0;
   /* Room for the tails of letters, which would be cut off. */
   padding-bottom: 0.125rem;
   overflow-wrap: anywhere;
-  font-size: 1.5rem;
+  /* Large text stays large, but no word is broken for want of room. */
+  font-size: min(1.5rem, 8.75vw);
   line-height: 1.25;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -750,6 +751,24 @@ button {
   user-select: none;
 }
 
+/* What is beside the title goes under it where there is little room. */
+.sheet header > div {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  min-width: 0;
+}
+
+/* A thumb is the same size however large the text is. */
+.sheet header .icon {
+  width: 48px;
+  height: 48px;
+  align-self: flex-start;
+  margin-top: calc((min(1.5rem, 8.75vw) * 1.25 - 48px) / 2);
+}
+
 .sheet header::before {
   content: "";
   position: absolute;
@@ -964,4 +983,9 @@ button {
   .circling::before {
     transition: none;
   }
+}
+
+.sheet header .chip {
+  padding-inline: 0.75rem;
+  white-space: nowrap;
 }

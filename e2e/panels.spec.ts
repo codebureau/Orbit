@@ -105,3 +105,28 @@ test('nothing typed is lost to a stray drag or tap', async ({ page }) => {
   await sheet(page).getByRole('button', { name: 'Close' }).click();
   await expect(sheet(page)).toHaveCount(0);
 });
+
+test('a panel’s top stays readable with large, wide letters', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/');
+  await page.addStyleTag({
+    content:
+      "html { font-size: 200% !important } :root, :root * { font-family: Verdana, 'DejaVu Sans' !important }",
+  });
+  await page.getByRole('button', { name: 'Everything' }).click();
+  for (const name of ['Everything', 'What has happened']) {
+    if (name !== 'Everything') await sheet(page).getByRole('button', { name }).click();
+    await expect(sheet(page)).toHaveAccessibleName(name);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled' });
+    const top = sheet(page).locator('header');
+    // Neither is squeezed until it takes a line for every letter.
+    const { height = 0 } = (await top.boundingBox()) ?? {};
+    expect(height).toBeLessThan(260);
+    const compact = await top.getByRole('button', { name: 'Compact' }).boundingBox();
+    expect(compact?.width).toBeGreaterThan(compact?.height ?? 0);
+    const cross = await top.getByRole('button', { name: 'Close' }).boundingBox();
+    expect((cross?.x ?? 0) + (cross?.width ?? 0)).toBeLessThanOrEqual(320);
+    expect(cross?.width).toBeGreaterThanOrEqual(44);
+  }
+});

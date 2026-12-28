@@ -55,10 +55,12 @@ export function Sheet({ title, aside, children, onClose }: Props) {
           if (dialog.current) dragDown(dialog.current, event.nativeEvent, close);
         }}
       >
-        <h2 id="sheet-title" tabIndex={-1}>
-          {title}
-        </h2>
-        {aside}
+        <div>
+          <h2 id="sheet-title" tabIndex={-1}>
+            {title}
+          </h2>
+          {aside}
+        </div>
         <button className="icon" type="button" aria-label="Close" onClick={close}>
           <Glyph of="close" />
         </button>
