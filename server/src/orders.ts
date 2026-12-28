@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { ApiError, Household, Person } from '../../shared/src/api.ts';
-import { isDate, todayIn } from '../../shared/src/dates.ts';
+import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { arrivalDay, dealsWith } from '../../shared/src/onItsWay.ts';
 import { checkFact, MOST_PAST } from '../../shared/src/past.ts';
 import { arrivedAbout } from '../../shared/src/supply.ts';
@@ -330,31 +330,50 @@ export function registerOrders(
                   )
                   .get(itemId)?.at,
               );
-        const other = db
+        const dayOf = (time: unknown) => todayIn(by.household.timeZone, new Date(String(time)));
+        const today = dayOf(at);
+        const known = JSON.stringify(knew.map((one) => meaning(request, one)));
+        const arrivals = db
           .prepare(
-            `SELECT id FROM item_order WHERE item_id = ?1 AND undone_at IS NULL
-               AND arrived_at IS NOT NULL AND (coalesce(arrived_on, arrived_about) > ?2
-                 OR (coalesce(arrived_on, arrived_about) = ?2 AND arrived_at > ?3))
-               AND id NOT IN (SELECT value FROM json_each(?4))
-             ORDER BY arrived_at DESC LIMIT 1`,
+            `SELECT id, coalesce(arrived_on, arrived_about) AS day, arrived_at AS at FROM item_order
+             WHERE item_id = ? AND undone_at IS NULL AND arrived_at IS NOT NULL
+               AND id NOT IN (SELECT value FROM json_each(?))`,
           )
-          .get(itemId, since, checked, JSON.stringify(knew.map((one) => meaning(request, one))));
-        if (other) {
-          sameAs(given, by.household, String(other.id));
+          .all(itemId, known);
+        const reports = db
+          .prepare(
+            `SELECT id, got_at AS at FROM running_low
+             WHERE item_id = ? AND undone_at IS NULL AND got_at IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM item_order
+                 WHERE low_id = running_low.id AND item_order.undone_at IS NULL)`,
+          )
+          .all(itemId);
+        // The nearest to when this was got. There may have been others since.
+        const [same] = [
+          ...arrivals.map((one) => ({
+            id: String(one.id),
+            at: String(one.at),
+            day: String(one.day),
+            report: false,
+          })),
+          ...reports.map((one) => ({
+            id: String(one.id),
+            at: String(one.at),
+            day: dayOf(one.at),
+            report: true,
+          })),
+        ]
+          .filter(({ day, at: time }) => day > since || (day === since && time > checked))
+          .map((one) => ({
+            ...one,
+            days: Math.abs(daysFrom(one.day, today)),
+            ms: Math.abs(at.getTime() - new Date(one.at).getTime()),
+          }))
+          .sort((a, b) => a.days - b.days || a.ms - b.ms);
+        if (same && !same.report) {
+          sameAs(given, by.household, same.id);
           return true;
         }
-        const reported = db
-          .prepare(
-            `SELECT id, got_at FROM running_low WHERE item_id = ? AND undone_at IS NULL AND got_at IS NOT NULL
-               AND NOT EXISTS (SELECT 1 FROM item_order
-                 WHERE low_id = running_low.id AND item_order.undone_at IS NULL)
-             ORDER BY got_at DESC`,
-          )
-          .all(itemId)
-          .find(({ got_at }) => {
-            const day = todayIn(by.household.timeZone, new Date(String(got_at)));
-            return day > since || (day === since && String(got_at) > checked);
-          });
         // Arrived from the start, so it never meets the rule of one On its way at a time.
         db.prepare(
           `INSERT INTO item_order (id, item_id, ordered_on, ordered_at, ordered_by, arrived_at, got)
@@ -368,12 +387,9 @@ export function registerOrders(
           at.toISOString(),
         );
         arrive(given, 0, at, by);
-        if (reported) {
+        if (same) {
           // Both dealt with the same report, so together they count once, and either can be undone.
-          db.prepare('UPDATE item_order SET low_id = ? WHERE id = ?').run(
-            String(reported.id),
-            given,
-          );
+          db.prepare('UPDATE item_order SET low_id = ? WHERE id = ?').run(String(same.id), given);
         }
         return true;
       });
