@@ -9,6 +9,7 @@ import { registerItems } from './items.ts';
 import { registerOrders } from './orders.ts';
 import type { Send } from './push.ts';
 import { registerPush } from './pushRoutes.ts';
+import { registerRoutines } from './routines.ts';
 import { registerSetup } from './setup.ts';
 
 export interface AppOptions {
@@ -60,6 +61,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerItems(app, { db, now });
   registerOrders(app, { db, now });
   registerSetup(app, { db, now });
+  registerRoutines(app, { db, now });
   registerPush(app, { db, now, send: options.send ?? (async () => 'failed') });
 
   const root = options.staticDir ? resolve(options.staticDir) : undefined;

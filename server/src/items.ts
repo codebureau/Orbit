@@ -20,9 +20,9 @@ export function registerItems(
 ): void {
   const base = '/api/households/:householdId';
 
-  const { answer, before, meaning, sameAs, withdraw } = changesTo(db, now);
+  const { answer, answerFor, before, meaning, sameAs, withdraw } = changesTo(db, now);
 
-  app.get(`${base}/items`, async (request) => itemsOf(db, acting(request).household.id));
+  app.get(`${base}/items`, async (request) => answerFor(request));
 
   /**
    * Reports an Item Running low, unless it already is, or this report has been seen before, or it was

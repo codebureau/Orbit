@@ -61,3 +61,22 @@ async function estimated(
 await estimated('Bin bags', 60, 8, 3); // Order within the week.
 await estimated('Window clean', 84, 18, 14, 'service'); // Book within the week.
 await item('Light bulbs', 14, 2, 'ordered'); // On its way, and late.
+
+/** Whatever day it is, collected tomorrow. */
+const bins = randomUUID();
+const tomorrow = (weeks = 0) => {
+  const day = new Date();
+  day.setDate(day.getDate() + 1 + 7 * weeks);
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+};
+await send('POST', `${home}/routines`, { id: bins, name: 'Bins', ago: 0 });
+for (const [name, every, startsOn] of [
+  ['general waste', 1, tomorrow()],
+  ['recycling', 2, tomorrow()],
+  ['garden waste', 2, tomorrow(1)],
+] as const) {
+  const part = { version: randomUUID(), name, every, unit: 'week', startsOn, ago: 0 };
+  await send('PUT', `${home}/routines/${bins}/parts/${randomUUID()}`, part);
+}
+await send('PUT', `${home}/routines/${bins}/reminder`, { daysBefore: 1, at: '19:00', ago: 0 });
+await send('PUT', `${home}/routines/${bins}/cut-off`, { value: '10:00', ago: 0 });

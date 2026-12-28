@@ -1,0 +1,120 @@
+import { expect, type Page, test } from '@playwright/test';
+
+test.describe.configure({ mode: 'serial' });
+test.use({ serviceWorkers: 'block' });
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const card = (page: Page, name: string) => page.getByRole('region', { name });
+const sheet = (page: Page) => page.getByRole('dialog');
+const pick = (page: Page, name: string) =>
+  sheet(page).getByRole('button', { name, exact: true }).click();
+/** The Household is in Sydney, whatever zone the computer running this is in. */
+const day = (from: number) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(
+    new Date(Date.now() + from * DAY_MS),
+  );
+
+async function add(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await sheet(page).getByLabel('Something to keep track of').fill(name);
+  await pick(page, 'Add');
+  await pick(page, 'Something done on set days');
+}
+
+async function part(page: Page, name: string, every: string, on: string) {
+  await sheet(page).getByLabel('What is one of the parts?').fill(name);
+  await pick(page, 'Next');
+  await pick(page, every);
+  await sheet(page).getByLabel(`When is ${name} next?`).fill(on);
+  await pick(page, 'Save');
+}
+
+test('parts that take turns are set up one question at a time, then done with one tap', async ({
+  page,
+}, info) => {
+  await page.goto('/');
+  await add(page, 'Bins');
+  await pick(page, 'Parts take turns');
+  await part(page, 'general waste', 'Every week', day(1));
+  await part(page, 'recycling', 'Every two weeks', day(1));
+  await pick(page, 'At 7pm the day before');
+  await page.screenshot({ path: info.outputPath('setting-up.png'), animations: 'disabled' });
+  await pick(page, 'About 10am');
+  await expect(sheet(page).getByRole('status')).toHaveText('General waste and recycling tomorrow.');
+  await page.screenshot({ path: info.outputPath('all-known.png'), animations: 'disabled' });
+  await pick(page, 'Close');
+
+  const bins = card(page, 'Bins');
+  await expect(bins).toContainText('Until about 10am tomorrow.');
+  await page.screenshot({ path: info.outputPath('home.png'), animations: 'disabled' });
+  await bins.getByRole('button', { name: 'Done' }).click();
+  await expect(bins).toBeHidden();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(bins).toBeVisible();
+  await page.waitForTimeout(450); // Any sooner, in the same place, is the second half of a double tap.
+  await bins.getByRole('button', { name: 'Done' }).click();
+  await expect(bins).toBeHidden();
+  await page.reload();
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await expect(sheet(page).getByRole('button', { name: /Bins/ })).toContainText('General waste');
+});
+
+test('a wrong day can be put right, and a part removed', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await sheet(page).getByRole('button', { name: /Bins/ }).click();
+  await sheet(page)
+    .getByRole('button', { name: /^Recycling/ })
+    .click();
+  await sheet(page).getByLabel('What is it called?').fill('recycling');
+  await pick(page, 'Next');
+  await pick(page, 'Every four weeks');
+  await sheet(page).getByLabel('When is recycling next?').fill(day(8));
+  await pick(page, 'Save');
+  await expect(sheet(page).getByRole('button', { name: /^Recycling/ })).toContainText(
+    'Every four weeks',
+  );
+  await expect(sheet(page).getByRole('status')).toContainText('general waste and recycling');
+  await sheet(page)
+    .getByRole('button', { name: /^Recycling/ })
+    .click();
+  await pick(page, 'Remove recycling');
+  await expect(sheet(page).getByRole('status')).not.toContainText('recycling');
+});
+
+test('one thing on set days, with no Cut-off, stays a few days and fits in large text', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/');
+  await page.addStyleTag({ content: 'html { font-size: 200% !important }' });
+  await add(page, 'Water plants');
+  await pick(page, 'Always the same');
+  await pick(page, 'Something else');
+  await sheet(page).getByLabel('Every how many?').fill('10');
+  await pick(page, 'Days');
+  await pick(page, 'Next');
+  await sheet(page).getByLabel('When is it next?').fill(day(0));
+  await pick(page, 'Save');
+  await pick(page, 'Another time');
+  await sheet(page).getByLabel('What time?').fill('07:30');
+  expect(await sheet(page).evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);
+  await pick(page, 'Save');
+  await pick(page, 'No, keep it for a few days');
+  await expect(sheet(page).getByRole('button', { name: /reminds you/ })).toContainText('7:30am');
+  await pick(page, 'Close');
+  await expect(card(page, 'Water plants')).toContainText('today');
+  await page.clock.install({ time: Date.now() + 2 * DAY_MS });
+  await page.goto('/');
+  await expect(card(page, 'Water plants')).toContainText('was due');
+});
+
+test('a Routine can be removed, and that can be undone', async ({ page }) => {
+  await page.goto('/');
+  await card(page, 'Water plants').getByRole('button', { name: 'Change' }).click();
+  await card(page, 'Water plants').getByRole('button', { name: 'Set up' }).click();
+  await pick(page, 'Remove');
+  await expect(card(page, 'Water plants')).toBeHidden();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(card(page, 'Water plants')).toBeVisible();
+});

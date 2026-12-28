@@ -1,5 +1,7 @@
 /** What the server and the phone app say to each other. */
 
+import type { Routine } from './routines.ts';
+
 export interface Person {
   id: string;
   name: string;
@@ -66,6 +68,12 @@ export interface Item {
     /** The day given for it, such as an appointment. Without one, the Lead time is used. */
     expectedOn: string | null;
   } | null;
+}
+
+/** Everything a Household keeps track of. */
+export interface Everything {
+  items: Item[];
+  routines: Routine[];
 }
 
 export interface PushState {

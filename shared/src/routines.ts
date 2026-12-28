@@ -1,0 +1,198 @@
+import { addDays, type Clock, type DateOnly, dayName, daysFrom } from './dates.ts';
+import { duration, sentence } from './runningLow.ts';
+
+/** Without a Cut-off, it stays this many days after its own, or until the next one comes up. */
+const STAYS_DAYS = 3;
+/** Far enough ahead to find the next of anything. */
+const LONGEST_GAP_DAYS = 800;
+
+export type Unit = 'day' | 'week' | 'month';
+export const LONGEST_EVERY: Record<Unit, number> = { day: 60, week: 52, month: 24 };
+
+/** Something that comes round at its own frequency: the whole Routine, or one part of a Rotation. */
+export interface Part {
+  id: string;
+  /** Null if the Routine is always the same thing. */
+  name: string | null;
+  every: number;
+  unit: Unit;
+  startsOn: DateOnly;
+  /** The first day it no longer applies, because the pattern was changed. */
+  until: DateOnly | null;
+}
+
+export interface Routine {
+  id: string;
+  name: string;
+  parts: Part[];
+  /** `at` null is in the Daily summary. Null until someone says, which is that day's summary. */
+  remind: Remind | null;
+  /** When it stops mattering, on the day itself: a time such as "10:00", or "never". */
+  cutOff: string | null;
+  /** The days it was for, not when it was done. Only recent ones. */
+  done: DateOnly[];
+}
+
+export interface Remind {
+  daysBefore: number;
+  at: string | null;
+}
+
+/** One time the Routine comes round, with the parts due then. */
+export interface Occurrence {
+  on: DateOnly;
+  parts: Part[];
+}
+
+/** A date with no time, so clocks changing never moves it. The 31st is the last day of a short month. */
+function addMonths(date: DateOnly, months: number): DateOnly {
+  const [year = 0, month = 1, day = 1] = date.split('-').map(Number);
+  const last = new Date(Date.UTC(year, month - 1 + months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month - 1 + months, Math.min(day, last)))
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** Counted from the day it started, so doing one late never moves the next. */
+function dayOf({ startsOn, every, unit }: Part, turn: number): DateOnly {
+  if (unit === 'month') return addMonths(startsOn, every * turn);
+  return addDays(startsOn, every * turn * (unit === 'week' ? 7 : 1));
+}
+
+function daysOf(part: Part, from: DateOnly, to: DateOnly): DateOnly[] {
+  const days: DateOnly[] = [];
+  const shortest = part.every * { day: 1, week: 7, month: 31 }[part.unit];
+  let turn = Math.max(0, Math.floor(daysFrom(part.startsOn, from) / shortest));
+  for (let day = dayOf(part, turn); day <= to; day = dayOf(part, turn)) {
+    if (day >= from && (!part.until || day < part.until)) days.push(day);
+    turn += 1;
+  }
+  return days;
+}
+
+/** Every time it comes round from one day to another, both included, soonest first. */
+export function occurrences(
+  { parts }: Pick<Routine, 'parts'>,
+  from: DateOnly,
+  to: DateOnly,
+): Occurrence[] {
+  const due = new Map<DateOnly, Part[]>();
+  for (const part of parts) {
+    for (const day of daysOf(part, from, to)) due.set(day, [...(due.get(day) ?? []), part]);
+  }
+  return [...due]
+    .map(([on, those]) => ({ on, parts: those }))
+    .sort((a, b) => a.on.localeCompare(b.on));
+}
+
+/** The next day any of these come round. */
+export const nextDay = (parts: Part[], from: DateOnly): DateOnly | undefined =>
+  occurrences({ parts }, from, addDays(from, LONGEST_GAP_DAYS))[0]?.on;
+
+/** The one to do now, if there is one. The latest wins: an older one is then Not confirmed. */
+export function dueNow(routine: Routine, { today, minutes }: Clock): Occurrence | undefined {
+  const { remind, cutOff, done } = routine;
+  const ahead = addDays(today, remind?.daysBefore ?? 0);
+  const ends = cutOff && cutOff !== 'never' ? minutesOf(cutOff) : undefined;
+  const from = ends === undefined ? addDays(today, -STAYS_DAYS) : today;
+  const latest = occurrences(routine, from, ahead).at(-1);
+  if (!latest || done.includes(latest.on)) return undefined;
+  if (ends !== undefined && latest.on === today && minutes >= ends) return undefined;
+  return latest;
+}
+
+/** The next one that isn't for doing yet, and hasn't been done early. */
+export function upNext(routine: Routine, clock: Clock): Occurrence | undefined {
+  const current = dueNow(routine, clock)?.on;
+  const from = clock.today;
+  return occurrences(routine, from, addDays(from, LONGEST_GAP_DAYS)).find(
+    ({ on }) => on !== current && !routine.done.includes(on) && !over(routine, on, clock),
+  );
+}
+
+function over({ cutOff }: Routine, on: DateOnly, { today, minutes }: Clock): boolean {
+  return on === today && Boolean(cutOff) && cutOff !== 'never' && minutes >= minutesOf(cutOff);
+}
+
+export function minutesOf(time: string | null): number {
+  const [hours = 0, minutes = 0] = (time ?? '').split(':').map(Number);
+  return hours * 60 + minutes;
+}
+
+/** "7pm", "7:30am", "midday". */
+export function timeName(time: string): string {
+  const total = minutesOf(time);
+  if (total === 12 * 60) return 'midday';
+  const [hours, minutes] = [Math.floor(total / 60), total % 60];
+  const past = minutes ? `:${String(minutes).padStart(2, '0')}` : '';
+  return `${hours % 12 || 12}${past}${hours < 12 ? 'am' : 'pm'}`;
+}
+
+/** "general waste and recycling", or nothing if it is always the same thing. */
+export function partNames(parts: Part[]): string {
+  const names = parts.flatMap(({ name }) => name ?? []);
+  const last = names.pop();
+  if (last === undefined) return '';
+  return names.length > 0 ? `${names.join(', ')} and ${last}` : last;
+}
+
+export interface Doing {
+  headline: string;
+  detail: string;
+}
+
+/** What to tell someone about one that is for doing now. */
+export function adviseRoutine(routine: Routine, { on, parts }: Occurrence, today: DateOnly): Doing {
+  const what = partNames(parts);
+  const day = dayName(on, today);
+  const headline =
+    on < today ? `${what ? `${what}, ` : ''}was due ${day}` : `${what} ${day}`.trim();
+  const { cutOff } = routine;
+  if (cutOff && cutOff !== 'never') {
+    return { headline, detail: `Until about ${timeName(cutOff)}${on === today ? '' : ` ${day}`}.` };
+  }
+  return { headline, detail: '' };
+}
+
+/** Where it stands, in a few words. */
+export function routineStanding(routine: Routine, clock: Clock): string {
+  const now = dueNow(routine, clock);
+  if (now) return adviseRoutine(routine, now, clock.today).headline;
+  const next = upNext(routine, clock);
+  if (!next) return 'not set up yet';
+  const what = partNames(next.parts);
+  return `${what ? `${what} ` : 'next '}${dayName(next.on, clock.today)}`;
+}
+
+/** What Orbit will do with what it knows, so the answers can be seen to matter. */
+export function routinePlan(routine: Routine, clock: Clock): string {
+  const now = dueNow(routine, clock);
+  if (now) return `${sentence(adviseRoutine(routine, now, clock.today).headline)}.`;
+  const next = upNext(routine, clock);
+  if (!next) return 'Say how often it comes round, and Orbit can tell you when it’s time.';
+  const what = partNames(next.parts);
+  const { daysBefore = 0, at = null } = routine.remind ?? {};
+  const day = addDays(next.on, -daysBefore);
+  const when =
+    day <= clock.today
+      ? 'today'
+      : `on ${dayName(day, clock.today)}`.replace('on tomorrow', 'tomorrow');
+  return `Next is ${what ? `${what}, ` : ''}${dayName(next.on, clock.today)}. Orbit will bring it up ${when}${at ? ` at ${timeName(at)}` : ''}.`;
+}
+
+/** "Every week", "Every two weeks". */
+export function everyName({ every, unit }: Pick<Part, 'every' | 'unit'>): string {
+  if (every === 1) return `Every ${unit}`;
+  if (unit === 'day') return `Every ${every} days`;
+  const words = duration(every * (unit === 'week' ? 7 : 30));
+  return `Every ${words.endsWith(`${unit}s`) ? words : `${every} ${unit}s`}`;
+}
+
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const isTime = (value: unknown): value is string =>
+  typeof value === 'string' && TIME.test(value);
+
+export function isPattern(every: number, unit: string): unit is Unit {
+  const most = LONGEST_EVERY[unit as Unit];
+  return Number.isInteger(every) && every >= 1 && most !== undefined && every <= most;
+}

@@ -1,0 +1,281 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { ApiError } from '../../shared/src/api.ts';
+import { isDate, todayIn } from '../../shared/src/dates.ts';
+import { cleanName, sameName } from '../../shared/src/names.ts';
+import { isPattern, isTime } from '../../shared/src/routines.ts';
+import { acting, body, text } from './auth.ts';
+import { ago, changesTo, id, orJustAfter } from './changes.ts';
+import { type Db, transaction } from './db.ts';
+import { routinesOf } from './routinesOf.ts';
+
+const OWN = 'id = ? AND household_id = ?';
+export const PART_NAME_LENGTH = 40;
+const name = { type: 'string', nullable: true, maxLength: PART_NAME_LENGTH };
+
+/** Setting up Routines, and saying one has been done. */
+export function registerRoutines(
+  app: FastifyInstance,
+  { db, now }: { db: Db; now: () => Date },
+): void {
+  const base = '/api/households/:householdId';
+  const { answer, before, meaning, sameAs } = changesTo(db, now);
+  const wrong = { error: 'not_an_answer' } satisfies ApiError;
+
+  /** The Routine's id, if it is this Household's and still kept track of. */
+  const current = (request: FastifyRequest<{ Params: { routineId: string } }>) => {
+    const own = [meaning(request, request.params.routineId), acting(request).household.id];
+    const row = db
+      .prepare(`SELECT id FROM routine WHERE ${OWN} AND removed_at IS NULL`)
+      .get(...own);
+    return row && String(row.id);
+  };
+
+  /** A name already in use means that Routine. */
+  app.post<{ Body: { id: string; name: string; ago: number } }>(
+    `${base}/routines`,
+    { schema: body({ id, name: text(60), ago }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const given = request.body.id;
+      const called = cleanName(request.body.name);
+      if (!called) return reply.code(400).send({ error: 'no_name' } satisfies ApiError);
+      const at = before(request.body.ago);
+      const found = transaction(db, () => {
+        // A repeat of an earlier request, perhaps after it was removed, must not add it again.
+        const seen = db.prepare(`SELECT 1 FROM routine WHERE ${OWN}`).get(given, household.id);
+        if (seen || meaning(request, given) !== given) return true;
+        const known = routinesOf(db, household, now()).find((one) => sameName(one.name, called));
+        if (known) {
+          sameAs(given, household, known.id);
+          return true;
+        }
+        return (
+          db
+            .prepare(
+              `INSERT INTO routine (id, household_id, name, created_at, created_by)
+               VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+            )
+            .run(given, household.id, called, at.toISOString(), person.id).changes > 0
+        );
+      });
+      return answer(request, reply, found);
+    },
+  );
+
+  /** Ends the part as it was, unless something newer has been said about it. */
+  function end(routineId: string, partId: string, at: Date, today: string, personId: string) {
+    db.prepare(
+      `UPDATE routine_part SET until_on = ?, ended_at = ?, ended_by = ?
+       WHERE routine_id = ? AND part_id = ? AND until_on IS NULL AND set_at <= ?`,
+    ).run(today, at.toISOString(), personId, routineId, partId, orJustAfter(at));
+  }
+
+  app.put<{
+    Params: { routineId: string; partId: string };
+    Body: {
+      version: string;
+      name: string | null;
+      every: number;
+      unit: string;
+      startsOn: string;
+      ago: number;
+    };
+  }>(
+    `${base}/routines/:routineId/parts/:partId`,
+    {
+      schema: body({
+        version: id,
+        name,
+        every: { type: 'integer' },
+        unit: { type: 'string' },
+        startsOn: { type: 'string' },
+        ago,
+      }),
+    },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const { version, every, unit, startsOn } = request.body;
+      const called = request.body.name === null ? null : cleanName(request.body.name);
+      if (!isPattern(every, unit) || !isDate(startsOn) || called === '') {
+        return reply.code(400).send(wrong);
+      }
+      const routineId = current(request);
+      if (!routineId) return answer(request, reply, false);
+      const { partId } = request.params;
+      const at = before(request.body.ago);
+      transaction(db, () => {
+        const seen = db.prepare('SELECT 1 FROM routine_part WHERE version = ?').get(version);
+        // A late change never replaces a newer one, nor brings back a part removed since.
+        const newer = db
+          .prepare(
+            `SELECT 1 FROM routine_part
+             WHERE routine_id = ? AND part_id = ? AND max(set_at, coalesce(ended_at, '')) > ?`,
+          )
+          .get(routineId, partId, orJustAfter(at));
+        if (seen || newer) return;
+        end(routineId, partId, at, todayIn(household.timeZone, at), person.id);
+        db.prepare(
+          `INSERT INTO routine_part (version, routine_id, part_id, name, every, unit, starts_on, set_at, set_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          version,
+          routineId,
+          partId,
+          called,
+          every,
+          unit,
+          startsOn,
+          at.toISOString(),
+          person.id,
+        );
+      });
+      return answer(request, reply, true);
+    },
+  );
+
+  app.delete<{ Params: { routineId: string; partId: string }; Body: { ago: number } }>(
+    `${base}/routines/:routineId/parts/:partId`,
+    { schema: body({ ago }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const routineId = current(request);
+      const at = before(request.body.ago);
+      if (routineId) {
+        end(routineId, request.params.partId, at, todayIn(household.timeZone, at), person.id);
+      }
+      return answer(request, reply, routineId !== undefined);
+    },
+  );
+
+  /** `at` null is in the Daily summary. */
+  app.put<{
+    Params: { routineId: string };
+    Body: { daysBefore: number; at: string | null; ago: number };
+  }>(
+    `${base}/routines/:routineId/reminder`,
+    {
+      schema: body({
+        daysBefore: { type: 'integer', minimum: 0, maximum: 1 },
+        at: { type: 'string', nullable: true },
+        ago,
+      }),
+    },
+    (request, reply) => {
+      const { daysBefore, at: time } = request.body;
+      if (time !== null && !isTime(time)) return reply.code(400).send(wrong);
+      const routineId = current(request);
+      const at = before(request.body.ago);
+      db.prepare(
+        `UPDATE routine SET remind_days_before = ?, remind_at = ?, remind_set_by = ?,
+           remind_set_at = max(coalesce(remind_set_at, ''), ?)
+         WHERE id = ? AND (remind_set_at IS NULL OR remind_set_at <= ?)`,
+      ).run(
+        daysBefore,
+        time,
+        acting(request).person.id,
+        at.toISOString(),
+        routineId ?? '',
+        orJustAfter(at),
+      );
+      return answer(request, reply, routineId !== undefined);
+    },
+  );
+
+  app.put<{ Params: { routineId: string }; Body: { value: string; ago: number } }>(
+    `${base}/routines/:routineId/cut-off`,
+    { schema: body({ value: { type: 'string' }, ago }) },
+    (request, reply) => {
+      const { value } = request.body;
+      if (value !== 'never' && !isTime(value)) return reply.code(400).send(wrong);
+      const routineId = current(request);
+      const at = before(request.body.ago);
+      db.prepare(
+        `UPDATE routine SET cut_off = ?, cut_off_set_by = ?,
+           cut_off_set_at = max(coalesce(cut_off_set_at, ''), ?)
+         WHERE id = ? AND (cut_off_set_at IS NULL OR cut_off_set_at <= ?)`,
+      ).run(value, acting(request).person.id, at.toISOString(), routineId ?? '', orJustAfter(at));
+      return answer(request, reply, routineId !== undefined);
+    },
+  );
+
+  /** `on` is the day it was for. Everyone who did it is recorded. */
+  app.post<{ Params: { routineId: string }; Body: { id: string; on: string; ago: number } }>(
+    `${base}/routines/:routineId/done`,
+    { schema: body({ id, on: { type: 'string' }, ago }) },
+    (request, reply) => {
+      const { on } = request.body;
+      if (!isDate(on)) return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
+      const routineId = current(request);
+      if (routineId) {
+        db.prepare(
+          `INSERT INTO routine_done (id, routine_id, on_date, done_at, done_by)
+           VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+        ).run(
+          request.body.id,
+          routineId,
+          on,
+          before(request.body.ago).toISOString(),
+          acting(request).person.id,
+        );
+      }
+      return answer(request, reply, routineId !== undefined);
+    },
+  );
+
+  /** Undoes the Person's own. If someone else did it too, it stays done. */
+  app.delete<{ Params: { doneId: string }; Body: { ago: number } }>(
+    `${base}/routine-done/:doneId`,
+    { schema: body({ ago }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const own = db
+        .prepare(
+          `UPDATE routine_done SET undone_at = coalesce(undone_at, ?)
+           WHERE id = ? AND done_by = ?
+             AND routine_id IN (SELECT id FROM routine WHERE household_id = ?)`,
+        )
+        .run(
+          before(request.body.ago).toISOString(),
+          request.params.doneId,
+          person.id,
+          household.id,
+        );
+      return answer(request, reply, own.changes > 0);
+    },
+  );
+
+  /** Nothing recorded is lost. */
+  app.put<{ Params: { routineId: string }; Body: { ago: number } }>(
+    `${base}/routines/:routineId/removed`,
+    { schema: body({ ago }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const own = [meaning(request, request.params.routineId), household.id];
+      db.prepare(
+        `UPDATE routine SET removed_at = ?, removed_by = ? WHERE ${OWN} AND removed_at IS NULL`,
+      ).run(before(request.body.ago).toISOString(), person.id, ...own);
+      const known = db.prepare(`SELECT 1 FROM routine WHERE ${OWN}`).get(...own);
+      return answer(request, reply, known !== undefined);
+    },
+  );
+
+  /** Undoes the Person's own removal, unless something of that name has been added since. */
+  app.delete<{ Params: { routineId: string } }>(
+    `${base}/routines/:routineId/removed`,
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const own = [meaning(request, request.params.routineId), household.id];
+      const known = transaction(db, () => {
+        const row = db.prepare(`SELECT name FROM routine WHERE ${OWN}`).get(...own);
+        if (!row) return false;
+        const others = routinesOf(db, household, now());
+        if (others.some((other) => sameName(other.name, String(row.name)))) return true;
+        db.prepare(
+          `UPDATE routine SET removed_at = NULL, removed_by = NULL WHERE ${OWN} AND removed_by = ?`,
+        ).run(...own, person.id);
+        return true;
+      });
+      return answer(request, reply, known);
+    },
+  );
+}

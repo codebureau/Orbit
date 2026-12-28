@@ -211,4 +211,54 @@ export const migrations: readonly string[] = [
   `
   ALTER TABLE item_order ADD COLUMN given_up INTEGER NOT NULL DEFAULT 0;
   `,
+  // 12: Routines
+  `
+  CREATE TABLE routine (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL REFERENCES household (id),
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    created_by TEXT NOT NULL REFERENCES person (id),
+    -- Null until someone says. remind_at is null for the Daily summary.
+    remind_days_before INTEGER,
+    remind_at TEXT,
+    remind_set_at TEXT,
+    remind_set_by TEXT REFERENCES person (id),
+    -- A time of day, or 'never'.
+    cut_off TEXT,
+    cut_off_set_at TEXT,
+    cut_off_set_by TEXT REFERENCES person (id),
+    removed_at TEXT,
+    removed_by TEXT REFERENCES person (id)
+  ) STRICT;
+  CREATE INDEX routine_household ON routine (household_id);
+  -- Its pattern. Changing one ends a row and adds another, so what came before stays as it was.
+  CREATE TABLE routine_part (
+    version TEXT PRIMARY KEY,
+    routine_id TEXT NOT NULL REFERENCES routine (id),
+    part_id TEXT NOT NULL,
+    name TEXT,
+    every INTEGER NOT NULL,
+    unit TEXT NOT NULL,
+    starts_on TEXT NOT NULL,
+    set_at TEXT NOT NULL,
+    set_by TEXT NOT NULL REFERENCES person (id),
+    -- The first day it no longer applies.
+    until_on TEXT,
+    ended_at TEXT,
+    ended_by TEXT REFERENCES person (id)
+  ) STRICT;
+  CREATE INDEX routine_part_routine ON routine_part (routine_id);
+  -- Each Person's own, so one undoing theirs leaves another's.
+  CREATE TABLE routine_done (
+    id TEXT PRIMARY KEY,
+    routine_id TEXT NOT NULL REFERENCES routine (id),
+    -- The day it was for.
+    on_date TEXT NOT NULL,
+    done_at TEXT NOT NULL,
+    done_by TEXT NOT NULL REFERENCES person (id),
+    undone_at TEXT
+  ) STRICT;
+  CREATE INDEX routine_done_routine ON routine_done (routine_id, on_date);
+  `,
 ];

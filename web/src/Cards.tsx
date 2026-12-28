@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import { daysFrom } from '../../shared/src/dates.ts';
 import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
+import type { Doing, Routine } from '../../shared/src/routines.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { standing, usually } from '../../shared/src/supply.ts';
 import { Choices } from './Choices.tsx';
@@ -254,6 +255,35 @@ export function ComingCard({
             {arrived}
           </button>
         )
+      }
+    />
+  );
+}
+
+interface RoutineProps extends Pick<CardProps, 'open' | 'unsent' | 'onToggle' | 'onSetUp'> {
+  routine: Routine;
+  doing: Doing;
+  onDone: () => void;
+}
+
+/** A Routine that is for doing now. */
+export function RoutineCard({ routine, doing, onDone, ...common }: RoutineProps) {
+  return (
+    <Card
+      id={routine.id}
+      name={routine.name}
+      {...doing}
+      {...common}
+      questions={null}
+      actions={
+        <button
+          className="primary"
+          type="button"
+          aria-label={`Done: ${routine.name}`}
+          onClick={onDone}
+        >
+          Done
+        </button>
       }
     />
   );

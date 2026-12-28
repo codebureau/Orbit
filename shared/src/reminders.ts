@@ -1,5 +1,5 @@
 import type { Item } from './api.ts';
-import { type DateOnly, daysFrom } from './dates.ts';
+import { clockIn, type DateOnly, daysFrom } from './dates.ts';
 import { onItsWay } from './onItsWay.ts';
 import { type Advice, inShort, sentence } from './runningLow.ts';
 import { attention } from './supply.ts';
@@ -30,14 +30,7 @@ interface Line {
 
 /** Reminders that may be sent now, and for how many more minutes. */
 export function dueNow(timeZone: string, now: Date): { kind: ReminderKind; minutesLeft: number }[] {
-  const parts = new Intl.DateTimeFormat('en', {
-    timeZone,
-    hour: 'numeric',
-    minute: 'numeric',
-    hourCycle: 'h23',
-  }).formatToParts(now);
-  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
-  const minutes = part('hour') * 60 + part('minute');
+  const { minutes } = clockIn(timeZone, now);
   return (['summary', 'nudge'] as const)
     .map((kind) => ({ kind, minutesLeft: SEND_AT[kind] + WINDOW_MINUTES - minutes }))
     .filter(({ minutesLeft }) => minutesLeft > 0 && minutesLeft <= WINDOW_MINUTES);

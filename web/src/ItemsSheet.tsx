@@ -1,19 +1,31 @@
 import type { FormEvent } from 'react';
 import type { Item } from '../../shared/src/api.ts';
+import type { Clock } from '../../shared/src/dates.ts';
+import { type Routine, routineStanding } from '../../shared/src/routines.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
 import { standing } from '../../shared/src/supply.ts';
 import { Sheet } from './Sheet.tsx';
 
 interface Props {
   items: Item[];
-  today: string;
+  routines: Routine[];
+  clock: Clock;
   onPick: (item: Item) => void;
+  onPickRoutine: (routine: Routine) => void;
   onName: (name: string) => void;
   onClose: () => void;
 }
 
 /** Everything Orbit keeps track of, including what needs nothing now. */
-export function ItemsSheet({ items, today, onPick, onName, onClose }: Props) {
+export function ItemsSheet({
+  items,
+  routines,
+  clock,
+  onPick,
+  onPickRoutine,
+  onName,
+  onClose,
+}: Props) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
@@ -21,11 +33,22 @@ export function ItemsSheet({ items, today, onPick, onName, onClose }: Props) {
   }
 
   return (
-    <Sheet title="All Items" onClose={onClose}>
+    <Sheet title="Everything" onClose={onClose}>
       {items.map((item) => (
         <button key={item.id} className="fact" type="button" onClick={() => onPick(item)}>
           <strong>{item.name}</strong>
-          <span>{sentence(standing(item, today))}</span>
+          <span>{sentence(standing(item, clock.today))}</span>
+        </button>
+      ))}
+      {routines.map((routine) => (
+        <button
+          key={routine.id}
+          className="fact"
+          type="button"
+          onClick={() => onPickRoutine(routine)}
+        >
+          <strong>{routine.name}</strong>
+          <span>{sentence(routineStanding(routine, clock))}</span>
         </button>
       ))}
       <form className="add" onSubmit={submit}>

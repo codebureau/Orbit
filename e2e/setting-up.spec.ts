@@ -12,7 +12,7 @@ const pick = (page: Page, name: string) =>
   sheet(page).getByRole('button', { name, exact: true }).click();
 
 async function openItem(page: Page, name: string) {
-  await page.getByRole('button', { name: 'All Items' }).click();
+  await page.getByRole('button', { name: 'Everything' }).click();
   await sheet(page).getByRole('button', { name }).click();
 }
 
@@ -20,7 +20,7 @@ test('setting up asks one thing at a time, keeps each answer and says what it me
   page,
 }, info) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'All Items' }).click();
+  await page.getByRole('button', { name: 'Everything' }).click();
   await sheet(page).getByLabel('Something to keep track of').fill('Printer ink');
   await sheet(page).getByRole('button', { name: 'Add' }).click();
   await expect(sheet(page).getByRole('status')).toContainText('Say how long an order lasts');
@@ -76,12 +76,12 @@ test('it comes up in time without anyone noticing, and Got it starts it again', 
 test('something can stop being kept track of, and that can be undone', async ({ page }) => {
   await page.goto('/');
   await openItem(page, 'Printer ink');
-  await pick(page, 'Stop keeping track of this');
+  await pick(page, 'Remove');
   await expect(sheet(page)).toBeHidden();
   await page.getByRole('button', { name: 'Undo' }).click();
   await openItem(page, 'Printer ink');
-  await pick(page, 'Stop keeping track of this');
-  await page.getByRole('button', { name: 'All Items' }).click();
+  await pick(page, 'Remove');
+  await page.getByRole('button', { name: 'Everything' }).click();
   await expect(sheet(page).getByRole('button', { name: 'Printer ink' })).toHaveCount(0);
 });
 
@@ -105,7 +105,7 @@ test('at large text nothing scrolls sideways, and focus moves to the next questi
 
 test('something that needs doing is booked for a day, then done', async ({ page }, info) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'All Items' }).click();
+  await page.getByRole('button', { name: 'Everything' }).click();
   await sheet(page).getByLabel('Something to keep track of').fill('Window clean');
   await sheet(page).getByRole('button', { name: 'Add' }).click();
   await pick(page, 'Something that needs doing');
@@ -148,7 +148,7 @@ test('something that needs doing is booked for a day, then done', async ({ page 
 test('a long name fits the sheet, in large text too', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'All Items' }).click();
+  await page.getByRole('button', { name: 'Everything' }).click();
   const list = page.getByRole('dialog');
   await list.getByLabel('Something to keep track of').fill('Multivitamins'.repeat(4));
   await list.getByRole('button', { name: 'Add' }).click();
@@ -156,7 +156,7 @@ test('a long name fits the sheet, in large text too', async ({ page }) => {
   const sheet = page.getByRole('dialog', { name: /Multivitamins/ });
   await expect(sheet).toBeVisible();
   expect(await sheet.evaluate((it) => it.scrollWidth - it.clientWidth)).toBeLessThanOrEqual(0);
-  await sheet.getByRole('button', { name: 'Stop keeping track of this' }).click();
+  await sheet.getByRole('button', { name: 'Remove' }).click();
 });
 
 test('naming something another phone has just added opens theirs, and it never opens by itself', async ({
@@ -171,7 +171,7 @@ test('naming something another phone has just added opens theirs, and it never o
   const other = await context.newPage();
   for (const phone of [page, other]) {
     await phone.goto('/');
-    await phone.getByRole('button', { name: 'All Items' }).click();
+    await phone.getByRole('button', { name: 'Everything' }).click();
   }
   for (const phone of [other, page]) {
     const list = phone.getByRole('dialog');
@@ -187,7 +187,7 @@ test('naming something another phone has just added opens theirs, and it never o
     await heard;
   };
   const removed = other.waitForResponse('**/removed');
-  await other.getByRole('button', { name: 'Stop keeping track of this' }).click();
+  await other.getByRole('button', { name: 'Remove' }).click();
   await removed;
   await sync();
   await expect(page.getByRole('dialog')).toBeHidden();
@@ -195,7 +195,7 @@ test('naming something another phone has just added opens theirs, and it never o
   await other.getByRole('button', { name: 'Undo' }).click();
   await back;
   await sync();
-  await page.getByRole('button', { name: 'All Items' }).click();
+  await page.getByRole('button', { name: 'Everything' }).click();
   await expect(
     page.getByRole('dialog').getByRole('button', { name: /Light globes/ }),
   ).toBeVisible();

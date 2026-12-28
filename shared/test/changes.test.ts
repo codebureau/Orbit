@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Item } from '../src/api.ts';
-import { applyChange, type Change } from '../src/changes.ts';
+import { applyChange, type ItemChange as Change } from '../src/changes.ts';
 
 const zone = 'Australia/Sydney';
 const at = Date.parse('2026-03-01T20:00:00Z'); // Already Monday 2 March in Sydney.

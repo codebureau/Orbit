@@ -17,6 +17,24 @@ export function todayIn(timeZone: string, now: Date): DateOnly {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
+/** The day and time in the Household. */
+export interface Clock {
+  today: DateOnly;
+  /** Since midnight, by the clock on the wall. */
+  minutes: number;
+}
+
+export function clockIn(timeZone: string, now: Date): Clock {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone,
+    hour: 'numeric',
+    minute: 'numeric',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return { today: todayIn(timeZone, now), minutes: part('hour') * 60 + part('minute') };
+}
+
 export function addDays(date: DateOnly, days: number): DateOnly {
   return new Date(Date.parse(date) + days * DAY).toISOString().slice(0, 10);
 }

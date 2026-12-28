@@ -63,7 +63,7 @@ test('a tap shows at once, before the server answers', async () => {
   expect(store.view().items?.[0]?.low).toMatchObject({ id: 'low', noticedOn: '2026-03-02' });
   await store.sync();
   // The server has the last word.
-  expect(store.view()).toEqual({ items: [tea], waiting: [], problem: undefined });
+  expect(store.view()).toEqual({ items: [tea], routines: [], waiting: [], problem: undefined });
 });
 
 test('changes survive closing the app, then go in order with how long ago they were done', async () => {
@@ -120,7 +120,7 @@ test('a refused change is dropped and explained, and the rest still go', async (
   await store.sync();
   expect(changes()).toHaveLength(2);
   expect(refused).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('another device'));
-  expect(store.view()).toEqual({ items: [tea], waiting: [], problem: undefined });
+  expect(store.view()).toEqual({ items: [tea], routines: [], waiting: [], problem: undefined });
 });
 
 test('something done while another is being sent is sent next, and never lost', async () => {
@@ -279,5 +279,5 @@ test('it still works while open if the phone will not keep anything', async () =
   expect(store.view().waiting).toHaveLength(1);
   answer = fine;
   await store.sync();
-  expect(store.view()).toEqual({ items: [tea], waiting: [], problem: undefined });
+  expect(store.view()).toEqual({ items: [tea], routines: [], waiting: [], problem: undefined });
 });

@@ -1,58 +1,129 @@
 import type { Answers, Question } from './answers.ts';
-import type { Item } from './api.ts';
+import type { Everything, Item } from './api.ts';
 import { todayIn } from './dates.ts';
 import { sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
+import type { Part, Remind, Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
 import { afterGetting, arrivedAbout } from './supply.ts';
 
-/** Something a Person did, kept on their phone until the server has it. */
-export type Change = {
+interface Kept {
   id: string;
   /** When they did it, by the phone's clock (milliseconds). */
   at: number;
-  itemId: string;
-} & (
-  | { kind: 'add'; name: string; lowId: string }
-  | { kind: 'report'; lowId: string }
-  | { kind: 'lasts'; lowId: string; days: number }
-  | { kind: 'lead'; days: number }
-  | { kind: 'gotIt'; lowId: string }
-  | { kind: 'undoGotIt'; lowId: string; low: NonNullable<Item['low']>; supply?: Item['supply'] }
-  | { kind: 'undoReport'; lowId: string; addedItem: boolean }
-  | { kind: 'ordered'; orderId: string }
-  /** `everyone`: it wasn't ordered at all, rather than only not by this Person. */
-  | { kind: 'undoOrdered'; orderId: string; everyone: boolean }
-  /** Takes back an undoOrdered. */
-  | { kind: 'keepOrder'; orderId: string; order: NonNullable<Item['order']> }
-  /** The day given for it, or null to go back to the Lead time. */
-  | { kind: 'expected'; orderId: string; on: string | null }
-  /** `daysAgo` null: nobody is sure when. */
-  | { kind: 'arrived'; orderId: string; daysAgo: number | null }
-  | {
-      kind: 'undoArrived';
-      orderId: string;
-      order: NonNullable<Item['order']>;
-      low: Item['low'];
-      supply?: Item['supply'];
-    }
-  /** Got something nobody had reported. `since` and `orders` are from the Supply it was judged by. */
-  | { kind: 'got'; orderId: string; since: string; orders: number }
-  | { kind: 'undoGot'; orderId: string; supply: Item['supply'] }
-  /** Adds an Item that isn't Running low. */
-  | { kind: 'track'; name: string }
-  | { kind: 'answer'; question: Question; value: Answers[Question] }
-  /** What there is now will last this many days. */
-  | { kind: 'left'; checkId: string; days: number }
-  | { kind: 'remove' }
-  | { kind: 'undoRemove'; item: Item }
-);
+}
+
+/** Something a Person did, kept on their phone until the server has it. */
+export type Change = ItemChange | RoutineChange;
+
+export type RoutineChange = Kept & { routineId: string } & (
+    | { kind: 'addRoutine'; name: string }
+    /** Adds a part, or changes its pattern from today. `version` is new each time. */
+    | { kind: 'setPart'; version: string; part: Omit<Part, 'until'> }
+    | { kind: 'removePart'; partId: string }
+    | { kind: 'remind'; remind: Remind }
+    | { kind: 'cutOff'; value: string }
+    | { kind: 'done'; doneId: string; on: string }
+    | { kind: 'undoDone'; doneId: string; on: string }
+    | { kind: 'removeRoutine' }
+    | { kind: 'undoRemoveRoutine'; routine: Routine }
+  );
+
+export type ItemChange = Kept & { itemId: string } & (
+    | { kind: 'add'; name: string; lowId: string }
+    | { kind: 'report'; lowId: string }
+    | { kind: 'lasts'; lowId: string; days: number }
+    | { kind: 'lead'; days: number }
+    | { kind: 'gotIt'; lowId: string }
+    | { kind: 'undoGotIt'; lowId: string; low: NonNullable<Item['low']>; supply?: Item['supply'] }
+    | { kind: 'undoReport'; lowId: string; addedItem: boolean }
+    | { kind: 'ordered'; orderId: string }
+    /** `everyone`: it wasn't ordered at all, rather than only not by this Person. */
+    | { kind: 'undoOrdered'; orderId: string; everyone: boolean }
+    /** Takes back an undoOrdered. */
+    | { kind: 'keepOrder'; orderId: string; order: NonNullable<Item['order']> }
+    /** The day given for it, or null to go back to the Lead time. */
+    | { kind: 'expected'; orderId: string; on: string | null }
+    /** `daysAgo` null: nobody is sure when. */
+    | { kind: 'arrived'; orderId: string; daysAgo: number | null }
+    | {
+        kind: 'undoArrived';
+        orderId: string;
+        order: NonNullable<Item['order']>;
+        low: Item['low'];
+        supply?: Item['supply'];
+      }
+    /** Got something nobody had reported. `since` and `orders` are from the Supply it was judged by. */
+    | { kind: 'got'; orderId: string; since: string; orders: number }
+    | { kind: 'undoGot'; orderId: string; supply: Item['supply'] }
+    /** Adds an Item that isn't Running low. */
+    | { kind: 'track'; name: string }
+    | { kind: 'answer'; question: Question; value: Answers[Question] }
+    /** What there is now will last this many days. */
+    | { kind: 'left'; checkId: string; days: number }
+    | { kind: 'remove' }
+    | { kind: 'undoRemove'; item: Item }
+  );
+
+/** Everything as it should look once `change` is sent. */
+export function applyTo(all: Everything, change: Change, timeZone: string): Everything {
+  return 'itemId' in change
+    ? { ...all, items: applyChange(all.items, change, timeZone) }
+    : { ...all, routines: applyToRoutines(all.routines, change, timeZone) };
+}
+
+function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string): Routine[] {
+  const edit = (update: (routine: Routine) => Partial<Routine>) =>
+    all.map((one) => (one.id === change.routineId ? { ...one, ...update(one) } : one));
+  const today = todayIn(timeZone, new Date(change.at));
+  /** What came before stays as it was. */
+  const ending = (parts: Part[], partId: string) =>
+    parts.flatMap((part) => {
+      if (part.id !== partId || part.until) return [part];
+      return part.startsOn < today ? [{ ...part, until: today }] : [];
+    });
+  switch (change.kind) {
+    case 'addRoutine':
+      if (all.some(({ name }) => sameName(name, change.name))) return all;
+      return [
+        ...all,
+        {
+          id: change.routineId,
+          name: change.name,
+          parts: [],
+          remind: null,
+          cutOff: null,
+          done: [],
+        },
+      ];
+    case 'setPart':
+      return edit(({ parts }) => ({
+        parts: [...ending(parts, change.part.id), { ...change.part, until: null }],
+      }));
+    case 'removePart':
+      return edit(({ parts }) => ({ parts: ending(parts, change.partId) }));
+    case 'remind':
+      return edit(() => ({ remind: change.remind }));
+    case 'cutOff':
+      return edit(() => ({ cutOff: change.value }));
+    case 'done':
+      return edit(({ done }) => ({ done: [...new Set([...done, change.on])].sort() }));
+    case 'undoDone':
+      return edit(({ done }) => ({ done: done.filter((on) => on !== change.on) }));
+    case 'removeRoutine':
+      return all.filter(({ id }) => id !== change.routineId);
+    case 'undoRemoveRoutine':
+      return all.some(({ name }) => sameName(name, change.routine.name))
+        ? all
+        : [...all, change.routine];
+  }
+}
 
 /**
  * The Items as they should look once `change` is sent, so a tap shows at once and works offline.
  * The server has the last word: its answer replaces this.
  */
-export function applyChange(items: Item[], change: Change, timeZone: string): Item[] {
+export function applyChange(items: Item[], change: ItemChange, timeZone: string): Item[] {
   const edit = (update: (item: Item) => Item) =>
     items.map((item) => (item.id === change.itemId ? update(item) : item));
   const day = todayIn(timeZone, new Date(change.at));
