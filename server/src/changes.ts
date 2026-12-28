@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { ApiError, Household } from '../../shared/src/api.ts';
 import { acting } from './auth.ts';
 import type { Db } from './db.ts';
-import { itemsOf } from './items.ts';
+import { itemsOf } from './itemsOf.ts';
 
 // What every Change a phone sends has in common: it can be late, and it can be sent twice.
 

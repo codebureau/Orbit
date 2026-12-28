@@ -42,4 +42,14 @@ await item('Cat litter', 3, 3); // Order today.
 await item('Cat treatment', 7, 3); // Order within the week.
 await item('Tea', 21, 7); // Coming up.
 await item('Dish soap', 7, 0, 'got it'); // Known, but not low.
+
+/** Nobody has noticed this one: Orbit estimates it. */
+async function estimated(name: string, orderLasts: number, left: number, leads: number) {
+  const id = randomUUID();
+  await send('POST', `${home}/tracked`, { id, name, ago: 0 });
+  await send('PUT', `${home}/items/${id}/lead-time`, { days: leads, ago: 0 });
+  await send('PUT', `${home}/items/${id}/answers/orderLasts`, { value: orderLasts, ago: 0 });
+  await send('POST', `${home}/items/${id}/supply`, { id: randomUUID(), days: left, ago: 0 });
+}
+await estimated('Bin bags', 60, 8, 3); // Order within the week.
 await item('Light bulbs', 14, 2, 'ordered'); // On its way, and late.

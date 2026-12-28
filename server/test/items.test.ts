@@ -405,6 +405,8 @@ test('nothing in another Household can be seen or changed', async () => {
     db.prepare('SELECT * FROM item').all(),
     db.prepare('SELECT * FROM running_low').all(),
     db.prepare('SELECT * FROM item_order').all(),
+    db.prepare('SELECT * FROM item_answer').all(),
+    db.prepare('SELECT * FROM supply_check').all(),
   ];
   const before = everything();
   expect((await send('GET', '/items')).json()).toEqual([]);
@@ -416,6 +418,11 @@ test('nothing in another Household can be seen or changed', async () => {
     ['PUT', `/running-low/${theirLow}/got-it`, { ago: 0 }],
     ['DELETE', `/running-low/${theirLow}/got-it`, { ago: 0 }],
     ['DELETE', `/running-low/${theirLow}`],
+    ['PUT', `/items/${theirItem}/answers/packs`, { value: 2, ago: 0 }],
+    ['POST', `/items/${theirItem}/supply`, { id: randomUUID(), days: 3, ago: 0 }],
+    ['PUT', `/items/${theirItem}/removed`, { ago: 0 }],
+    ['DELETE', `/items/${theirItem}/removed`],
+    ['POST', '/tracked', { id: theirItem, name: 'Mine now', ago: 0 }],
     ['POST', `/items/${theirItem}/orders`, { id: randomUUID(), ago: 0 }],
     ['PUT', `/orders/${theirOrder}/arrived`, { daysAgo: 0, ago: 0 }],
     ['DELETE', `/orders/${theirOrder}/arrived`, { ago: 0 }],

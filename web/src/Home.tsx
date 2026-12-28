@@ -1,41 +1,24 @@
-import {
-  type FormEvent,
-  type ReactNode,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { Household, Item, Person } from '../../shared/src/api.ts';
 import { todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
-import { arrivalChoices, onItsWay, type Waiting } from '../../shared/src/onItsWay.ts';
-import { type Advice, advise } from '../../shared/src/runningLow.ts';
+import { onItsWay } from '../../shared/src/onItsWay.ts';
+import type { Advice } from '../../shared/src/runningLow.ts';
+import { attention } from '../../shared/src/supply.ts';
 import { UNREACHABLE } from './api.ts';
-import { Choices } from './Choices.tsx';
+import { ComingCard, type ComingItem, NeedingCard, type NeedingItem } from './Cards.tsx';
+import { ItemSheet } from './ItemSheet.tsx';
+import { ItemsSheet } from './ItemsSheet.tsx';
 import { Orbit } from './Orbit.tsx';
-import { Sheet } from './Sheet.tsx';
+import { ReportSheet } from './ReportSheet.tsx';
 import { Store, type View } from './store.ts';
 
-const LASTS = [
-  { value: 3, label: 'A few days' },
-  { value: 7, label: 'A week' },
-  { value: 14, label: 'Two weeks' },
-];
-const LEAD = [
-  { value: 0, label: 'I buy it locally' },
-  { value: 3, label: 'A few days' },
-  { value: 7, label: 'A week' },
-  { value: 14, label: 'Two weeks' },
-];
-const LEAD_LABEL = 'How long does it usually take to arrive?';
 const NOTICE_MS = 8000;
 const DOUBLE_TAP_MS = 400;
 const MINUTE_MS = 60_000;
 
-type LowItem = Item & { low: NonNullable<Item['low']>; advice: Advice };
-type ComingItem = Item & { order: NonNullable<Item['order']>; waiting: Waiting };
+type Doing = Parameters<Store['do']>[0];
 interface Notice {
   text: string;
   undo?: () => void;
@@ -63,6 +46,9 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   const { items, waiting, problem } = useSyncExternalStore(store.subscribe, store.view);
   const [open, setOpen] = useState<string>();
   const [reporting, setReporting] = useState(false);
+  const [listing, setListing] = useState(false);
+  /** The Item whose sheet is open. */
+  const [about, setAbout] = useState<string>();
   const [notice, setNotice] = useState<Notice>();
   const [today, setToday] = useState(() => todayIn(household.timeZone, new Date()));
   const heading = useRef<HTMLHeadingElement>(null);
@@ -107,10 +93,10 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     work();
   }
 
-  function act(change: Parameters<Store['do']>[0], next?: Notice, opened = open) {
+  function act(change: Doing | Doing[], next?: Notice, opened = open) {
     moving(() => {
       acted.current = true;
-      store.do(change);
+      for (const one of [change].flat()) store.do(one);
       setNotice(next);
       setOpen(opened);
     });
@@ -142,15 +128,14 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     else report(crypto.randomUUID(), cleanName(name), true);
   }
 
-  const low = (items ?? [])
-    .flatMap((item): LowItem[] =>
-      item.low && !item.order
-        ? [{ ...item, low: item.low, advice: advise(item.low, item.leadDays, today) }]
-        : [],
-    )
+  const needing = (items ?? [])
+    .flatMap((item): NeedingItem[] => {
+      const advice = attention(item, today);
+      return advice ? [{ ...item, advice }] : [];
+    })
     .sort((a, b) => urgency(a.advice).localeCompare(urgency(b.advice)));
-  const soon = low.filter((item) => item.advice.soon);
-  const later = low.filter((item) => !item.advice.soon);
+  const soon = needing.filter((item) => item.advice.soon);
+  const later = needing.filter((item) => !item.advice.soon);
 
   const coming = (items ?? [])
     .flatMap((item): ComingItem[] =>
@@ -197,6 +182,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     onToggle: () => setOpen(open === item.id ? undefined : item.id),
     unsent: problem !== undefined && waiting.some((change) => change.itemId === item.id),
     onLead: (days: number) => act({ kind: 'lead', itemId: item.id, days }),
+    onSetUp: () => setAbout(item.id),
   });
 
   function ordered({ id: itemId, name }: Item) {
@@ -212,12 +198,12 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     );
   }
 
-  function arrived({ id: itemId, name, order, low }: ComingItem, daysAgo: number | null) {
+  function arrived({ id: itemId, name, order, low, supply }: ComingItem, daysAgo: number | null) {
     act(
       { kind: 'arrived', itemId, orderId: order.id, daysAgo },
       {
         text: `Arrived: ${name}`,
-        undo: () => act({ kind: 'undoArrived', itemId, orderId: order.id, order, low }),
+        undo: () => act({ kind: 'undoArrived', itemId, orderId: order.id, order, low, supply }),
       },
       '',
     );
@@ -246,26 +232,64 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     />
   );
 
-  const card = (item: LowItem) => (
-    <LowCard
+  /** Without a report there is nothing to close, so it is an order that has already arrived. */
+  function gotIt(item: NeedingItem) {
+    const { id: itemId, name, low, supply } = item;
+    const text = `Got ${name}`;
+    if (low) {
+      const lowId = low.id;
+      act(
+        { kind: 'gotIt', itemId, lowId },
+        { text, undo: () => act({ kind: 'undoGotIt', itemId, lowId, low, supply }) },
+      );
+      return;
+    }
+    const orderId = crypto.randomUUID();
+    const order = { id: orderId, orderedOn: today };
+    act(
+      [
+        { kind: 'ordered', itemId, orderId },
+        { kind: 'arrived', itemId, orderId, daysAgo: 0 },
+      ],
+      {
+        text,
+        undo: () =>
+          act([
+            { kind: 'undoArrived', itemId, orderId, order, low, supply },
+            { kind: 'undoOrdered', itemId, orderId, everyone: false },
+          ]),
+      },
+    );
+  }
+
+  const card = (item: NeedingItem) => (
+    <NeedingCard
       key={item.id}
       item={item}
       {...common(item)}
       onOrdered={() => once(item.id, () => ordered(item))}
-      onLasts={(days) => act({ kind: 'lasts', itemId: item.id, lowId: item.low.id, days })}
-      onGotIt={() =>
-        once(item.id, () =>
-          act(
-            { kind: 'gotIt', itemId: item.id, lowId: item.low.id },
-            {
-              text: `Got ${item.name}`,
-              undo: () =>
-                act({ kind: 'undoGotIt', itemId: item.id, lowId: item.low.id, low: item.low }),
-            },
-          ),
-        )
+      onLasts={(days) =>
+        item.low && act({ kind: 'lasts', itemId: item.id, lowId: item.low.id, days })
       }
+      onLeft={(days) => act({ kind: 'left', itemId: item.id, checkId: crypto.randomUUID(), days })}
+      onGotIt={() => once(item.id, () => gotIt(item))}
     />
+  );
+
+  /** Something to keep track of that isn't Running low. Naming a known Item means that one. */
+  function track(name: string) {
+    const known = items?.find((item) => sameName(item.name, name));
+    const itemId = known?.id ?? crypto.randomUUID();
+    if (!known) store.do({ kind: 'track', itemId, name: cleanName(name) });
+    setListing(false);
+    setAbout(itemId);
+  }
+
+  const shown = items?.find((item) => item.id === about);
+  const allItems = (
+    <button className="quiet all-items" type="button" onClick={() => setListing(true)}>
+      All Items
+    </button>
   );
 
   return (
@@ -278,7 +302,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           </button>
         </div>
       )}
-      {items && low.length + coming.length === 0 && (
+      {items && needing.length + coming.length === 0 && (
         <div className="calm">
           <Orbit />
           <h1 ref={heading} tabIndex={-1}>
@@ -286,9 +310,10 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           </h1>
           <p>Nothing needs you right now.</p>
           {connection}
+          {allItems}
         </div>
       )}
-      {low.length + coming.length > 0 && (
+      {needing.length + coming.length > 0 && (
         <div className="cards">
           <h1 ref={heading} tabIndex={-1}>
             {needsYou(soon.length)}
@@ -299,6 +324,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           {coming.map(comingCard)}
           {later.length > 0 && <h2>Coming up</h2>}
           {later.map(card)}
+          {allItems}
         </div>
       )}
       <div className="at-hand">
@@ -320,6 +346,37 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
           </button>
         )}
       </div>
+      {listing && (
+        <ItemsSheet
+          items={items ?? []}
+          today={today}
+          onPick={(item) => {
+            setListing(false);
+            setAbout(item.id);
+          }}
+          onName={track}
+          onClose={() => setListing(false)}
+        />
+      )}
+      {shown && (
+        <ItemSheet
+          key={shown.id}
+          item={shown}
+          today={today}
+          onDo={(change) => store.do({ ...change, itemId: shown.id })}
+          onRemove={() => {
+            setAbout(undefined);
+            act(
+              { kind: 'remove', itemId: shown.id },
+              {
+                text: `Removed: ${shown.name}`,
+                undo: () => act({ kind: 'undoRemove', itemId: shown.id, item: shown }),
+              },
+            );
+          }}
+          onClose={() => setAbout(undefined)}
+        />
+      )}
       {reporting && (
         <ReportSheet
           items={(items ?? []).filter((item) => !item.low && !item.order)}
@@ -347,220 +404,4 @@ function needsYou(count: number): string {
   if (count === 1) return 'One thing needs you';
   const words = ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
   return `${words[count - 2] ?? count} things need you`;
-}
-
-interface CardProps {
-  name: string;
-  headline: string;
-  detail: string;
-  open: boolean;
-  /** Asking something without being opened. */
-  asking?: boolean;
-  /** Something about it is still only on this phone. */
-  unsent: boolean;
-  onToggle: () => void;
-}
-
-/** One Item. `questions` sit above the buttons; the likely next action comes first in `actions`. */
-function Card({
-  id,
-  questions,
-  actions,
-  ...props
-}: CardProps & { id: string; questions: ReactNode; actions: ReactNode }) {
-  const { name, headline, detail, open, asking = false, unsent, onToggle } = props;
-  const element = useRef<HTMLElement>(null);
-
-  // A card that has just grown may be under the button at the bottom.
-  const grown = open || asking;
-  useEffect(() => {
-    if (grown) element.current?.scrollIntoView({ block: 'center' });
-  }, [grown]);
-
-  return (
-    <section
-      ref={element}
-      className="card"
-      aria-label={name}
-      style={{ viewTransitionName: `item-${id}` }}
-    >
-      <h3>
-        {name}: {headline}
-      </h3>
-      {detail && <p>{detail}</p>}
-      {unsent && <p className="unsent">Not sent yet</p>}
-      {questions}
-      <div className="row">
-        {actions}
-        <button
-          className="quiet"
-          type="button"
-          aria-expanded={open}
-          aria-label={`${open ? 'Close' : 'Change'}: ${name}`}
-          onClick={onToggle}
-        >
-          {open ? 'Close' : 'Change'}
-        </button>
-      </div>
-    </section>
-  );
-}
-
-type Common = Pick<CardProps, 'open' | 'unsent' | 'onToggle'> & { onLead: (days: number) => void };
-
-interface LowProps extends Common {
-  item: LowItem;
-  onLasts: (days: number) => void;
-  onOrdered: () => void;
-  onGotIt: () => void;
-}
-
-function LowCard({ item, onLasts, onLead, onOrdered, onGotIt, ...common }: LowProps) {
-  const { open } = common;
-  const local = item.leadDays === 0;
-  return (
-    <Card
-      id={item.id}
-      name={item.name}
-      {...item.advice}
-      {...common}
-      questions={
-        <>
-          {open && (
-            <Choices
-              label="How long will it last from when you noticed?"
-              options={LASTS}
-              chosen={item.low.lastsDays}
-              onChoose={onLasts}
-            />
-          )}
-          {(open || item.leadDays === null) && (
-            <Choices label={LEAD_LABEL} options={LEAD} chosen={item.leadDays} onChoose={onLead} />
-          )}
-        </>
-      }
-      actions={
-        <>
-          {!local && (
-            <button
-              className="primary"
-              type="button"
-              aria-label={`Ordered: ${item.name}`}
-              onClick={onOrdered}
-            >
-              Ordered
-            </button>
-          )}
-          <button
-            className={local ? 'primary' : 'chip'}
-            type="button"
-            aria-label={`Got it: ${item.name}`}
-            onClick={onGotIt}
-          >
-            Got it
-          </button>
-        </>
-      }
-    />
-  );
-}
-
-interface ComingProps extends Common {
-  item: ComingItem;
-  today: string;
-  onArrived: (daysAgo: number | null) => void;
-  onNotOrdered: () => void;
-}
-
-function ComingCard({ item, today, onLead, onArrived, onNotOrdered, ...common }: ComingProps) {
-  const [asking, setAsking] = useState(false);
-  const { open } = common;
-  // Late to be recorded, so today would be a guess.
-  const { late } = item.waiting;
-  return (
-    <Card
-      id={item.id}
-      name={item.name}
-      {...item.waiting}
-      {...common}
-      asking={asking && late}
-      questions={
-        <>
-          {(open || (asking && late)) && (
-            <Choices
-              label="When did it arrive?"
-              options={arrivalChoices(item.order.orderedOn, today)}
-              onChoose={onArrived}
-            />
-          )}
-          {(open || item.leadDays === null) && (
-            <Choices
-              label={LEAD_LABEL}
-              options={LEAD.filter(({ value }) => value > 0)}
-              chosen={item.leadDays}
-              onChoose={onLead}
-            />
-          )}
-          {open && (
-            <div className="row">
-              <button className="quiet" type="button" onClick={onNotOrdered}>
-                Not ordered after all
-              </button>
-            </div>
-          )}
-        </>
-      }
-      actions={
-        !(open && late) && (
-          <button
-            className="primary"
-            type="button"
-            aria-label={`Arrived: ${item.name}`}
-            aria-expanded={late ? asking : undefined}
-            onClick={() => (late ? setAsking(!asking) : onArrived(0))}
-          >
-            Arrived
-          </button>
-        )
-      }
-    />
-  );
-}
-
-interface ReportProps {
-  items: Item[];
-  onPick: (item: Item) => void;
-  onName: (name: string) => void;
-  onClose: () => void;
-}
-
-function ReportSheet({ items, onPick, onName, onClose }: ReportProps) {
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
-    if (name) onName(name);
-  }
-
-  return (
-    <Sheet title="What’s running low?" onClose={onClose}>
-      {items.length > 0 && (
-        <div className="row">
-          {items.map((item) => (
-            <button key={item.id} className="chip" type="button" onClick={() => onPick(item)}>
-              {item.name}
-            </button>
-          ))}
-        </div>
-      )}
-      <form className="add" onSubmit={submit}>
-        <label className="field">
-          {items.length > 0 ? 'Something else' : 'What is it?'}
-          <input name="name" required maxLength={60} autoComplete="off" />
-        </label>
-        <button className="primary" type="submit">
-          Add
-        </button>
-      </form>
-    </Sheet>
-  );
 }

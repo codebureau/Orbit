@@ -416,6 +416,21 @@ test('one about several Items, or one bought locally, does not offer Ordered', a
   expect(sent.map(({ push }) => Boolean(push.order))).toEqual([false, true, false]);
 });
 
+test('an estimate is brought up like anything else, with nobody noticing', async () => {
+  await turnOn('phone');
+  const url = `/api/households/${home}`;
+  const id = randomUUID();
+  await call('POST', `${url}/tracked`, { id, name: 'Cat litter', ago: 0 });
+  await call('PUT', `${url}/items/${id}/lead-time`, { days: 3, ago: 0 });
+  await call('POST', `${url}/items/${id}/supply`, { id: randomUUID(), days: 20, ago: 0 });
+  // Runs out on Sunday 22 March, so order by Thursday 19 March.
+  expect(await at('2026-03-12', '08:00')).toEqual([]);
+  expect(await at('2026-03-13', '08:00')).toEqual(['phone: Cat litter: order by Thursday']);
+  expect(sent.at(-1)?.push.body).toContain('Estimated');
+  expect(await at('2026-03-19', '18:00')).toEqual(['phone: Last day for Cat litter']);
+  expect(await at('2026-03-20', '08:00')).toEqual([]);
+});
+
 /** Light bulbs expected on Thursday 5 March. */
 async function lateOrder() {
   const bulbs = await low('Light bulbs', 7);

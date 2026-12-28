@@ -23,6 +23,7 @@ export default defineConfig({
         'running-low.spec.ts',
         'offline.spec.ts',
         'orders.spec.ts',
+        'setting-up.spec.ts',
         'notifications.spec.ts',
       ],
       dependencies: ['setup'],
@@ -45,6 +46,12 @@ export default defineConfig({
       name: 'orders',
       testMatch: 'orders.spec.ts',
       dependencies: ['offline'],
+      use: { storageState: 'test-results/.signed-in.json' },
+    },
+    {
+      name: 'setting-up',
+      testMatch: 'setting-up.spec.ts',
+      dependencies: ['orders'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
     {

@@ -1,49 +1,11 @@
 import type { FastifyInstance } from 'fastify';
-import type { ApiError, Household, Item, Person } from '../../shared/src/api.ts';
+import type { ApiError, Household, Person } from '../../shared/src/api.ts';
 import { todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
-import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { acting, body, text } from './auth.ts';
 import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
-
-export function itemsOf(db: Db, householdId: string): Item[] {
-  return db
-    .prepare(
-      `SELECT item.id, item.name, item.lead_days,
-         low.id AS low_id, low.noticed_on, low.lasts_days,
-         item_order.id AS order_id, item_order.ordered_on,
-         (SELECT lasts_days FROM running_low
-          WHERE item_id = item.id AND undone_at IS NULL
-          ORDER BY reported_at DESC, rowid DESC LIMIT 1) AS usual_days
-       FROM item
-       LEFT JOIN running_low AS low
-         ON low.item_id = item.id AND low.got_at IS NULL AND low.undone_at IS NULL
-       LEFT JOIN item_order ON item_order.item_id = item.id
-         AND item_order.arrived_at IS NULL AND item_order.undone_at IS NULL
-       WHERE item.household_id = ? AND item.removed_at IS NULL
-       ORDER BY item.name COLLATE NOCASE, item.id`,
-    )
-    .all(householdId)
-    .map((row) => ({
-      id: String(row.id),
-      name: String(row.name),
-      leadDays: row.lead_days === null ? null : Number(row.lead_days),
-      usualDays: Number(row.usual_days ?? FIRST_LASTS_DAYS),
-      low:
-        row.low_id === null
-          ? null
-          : {
-              id: String(row.low_id),
-              noticedOn: String(row.noticed_on),
-              lastsDays: Number(row.lasts_days),
-            },
-      order:
-        row.order_id === null
-          ? null
-          : { id: String(row.order_id), orderedOn: String(row.ordered_on) },
-    }));
-}
+import { itemsOf } from './itemsOf.ts';
 
 const days = (minimum: number) => ({ type: 'integer', minimum, maximum: 365 });
 
@@ -108,6 +70,40 @@ export function registerItems(
     return true;
   }
 
+  const newItem = (
+    who: { person: Person; household: Household },
+    id: string,
+    name: string,
+    at: Date,
+  ) =>
+    db
+      .prepare(
+        `INSERT INTO item (id, household_id, name, created_at, created_by)
+         VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+      )
+      .run(id, who.household.id, name, at.toISOString(), who.person.id).changes > 0;
+
+  /** Adds an Item that isn't Running low. A name already in use means that Item. */
+  app.post<{ Body: { id: string; name: string; ago: number } }>(
+    `${base}/tracked`,
+    { schema: body({ id, name: text(60), ago }) },
+    (request, reply) => {
+      const who = acting(request);
+      const given = request.body.id;
+      const name = cleanName(request.body.name);
+      if (!name) return reply.code(400).send({ error: 'no_name' } satisfies ApiError);
+      const found = transaction(db, () => {
+        // A repeat of an earlier request, perhaps after it was removed, must not add it again.
+        const seen = db.prepare('SELECT 1 FROM item WHERE id = ? AND household_id = ?');
+        if (seen.get(given, who.household.id) || meaning(request, given) !== given) return true;
+        const known = itemsOf(db, who.household.id).find((item) => sameName(item.name, name));
+        if (known) sameAs(given, who.household, known.id);
+        return known !== undefined || newItem(who, given, name, before(request.body.ago));
+      });
+      return answer(request, reply, found);
+    },
+  );
+
   /** Adds an Item and reports it Running low together. A name already in use means that Item. */
   app.post<{ Body: { id: string; name: string; lowId: string; ago: number } }>(
     `${base}/items`,
@@ -125,13 +121,8 @@ export function registerItems(
         const known = itemsOf(db, who.household.id).find((item) => sameName(item.name, name));
         if (known) sameAs(request.body.id, who.household, known.id);
         if (known) return report(who, request.body.lowId, known.id, false, at);
-        const added = db
-          .prepare(
-            `INSERT INTO item (id, household_id, name, created_at, created_by)
-             VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-          )
-          .run(request.body.id, who.household.id, name, at.toISOString(), who.person.id);
-        return added.changes > 0 && report(who, request.body.lowId, request.body.id, true, at);
+        const added = newItem(who, request.body.id, name, at);
+        return added && report(who, request.body.lowId, request.body.id, true, at);
       });
       return answer(request, reply, found);
     },

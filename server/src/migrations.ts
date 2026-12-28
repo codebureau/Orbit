@@ -165,4 +165,26 @@ export const migrations: readonly string[] = [
     PRIMARY KEY (order_id, person_id)
   ) STRICT, WITHOUT ROWID;
   `,
+  // 8: setting up an Item, and what its Supply is estimated from
+  `
+  CREATE TABLE item_answer (
+    item_id TEXT NOT NULL REFERENCES item (id),
+    question TEXT NOT NULL,
+    -- Null if an answer was taken back.
+    value ANY,
+    set_at TEXT NOT NULL,
+    set_by TEXT NOT NULL REFERENCES person (id),
+    PRIMARY KEY (item_id, question)
+  ) STRICT, WITHOUT ROWID;
+  -- Each time someone said how long what they had would last.
+  CREATE TABLE supply_check (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL REFERENCES item (id),
+    days INTEGER NOT NULL,
+    said_on TEXT NOT NULL,
+    said_at TEXT NOT NULL,
+    said_by TEXT NOT NULL REFERENCES person (id)
+  ) STRICT;
+  CREATE INDEX supply_check_item ON supply_check (item_id);
+  `,
 ];

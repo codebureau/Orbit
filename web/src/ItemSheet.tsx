@@ -1,0 +1,254 @@
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type Answers, LONGEST_ORDER_DAYS, PACK_LENGTH } from '../../shared/src/answers.ts';
+import type { Item } from '../../shared/src/api.ts';
+import { dayName } from '../../shared/src/dates.ts';
+import { duration, sentence } from '../../shared/src/runningLow.ts';
+import { plan, runsOutOn } from '../../shared/src/supply.ts';
+import { Choices } from './Choices.tsx';
+import { LEAD, LEAD_LABEL, LEFT_LABEL, leftChoices, ORDER_LASTS, PACKS } from './questions.ts';
+import { Sheet } from './Sheet.tsx';
+
+const UNITS = [
+  { value: 7, label: 'Weeks' },
+  { value: 30, label: 'Months' },
+];
+
+type Doing =
+  | { [Q in keyof Answers]: { kind: 'answer'; question: Q; value: Answers[Q] } }[keyof Answers]
+  | { kind: 'lead'; days: number }
+  | { kind: 'left'; checkId: string; days: number };
+
+interface Props {
+  item: Item;
+  today: string;
+  onDo: (change: Doing) => void;
+  onRemove: () => void;
+  onClose: () => void;
+}
+
+/** Something that can be said about an Item. `known` is missing until it has been. */
+interface Step {
+  id: string;
+  fact: string;
+  known?: string;
+  ask: ReactNode;
+}
+
+/**
+ * Setting up an Item, one question at a time. Each answer is kept as it is given, so it can be left
+ * at any point, and what it means shows at the top.
+ */
+export function ItemSheet({ item, today, onDo, onRemove, onClose }: Props) {
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [changing, setChanging] = useState<string>();
+  const top = useRef<HTMLParagraphElement>(null);
+  const question = useRef<HTMLDivElement>(null);
+
+  const steps = stepsFor(item, today, (change) => {
+    setChanging(undefined);
+    onDo(change);
+  });
+  const step = changing
+    ? steps.find(({ id }) => id === changing)
+    : steps.find(({ id, known }) => !known && !skipped.includes(id));
+
+  // The button just used has gone, so carry on from the next question, or the top when done.
+  const at = step?.id;
+  const was = useRef(at);
+  useEffect(() => {
+    const next = question.current ?? top.current;
+    if (was.current !== at) {
+      next?.focus({ preventScroll: true });
+      next?.scrollIntoView({ block: 'start' });
+    }
+    was.current = at;
+  }, [at]);
+
+  return (
+    <Sheet title={item.name} onClose={onClose}>
+      <p ref={top} role="status" tabIndex={-1}>
+        {plan(item, today)}
+      </p>
+      {step && (
+        <div className="panel" key={step.id} ref={question} tabIndex={-1}>
+          {step.ask}
+          <button
+            className="quiet"
+            type="button"
+            onClick={() => {
+              setChanging(undefined);
+              if (!changing) setSkipped([...skipped, step.id]);
+            }}
+          >
+            {changing ? 'Leave it as it is' : 'Skip'}
+          </button>
+        </div>
+      )}
+      {steps
+        .filter(({ id, known }) => id !== at && (known || skipped.includes(id)))
+        .map(({ id, fact, known }) => (
+          <button key={id} className="fact" type="button" onClick={() => setChanging(id)}>
+            <span>{fact}</span>
+            <strong>{known ?? 'Not said yet'}</strong>
+          </button>
+        ))}
+      <button className="quiet" type="button" onClick={onRemove}>
+        Stop keeping track of this
+      </button>
+    </Sheet>
+  );
+}
+
+function stepsFor(item: Item, today: string, say: (change: Doing) => void): Step[] {
+  const { orderLasts, leadDays, pack, packs } = item;
+  const until = runsOutOn(item);
+  const known = (value: number | null, words: (value: number) => string) =>
+    value === null ? undefined : sentence(words(value));
+  return [
+    {
+      id: 'orderLasts',
+      fact: 'An order lasts about',
+      known: known(orderLasts, duration),
+      ask: (
+        <OrderLasts
+          chosen={orderLasts}
+          onChoose={(value) => say({ kind: 'answer', question: 'orderLasts', value })}
+        />
+      ),
+    },
+    // While it is Running low or On its way, that says more than this would.
+    ...(orderLasts && !item.low && !item.order
+      ? [
+          {
+            id: 'left',
+            fact: 'What you have should last until about',
+            // An old estimate that has passed is worth asking about again.
+            known: until && until >= today ? sentence(dayName(until, today)) : undefined,
+            ask: (
+              <Choices
+                label={LEFT_LABEL}
+                options={leftChoices(orderLasts)}
+                onChoose={(days) => say({ kind: 'left', checkId: crypto.randomUUID(), days })}
+              />
+            ),
+          },
+        ]
+      : []),
+    {
+      id: 'lead',
+      fact: leadDays === 0 ? 'You buy it' : 'It arrives in about',
+      known: known(leadDays, (days) => (days === 0 ? 'locally' : duration(days))),
+      ask: (
+        <Choices
+          label={LEAD_LABEL}
+          options={LEAD}
+          chosen={leadDays}
+          onChoose={(days) => say({ kind: 'lead', days })}
+        />
+      ),
+    },
+    {
+      id: 'pack',
+      fact: 'You buy',
+      known: pack ?? undefined,
+      ask: (
+        <Pack
+          chosen={pack}
+          onChoose={(value) => say({ kind: 'answer', question: 'pack', value })}
+        />
+      ),
+    },
+    ...(pack
+      ? [
+          {
+            id: 'packs',
+            fact: 'How many at a time',
+            known: known(packs, String),
+            ask: (
+              <Choices
+                label="How many do you usually order at a time?"
+                options={PACKS}
+                chosen={packs}
+                onChoose={(value) => say({ kind: 'answer', question: 'packs', value })}
+              />
+            ),
+          },
+        ]
+      : []),
+  ];
+}
+
+interface AnswerProps<T> {
+  chosen: T | null;
+  onChoose: (value: T) => void;
+}
+
+function OrderLasts({ chosen, onChoose }: AnswerProps<number>) {
+  const [other, setOther] = useState(false);
+  const [unit, setUnit] = useState(7);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const count = Number(new FormData(event.currentTarget).get('count'));
+    if (count > 0) onChoose(count * unit);
+  }
+
+  if (!other) {
+    return (
+      <Choices
+        label="How long does an order usually last?"
+        options={[...ORDER_LASTS, { value: 0, label: 'Something else' }]}
+        chosen={chosen}
+        onChoose={(days) => (days ? onChoose(days) : setOther(true))}
+      />
+    );
+  }
+  return (
+    <form className="add" onSubmit={submit}>
+      <label className="field">
+        About how many?
+        <input
+          name="count"
+          type="number"
+          inputMode="numeric"
+          required
+          min={1}
+          max={Math.floor(LONGEST_ORDER_DAYS / unit)}
+          // biome-ignore lint/a11y/noAutofocus: it replaces the button just tapped to ask for it
+          autoFocus
+        />
+      </label>
+      <Choices label="Weeks or months?" options={UNITS} chosen={unit} onChoose={setUnit} />
+      <button className="primary" type="submit">
+        Save
+      </button>
+    </form>
+  );
+}
+
+function Pack({ chosen, onChoose }: AnswerProps<string>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const pack = String(new FormData(event.currentTarget).get('pack') ?? '').trim();
+    if (pack) onChoose(pack);
+  }
+
+  return (
+    <form className="add" onSubmit={submit}>
+      <label className="field">
+        What do you usually buy?
+        <span className="hint">Such as “15 kg bag” or “box of 80”.</span>
+        <input
+          name="pack"
+          required
+          maxLength={PACK_LENGTH}
+          autoComplete="off"
+          defaultValue={chosen ?? ''}
+        />
+      </label>
+      <button className="primary" type="submit">
+        Save
+      </button>
+    </form>
+  );
+}

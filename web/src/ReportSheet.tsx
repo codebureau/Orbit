@@ -1,0 +1,41 @@
+import type { FormEvent } from 'react';
+import type { Item } from '../../shared/src/api.ts';
+import { Sheet } from './Sheet.tsx';
+
+interface ReportProps {
+  items: Item[];
+  onPick: (item: Item) => void;
+  onName: (name: string) => void;
+  onClose: () => void;
+}
+
+export function ReportSheet({ items, onPick, onName, onClose }: ReportProps) {
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
+    if (name) onName(name);
+  }
+
+  return (
+    <Sheet title="What’s running low?" onClose={onClose}>
+      {items.length > 0 && (
+        <div className="row">
+          {items.map((item) => (
+            <button key={item.id} className="chip" type="button" onClick={() => onPick(item)}>
+              {item.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <form className="add" onSubmit={submit}>
+        <label className="field">
+          {items.length > 0 ? 'Something else' : 'What is it?'}
+          <input name="name" required maxLength={60} autoComplete="off" />
+        </label>
+        <button className="primary" type="submit">
+          Add
+        </button>
+      </form>
+    </Sheet>
+  );
+}

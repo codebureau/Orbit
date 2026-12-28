@@ -46,6 +46,16 @@ export interface Item {
   leadDays: number | null;
   /** What one tap on Running low assumes. */
   usualDays: number;
+  /** About how many days a usual order lasts. Like every answer below, null until someone says. */
+  orderLasts: number | null;
+  /** What is bought, such as "15 kg bag", and how many at a time. */
+  pack: string | null;
+  packs: number | null;
+  /**
+   * What Supply is estimated from: on that day there were `left` days' worth, plus `orders` just
+   * arrived. Null if nothing has ever been recorded.
+   */
+  supply: { on: string; left: number; orders: number } | null;
   low: { id: string; noticedOn: string; lastsDays: number } | null;
   /** Set while it is On its way. */
   order: { id: string; orderedOn: string } | null;

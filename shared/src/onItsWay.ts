@@ -1,6 +1,6 @@
 import type { Item } from './api.ts';
 import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
-import { sentence } from './runningLow.ts';
+import { about, sentence } from './runningLow.ts';
 
 /** How long after an order was expected the Daily summary asks, once, whether it has arrived. */
 const ASK_AFTER_DAYS = 2;
@@ -58,11 +58,6 @@ export function askArrived(item: Item, today: DateOnly): boolean {
   if (!item.order) return false;
   const { expectedOn } = onItsWay(item.order, item.low, item.leadDays, today);
   return expectedOn !== undefined && daysFrom(expectedOn, today) >= ASK_AFTER_DAYS;
-}
-
-function about(date: DateOnly, today: DateOnly): string {
-  const near = Math.abs(daysFrom(today, date)) < 2;
-  return `${near ? '' : 'about '}${dayName(date, today)}`;
 }
 
 /** When it might have arrived. `daysAgo` null is not knowing, which is never turned into a date. */

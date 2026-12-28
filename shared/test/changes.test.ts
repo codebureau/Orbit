@@ -4,7 +4,18 @@ import { applyChange, type Change } from '../src/changes.ts';
 
 const zone = 'Australia/Sydney';
 const at = Date.parse('2026-03-01T20:00:00Z'); // Already Monday 2 March in Sydney.
-const tea: Item = { id: 'tea', name: 'Tea', leadDays: 3, usualDays: 14, low: null, order: null };
+const tea: Item = {
+  id: 'tea',
+  name: 'Tea',
+  leadDays: 3,
+  usualDays: 14,
+  orderLasts: null,
+  pack: null,
+  packs: null,
+  supply: null,
+  low: null,
+  order: null,
+};
 const base = { id: 'c', at, itemId: 'tea' };
 const after = (items: Item[], ...changes: Change[]) =>
   changes.reduce((all, change) => applyChange(all, change, zone), items);
@@ -29,7 +40,7 @@ test('Got it and each undo go back to where they started', () => {
   const gotIt: Change = { ...base, kind: 'gotIt', lowId: 'low' };
   const undoGotIt: Change = { ...base, kind: 'undoGotIt', lowId: 'low', low };
   const undo: Change = { ...base, kind: 'undoReport', lowId: 'low', addedItem: false };
-  expect(after([tea], report, gotIt)).toEqual([tea]);
+  expect(after([tea], report, gotIt)).toMatchObject([{ low: null }]);
   expect(after([tea], report, gotIt, undoGotIt)).toEqual([{ ...tea, low }]);
   expect(after([tea], report, undo)).toEqual([tea]);
 });
@@ -87,7 +98,7 @@ test('Ordered keeps the report until it arrives, and each undo goes back', () =>
   const keep: Change = { ...base, kind: 'keepOrder', orderId: 'order', order };
   expect(after([tea], report, ordered, undo)).toEqual([{ ...tea, low }]);
   expect(after([tea], report, ordered, undo, keep)).toEqual([{ ...tea, low, order }]);
-  expect(after([tea], report, ordered, arrived(0))).toEqual([tea]);
+  expect(after([tea], report, ordered, arrived(0))).toMatchObject([{ low: null, order: null }]);
   const undoArrived: Change = { ...base, kind: 'undoArrived', orderId: 'order', order, low };
   expect(after([tea], report, ordered, arrived(null), undoArrived)).toEqual([
     { ...tea, low, order },
@@ -102,6 +113,40 @@ test('undoing the report that added something leaves it if it has been ordered',
 test('an arrival does not deal with something noticed after that day', () => {
   const later = { id: 'later', noticedOn: '2026-03-05', lastsDays: 14 };
   const items = [{ ...tea, order, low: later }];
-  expect(after(items, arrived(2, 4))).toEqual([{ ...tea, low: later }]);
-  expect(after(items, arrived(1, 4))).toEqual([tea]);
+  expect(after(items, arrived(2, 4))).toMatchObject([{ low: later, order: null }]);
+  expect(after(items, arrived(1, 4))).toMatchObject([{ low: null, order: null }]);
+});
+
+test('getting something starts its Supply again, and undoing that brings back what was known', () => {
+  const known = { ...tea, orderLasts: 35, supply: { on: '2026-02-10', left: 25, orders: 0 } };
+  const gotIt: Change = { ...base, kind: 'gotIt', lowId: 'low' };
+  const supply = { on: '2026-03-02', left: 14, orders: 1 };
+  expect(after([known], report, gotIt)).toEqual([{ ...known, supply }]);
+  const undo: Change = { ...base, kind: 'undoGotIt', lowId: 'low', low, supply: known.supply };
+  expect(after([known], report, gotIt, undo)).toEqual([{ ...known, low }]);
+  // Not Running low: 5 days were left when it came.
+  expect(after([known], ordered, arrived(0))).toEqual([
+    { ...known, supply: { on: '2026-03-02', left: 5, orders: 1 } },
+  ]);
+});
+
+test('setting up, and removing', () => {
+  const track: Change = { ...base, itemId: 'new', kind: 'track', name: 'Soap' };
+  expect(after([tea], track)[1]).toMatchObject({ id: 'new', name: 'Soap', low: null });
+  expect(after([tea], { ...track, name: 'TEA' })).toEqual([tea]);
+  const [item] = after(
+    [tea],
+    { ...base, kind: 'answer', question: 'orderLasts', value: 35 },
+    { ...base, kind: 'answer', question: 'pack', value: 'Box of 80' },
+    { ...base, kind: 'left', checkId: 'check', days: 17 },
+  );
+  expect(item).toMatchObject({
+    orderLasts: 35,
+    pack: 'Box of 80',
+    supply: { on: '2026-03-02', left: 17, orders: 0 },
+  });
+  const undo: Change = { ...base, kind: 'undoRemove', item: tea };
+  expect(after([tea], { ...base, kind: 'remove' })).toEqual([]);
+  expect(after([tea], { ...base, kind: 'remove' }, undo)).toEqual([tea]);
+  expect(after([tea], undo)).toEqual([tea]);
 });

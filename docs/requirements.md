@@ -27,6 +27,9 @@ built around that moment.
 - Lead time is one value per Item, not per supplier.
 - An Item records its pack size, usual order quantity, and either measured use (Portions per
   Routine) or a rough "an order lasts about this long".
+- Without Portions, Supply is estimated from when an order last came, how long one lasts, and roughly
+  how much was left. Time to order is then a week before Act by.
+- An Item can be removed. What was recorded about it is kept.
 
 ### Ordering
 

@@ -36,6 +36,10 @@ const item = (name: string, lastsDays: number | null, leadDays: number | null = 
   name,
   leadDays,
   usualDays: 7,
+  orderLasts: null,
+  pack: null,
+  packs: null,
+  supply: null,
   low: lastsDays === null ? null : { id: `low ${name}`, noticedOn: today, lastsDays },
   order: null,
 });

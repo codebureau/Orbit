@@ -1,0 +1,109 @@
+import type { FastifyInstance } from 'fastify';
+import { checkAnswer, LONGEST_ORDER_DAYS } from '../../shared/src/answers.ts';
+import type { ApiError } from '../../shared/src/api.ts';
+import { todayIn } from '../../shared/src/dates.ts';
+import { sameName } from '../../shared/src/names.ts';
+import { acting, body } from './auth.ts';
+import { ago, changesTo, id, orJustAfter } from './changes.ts';
+import { type Db, transaction } from './db.ts';
+import { itemsOf } from './itemsOf.ts';
+
+const HOUSE_ITEM = 'id = ? AND household_id = ?';
+
+/** Telling Orbit about an Item, one answer at a time, and removing one. */
+export function registerSetup(
+  app: FastifyInstance,
+  { db, now }: { db: Db; now: () => Date },
+): void {
+  const base = '/api/households/:householdId/items/:itemId';
+  const { answer, before, meaning } = changesTo(db, now);
+  const current = (own: string[]) =>
+    db.prepare(`SELECT 1 FROM item WHERE ${HOUSE_ITEM} AND removed_at IS NULL`).get(...own) !==
+    undefined;
+
+  app.put<{ Params: { itemId: string; question: string }; Body: { value: unknown; ago: number } }>(
+    `${base}/answers/:question`,
+    { schema: body({ value: {}, ago }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const { question } = request.params;
+      const value = checkAnswer(question, request.body.value);
+      if (value === undefined) {
+        return reply.code(400).send({ error: 'not_an_answer' } satisfies ApiError);
+      }
+      const itemId = meaning(request, request.params.itemId);
+      if (!current([itemId, household.id])) return answer(request, reply, false);
+      const at = before(request.body.ago);
+      db.prepare(
+        `INSERT INTO item_answer (item_id, question, value, set_at, set_by) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT DO UPDATE SET value = excluded.value, set_by = excluded.set_by,
+           set_at = max(set_at, excluded.set_at) WHERE set_at <= ?`,
+      ).run(itemId, question, value, at.toISOString(), person.id, orJustAfter(at));
+      return answer(request, reply, true);
+    },
+  );
+
+  /** How long what is there now will last. The latest thing anyone said or got counts. */
+  app.post<{ Params: { itemId: string }; Body: { id: string; days: number; ago: number } }>(
+    `${base}/supply`,
+    {
+      schema: body({ id, days: { type: 'integer', minimum: 0, maximum: LONGEST_ORDER_DAYS }, ago }),
+    },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const itemId = meaning(request, request.params.itemId);
+      if (!current([itemId, household.id])) return answer(request, reply, false);
+      const at = before(request.body.ago);
+      db.prepare(
+        `INSERT INTO supply_check (id, item_id, days, said_on, said_at, said_by)
+         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+      ).run(
+        request.body.id,
+        itemId,
+        request.body.days,
+        todayIn(household.timeZone, at),
+        at.toISOString(),
+        person.id,
+      );
+      return answer(request, reply, true);
+    },
+  );
+
+  /** Nothing recorded is lost. If it has been reported or ordered since, it stays. */
+  app.put<{ Params: { itemId: string }; Body: { ago: number } }>(
+    `${base}/removed`,
+    { schema: body({ ago }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const own = [meaning(request, request.params.itemId), household.id];
+      const at = before(request.body.ago);
+      const since = orJustAfter(at);
+      db.prepare(
+        `UPDATE item SET removed_at = ?, removed_by = ? WHERE ${HOUSE_ITEM} AND removed_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM running_low
+             WHERE item_id = item.id AND undone_at IS NULL AND reported_at > ?)
+           AND NOT EXISTS (SELECT 1 FROM item_order
+             WHERE item_id = item.id AND undone_at IS NULL AND ordered_at > ?)`,
+      ).run(at.toISOString(), person.id, ...own, since, since);
+      const known = db.prepare(`SELECT 1 FROM item WHERE ${HOUSE_ITEM}`).get(...own);
+      return answer(request, reply, known !== undefined);
+    },
+  );
+
+  /** Undoes the Person's own removal, unless something of that name has been added since. */
+  app.delete<{ Params: { itemId: string } }>(`${base}/removed`, (request, reply) => {
+    const { person, household } = acting(request);
+    const own = [meaning(request, request.params.itemId), household.id];
+    const known = transaction(db, () => {
+      const item = db.prepare(`SELECT name FROM item WHERE ${HOUSE_ITEM}`).get(...own);
+      if (!item) return false;
+      const name = String(item.name);
+      if (itemsOf(db, household.id).some((other) => sameName(other.name, name))) return true;
+      db.prepare(
+        `UPDATE item SET removed_at = NULL, removed_by = NULL WHERE ${HOUSE_ITEM} AND removed_by = ?`,
+      ).run(...own, person.id);
+      return true;
+    });
+    return answer(request, reply, known);
+  });
+}

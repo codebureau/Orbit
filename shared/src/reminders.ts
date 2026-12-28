@@ -1,7 +1,8 @@
 import type { Item } from './api.ts';
 import { type DateOnly, daysFrom } from './dates.ts';
 import { onItsWay } from './onItsWay.ts';
-import { type Advice, advise, sentence } from './runningLow.ts';
+import { type Advice, sentence } from './runningLow.ts';
+import { attention } from './supply.ts';
 
 export type ReminderKind = 'summary' | 'nudge';
 
@@ -64,8 +65,8 @@ export function summary(
           ? [{ item, name: item.name, advice: waiting, day: waiting.expectedOn ?? today }]
           : [];
       }
-      if (!item.low) return [];
-      const advice = advise(item.low, item.leadDays, today);
+      const advice = attention(item, today);
+      if (!advice) return [];
       const day = advice.actBy ?? advice.neededBy;
       if (!advice.soon || daysFrom(today, day) < earliest) return [];
       return [{ item, name: item.name, advice, day }];
@@ -91,9 +92,8 @@ export function summary(
  * Person asked to have again arrives even if that day has since ended.
  */
 export function nudge(item: Item, today: DateOnly, askedFor = false): Message | undefined {
-  if (!item.low || item.order) return undefined;
-  const advice = advise(item.low, item.leadDays, today);
-  if (!advice.actBy) return undefined;
+  const advice = attention(item, today);
+  if (!advice?.actBy) return undefined;
   const left = daysFrom(today, advice.actBy);
   if (askedFor && left < 0) {
     return { title: `${item.name}: ${advice.headline}`, body: advice.detail, ...canOrder(item) };

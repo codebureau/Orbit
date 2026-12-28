@@ -10,7 +10,7 @@ import {
   summary,
 } from '../../shared/src/reminders.ts';
 import { type Db, transaction } from './db.ts';
-import { itemsOf } from './items.ts';
+import { itemsOf } from './itemsOf.ts';
 import type { Send } from './push.ts';
 
 const LATER_MS = LATER_HOURS * 60 * 60 * 1000;
