@@ -75,7 +75,7 @@ test('one reported Running low before it was known to be a One-off keeps that da
 test('a reminder about one offers Done, or Booked if it has to be', () => {
   expect(summary([latch], '2026-04-06')).toMatchObject({
     title: 'Fix the gate latch: do it by Friday',
-    canFinish: { itemId: 'latch' },
+    canFinish: { itemId: 'latch', on: '2026-04-06' },
   });
   expect(nudge(latch, '2026-04-10')).toMatchObject({
     title: 'Last day for Fix the gate latch',
@@ -100,10 +100,19 @@ test('Done takes it away at once on the phone, and undoing puts it back as it wa
   const kept = { id: 'x', at: Date.parse('2026-04-06T01:00:00Z'), itemId: 'latch' };
   const after = (items: Item[], change: ItemChange) =>
     applyChange(items, change, 'Australia/Sydney');
-  expect(after([latch], { ...kept, kind: 'finish', orderId: 'done', daysAgo: 0 })).toEqual([]);
-  const undo: ItemChange = { ...kept, kind: 'undoFinish', orderId: 'done', item: latch };
+  const done = { ...kept, orderId: 'done' };
+  const got: ItemChange = { ...done, kind: 'got', since: '2026-04-06', orders: 0 };
+  expect(after([latch], got)).toEqual([]);
+  // One that needs doing every so often stays.
+  expect(after([{ ...latch, oneOff: null }], got)).toHaveLength(1);
+  const undo: ItemChange = { ...done, kind: 'undoGot', supply: null, item: latch };
   expect(after([], undo)).toEqual([latch]);
   expect(after([latch], undo)).toEqual([latch]);
+  const order = { id: 'done', orderedOn: '2026-04-01', expectedOn: null };
+  const was = { ...latch, order };
+  expect(after([was], { ...done, kind: 'arrived', daysAgo: 0 })).toEqual([]);
+  const back: ItemChange = { ...done, kind: 'undoArrived', order, low: null, item: was };
+  expect(after([], back)).toEqual([was]);
 });
 
 test('only an answer is kept', () => {

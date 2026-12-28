@@ -9,7 +9,7 @@ export interface Subject {
   name: string;
   kind: 'buy' | 'service' | 'routine';
   unit: string | null;
-  /** Taken away, rather than finished. */
+  /** No longer kept track of. */
   removed: boolean;
 }
 

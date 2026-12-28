@@ -7,7 +7,7 @@ import { arrivalDay, dealsWith } from './onItsWay.ts';
 import { type Facts, MOST_PAST, type Past, type SaidFact } from './past.ts';
 import type { Once, Part, Remind, Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
-import { afterCounting, afterGetting, afterSaying, arrivedAbout } from './supply.ts';
+import { afterCounting, afterGetting, afterSaying, arrivedAbout, isOneOff } from './supply.ts';
 
 interface Kept {
   id: string;
@@ -84,13 +84,15 @@ export type ItemChange = Kept & { itemId: string } & (
         order: NonNullable<Item['order']>;
         low: Item['low'];
         supply?: Item['supply'];
+        /** As it was, if that Done took away a One-off. */
+        item?: Item;
       }
     /**
      * Got something nobody had reported. `since` and `orders` are from the Supply it was judged by,
      * and `knew` the orders already known to have arrived. Phones before v0.6 didn't say.
      */
     | { kind: 'got'; orderId: string; since: string; orders: number; knew?: string[] }
-    | { kind: 'undoGot'; orderId: string; supply: Item['supply'] }
+    | { kind: 'undoGot'; orderId: string; supply: Item['supply']; item?: Item }
     /** Adds an Item that isn't Running low. */
     | { kind: 'track'; name: string }
     | { kind: 'answer'; question: Question; value: Answers[Question] }
@@ -98,12 +100,6 @@ export type ItemChange = Kept & { itemId: string } & (
     | { kind: 'left'; checkId: string; days: number }
     /** There are this many now, in halves. */
     | { kind: 'count'; checkId: string; halves: number }
-    /**
-     * Did a one-off, so it is no longer kept track of. `orderId` is its booking's, or new. `daysAgo`
-     * null: nobody is sure when.
-     */
-    | { kind: 'finish'; orderId: string; daysAgo: number | null }
-    | { kind: 'undoFinish'; orderId: string; item: Item }
     | { kind: 'remove' }
     | { kind: 'undoRemove'; item: Item }
   );
@@ -114,7 +110,8 @@ export function applyTo(all: Everything, change: Change, timeZone: string): Ever
   if ('itemId' in change) {
     const items = applyChange(all.items, change, timeZone);
     // One brought back may have been taken from differently since.
-    const back = change.kind === 'undoRemove' || change.kind === 'undoFinish';
+    const back =
+      change.kind === 'undoRemove' || change.kind === 'undoGot' || change.kind === 'undoArrived';
     return back ? joined({ ...all, items }) : { ...all, items };
   }
   const next = joined({ ...all, routines: applyToRoutines(all.routines, change, timeZone) });
@@ -284,6 +281,12 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
       lastsDays: item.usualDays,
     };
 
+  /** Once done, a One-off is no longer kept track of. */
+  const goes = items.some((item) => item.id === change.itemId && isOneOff(item));
+  const without = () => items.filter((item) => item.id !== change.itemId);
+  const putBack = (back: Item) =>
+    items.some((item) => sameName(item.name, back.name)) ? items : [...items, back];
+
   const blank = (name: string): Item => ({
     id: change.itemId,
     name,
@@ -322,6 +325,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
           : item,
       );
     case 'gotIt':
+      if (goes) return without();
       return edit((item) =>
         item.low?.id === change.lowId
           ? { ...item, low: null, supply: afterGetting(item, day) }
@@ -367,6 +371,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
           : item,
       );
     case 'arrived':
+      if (goes) return without();
       return edit((item) => {
         if (item.order?.id !== change.orderId) return item;
         const arrivedOn = arrivalDay(item.order.orderedOn, day, change.daysAgo);
@@ -387,6 +392,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         };
       });
     case 'got':
+      if (goes) return without();
       return edit((item) => ({
         ...item,
         low: null,
@@ -400,8 +406,10 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         }),
       }));
     case 'undoGot':
+      if (change.item) return putBack(change.item);
       return edit((item) => ({ ...withoutPast(item, change.orderId), supply: change.supply }));
     case 'undoArrived':
+      if (change.item) return putBack(change.item);
       return edit((item) =>
         item.order
           ? item
@@ -425,13 +433,9 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         ...item,
         supply: afterCounting(change.halves, item.uses ?? [], day),
       }));
-    case 'finish':
     case 'remove':
-      return items.filter((item) => item.id !== change.itemId);
-    case 'undoFinish':
+      return without();
     case 'undoRemove':
-      return items.some(({ name }) => sameName(name, change.item.name))
-        ? items
-        : [...items, change.item];
+      return putBack(change.item);
   }
 }

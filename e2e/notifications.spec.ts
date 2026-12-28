@@ -141,9 +141,9 @@ async function theWorker(page: Page) {
       }, how),
     shown: () => worker.evaluate(() => (globalThis as unknown as Worker).shown),
     /** Presses a button, with the server answering like this, or never for 0. */
-    press: (action: 'later' | 'ordered' | 'done', status: number) =>
+    press: (action: 'later' | 'ordered' | 'done', status: number, about = {}) =>
       worker.evaluate(
-        ({ action, status }) => {
+        ({ action, status, about }) => {
           const self = globalThis as unknown as Worker;
           self.fetch = async (url, options) => {
             self.asked.push(`${options?.method} ${url}`);
@@ -169,12 +169,13 @@ async function theWorker(page: Page) {
             body: 'Order today.',
             tag: 'nudge tea',
             reminderId: 'a-reminder',
+            ...about,
           };
           const notification = { data, close: () => self.closed++ };
           const click = new Event('notificationclick');
           self.dispatchEvent(Object.assign(click, { action, notification, waitUntil: () => {} }));
         },
-        { action, status },
+        { action, status, about },
       ),
     body: () => worker.evaluate(() => (globalThis as unknown as Worker).body),
     did: () =>
@@ -298,6 +299,14 @@ test('Done tells the server which day it was for', async ({ page }) => {
   const asked = 'POST /api/done-here';
   await expect.poll(did).toEqual({ asked: [asked, asked, GONE], closed: 2 });
   expect(await body()).toBe('{"id":"a-done","on":"2026-03-05","ago":0}');
+});
+
+test('Done for a One-off says what the server needs to know', async ({ page }) => {
+  const { press, did, body } = await theWorker(page);
+  const done = { url: '/api/got-here', id: 'a-done', since: '2026-03-05', personId: 'alex' };
+  await press('done', 200, { done });
+  await expect.poll(did).toEqual({ asked: ['POST /api/got-here', GONE], closed: 1 });
+  expect(await body()).toBe('{"id":"a-done","since":"2026-03-05","orders":0,"ago":0}');
 });
 
 test('putting one off until it no longer matters brings it back, saying so', async ({ page }) => {

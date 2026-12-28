@@ -58,7 +58,7 @@ export function registerHistory(
 function subjects(db: Db, household: Household): Map<string, Subject> {
   const items = db
     .prepare(
-      `SELECT id, name, removed_at, finished,
+      `SELECT id, name, removed_at,
          (SELECT value FROM item_answer WHERE item_id = item.id AND question = 'kind') AS kind,
          (SELECT value FROM item_answer WHERE item_id = item.id AND question = 'unit') AS unit
        FROM item WHERE household_id = ?`,
@@ -70,7 +70,7 @@ function subjects(db: Db, household: Household): Map<string, Subject> {
         name: String(row.name),
         kind: row.kind === 'service' ? 'service' : 'buy',
         unit: text(row.unit),
-        removed: row.removed_at !== null && row.finished === null,
+        removed: row.removed_at !== null,
       }),
     );
   const routines = db
@@ -196,7 +196,7 @@ export function historyOf(
     // One added by mistake and undone was never really there.
     const undone =
       what === 'item'
-        ? `AND finished IS NULL AND NOT EXISTS (SELECT 1 FROM running_low
+        ? `AND NOT EXISTS (SELECT 1 FROM running_low
              WHERE item_id = item.id AND added_item = 1 AND undone_at = item.removed_at)`
         : '';
     for (const row of rows(

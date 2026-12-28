@@ -767,3 +767,27 @@ test('moving one occurrence moves its reminder, and clears one already showing',
   await call('PUT', own('/once/2026-03-12'), { to: '2026-03-08', parts: null, ago: 0 });
   expect(await at('2026-03-07', '19:31')).toEqual([]);
 });
+
+test('a One-off with a day is nudged about with a Done that works, and one without never is', async () => {
+  await turnOn('phone');
+  const items = `/api/households/${home}/items`;
+  for (const [name, by] of [
+    ['Fix the gate latch', '2026-03-13'],
+    ['Oil the shed door', 'any'],
+  ]) {
+    const id = randomUUID();
+    await call('POST', `/api/households/${home}/tracked`, { id, name, ago: 0 });
+    for (const [question, value] of Object.entries({ kind: 'service', oneOff: 1, by })) {
+      await call('PUT', `${items}/${id}/answers/${question}`, { value, ago: 0 });
+    }
+  }
+  expect(await at('2026-03-06', '08:00')).toEqual([]);
+  expect(await at('2026-03-07', '08:00')).toEqual(['phone: Fix the gate latch: do it by Friday']);
+  expect(await at('2026-03-13', '18:00')).toEqual(['phone: Last day for Fix the gate latch']);
+  const { done, order } = sent.at(-1)?.push ?? {};
+  expect(order).toBeUndefined();
+  const { url = '', id, since } = done ?? {};
+  const said = await call('POST', url, { id, since, orders: 0, ago: 0 });
+  expect(said.json()).toMatchObject([{ name: 'Oil the shed door' }]);
+  expect(await at('2026-03-14', '08:00')).toEqual([]);
+});

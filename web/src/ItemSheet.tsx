@@ -133,6 +133,10 @@ function stepsFor(
                     question: 'oneOff' as const,
                     value: oneOff ? (1 as const) : null,
                   },
+                  // Its day was for that once. Asked again if it is ever done once again.
+                  ...(oneOff
+                    ? []
+                    : [{ kind: 'answer' as const, question: 'by' as const, value: null }]),
                 ]
               : []),
           );
@@ -163,8 +167,8 @@ function stepsFor(
           />
         ),
       },
-      // With no day to be ready for, how far ahead makes no difference.
-      ...(by ? [ahead] : []),
+      // With no day to be ready for, how far ahead isn't worth asking.
+      ...(by || leadDays !== null ? [ahead] : []),
     ];
   }
   if (kind === 'service') {

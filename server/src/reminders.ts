@@ -269,7 +269,12 @@ function buttons(
       },
     }),
     ...(canFinish && {
-      done: { url: `${base}/items/${canFinish.itemId}/finished`, id: randomUUID(), personId },
+      done: {
+        url: `${base}/items/${canFinish.itemId}/got`,
+        id: randomUUID(),
+        since: canFinish.on,
+        personId,
+      },
     }),
   };
 }

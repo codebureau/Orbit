@@ -178,17 +178,29 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     return undefined;
   }
 
-  /** A one-off that has been done goes, and stays only in what has happened. */
+  /** A One-off that has been done goes, and stays only in what has happened. */
   function finish(itemId: string, daysAgo: number | null) {
     const item = items?.find(({ id }) => id === itemId);
     if (!item) return;
-    const orderId = item.order?.id ?? crypto.randomUUID();
+    const { name, order, low, supply, past = [] } = item;
+    const text = `Done: ${name}`;
+    if (order) {
+      const orderId = order.id;
+      act(
+        { kind: 'arrived', itemId, orderId, daysAgo },
+        {
+          text,
+          undo: () => act({ kind: 'undoArrived', itemId, orderId, order, low, supply, item }),
+        },
+        '',
+      );
+      return;
+    }
+    const orderId = crypto.randomUUID();
+    const knew = past.map(({ id }) => id);
     act(
-      { kind: 'finish', itemId, orderId, daysAgo },
-      {
-        text: `Done: ${item.name}`,
-        undo: () => act({ kind: 'undoFinish', itemId, orderId, item }),
-      },
+      { kind: 'got', itemId, orderId, since: today, orders: 0, knew },
+      { text, undo: () => act({ kind: 'undoGot', itemId, orderId, supply, item }) },
       '',
     );
   }

@@ -13,13 +13,16 @@ The risk is becoming a to-do app, which `docs/requirements.md` sets out not to b
 
 - It is only for something about the home that would otherwise be tracked here. There are no priorities,
   lists, tags or subtasks.
-- One with no day never reminds, and is never late.
+- One with no day never reminds, and is never late. If it was booked, whether it was done is asked once, as
+  for any booking.
 - Once Done it goes from every screen by itself. There is no list of finished ones, only what has happened.
 
 ## Consequences
 
-- Done has to remove the Item and record what happened together, so it is its own Change, `finish`. An
-  Arrived and a removal sent separately could be left half done.
+- Whether it is finished is worked out, not stored: it has been done since it became a One-off. A stored
+  mark was tried first, and could disagree with what was recorded after a late change, an undo or a
+  correction. Now whatever takes back the Done brings it back, by the rules that already exist.
 - Its name is free again once it is done.
-- If one person removes it and another did it, both are kept. It says Done, because that happened.
+- If one person removes it and another did it, both are kept, and each is undone by itself.
+- If someone says it needs doing every so often after it was done, it comes back.
 - Turning a Service into a One-off, or back, keeps everything recorded about it.

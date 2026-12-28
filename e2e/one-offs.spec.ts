@@ -98,7 +98,7 @@ test('it can be done with no connection, and naming it as running low opens it i
   await wait(page);
   await door.getByRole('button', { name: 'Done' }).click();
   await expect(door).toHaveCount(0);
-  const sent = page.waitForResponse((reply) => reply.url().endsWith('/finished'));
+  const sent = page.waitForResponse((reply) => reply.url().endsWith('/got'));
   await context.setOffline(false);
   expect((await sent).ok()).toBe(true);
   await page.reload();

@@ -79,8 +79,8 @@ built around that moment.
 - With a day, it comes up and reminds like any other Service. Until someone says it needs booking, that day is
   its Act by date.
 - With no day, it waits under "When you have time" at the end of the home screen. It is never put in a
-  notification, never called overdue, and doesn't stop the screen being quiet. A few show, and the rest
-  are in Everything.
+  notification, never called overdue, and doesn't stop the screen being quiet. Only a booking is asked
+  about, once, as for any Service. A few show, and the rest are in Everything.
 - Once Done it goes (ADR-0008). What has happened keeps it, and "This didn't happen" there brings it back.
 
 ### Notes

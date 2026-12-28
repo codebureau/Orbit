@@ -88,10 +88,9 @@ const ordered = (push) =>
 const done = (push) =>
   tell(push, "Couldn't record that", push.done.url, {
     headers: { 'Content-Type': 'application/json', 'Orbit-Person': push.done.personId },
-    // A one-off has no day of its own, so it was done today.
     body: JSON.stringify({
       id: push.done.id,
-      ...(push.done.on ? { on: push.done.on } : { daysAgo: 0 }),
+      ...(push.done.on ? { on: push.done.on } : { since: push.done.since, orders: 0 }),
       ago: 0,
     }),
   });
