@@ -11,6 +11,7 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     ...devices['Pixel 7'],
+    trace: 'retain-on-failure',
     // The Household takes its zone from the phone that sets it up, so every test uses the same one.
     timezoneId: 'Australia/Sydney',
   },
