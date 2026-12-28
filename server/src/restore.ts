@@ -1,4 +1,4 @@
-// Puts a backup back. Orbit must be stopped. Use: npm run deploy restore <tag> <backup>
+// Puts a backup back. Orbit must be stopped. Use: deploy restore <tag> <backup>
 import { restoreBackup } from './backups.ts';
 import { readConfig } from './config.ts';
 

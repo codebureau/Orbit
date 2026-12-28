@@ -2,9 +2,9 @@
 
 **Status:** Accepted
 
-A release is a Git tag on `main`. `npm run deploy <tag>` connects to the home server over SSH, checks
+A release is a Git tag on `main`. `deploy <tag>` connects to the home server over SSH, checks
 out that tag, builds the image there, backs up the data and starts it. Only the maintainer runs it.
-Pull requests are tried first with `npm run review <number>`, on one fixed local address with sample
+Pull requests are tried first with `review <number>`, on one fixed local address with sample
 data.
 
 ## Considered options
@@ -22,4 +22,4 @@ data.
 - Going back across a change to how data is stored means restoring a backup, which loses what was
   recorded since.
 - Backups stay on the server. Copying them somewhere else is not automatic yet.
-- HTTPS is a separate step (`npm run deploy https`), so Orbit doesn't depend on Tailscale (ADR-0001).
+- HTTPS is a separate step (`deploy https`), so Orbit doesn't depend on Tailscale (ADR-0001).

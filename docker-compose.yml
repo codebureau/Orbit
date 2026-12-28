@@ -3,7 +3,7 @@ services:
     build:
       context: .
       args:
-        # Set by `npm run deploy`, and reported at /health.
+        # Set by `deploy`, and reported at /health.
         ORBIT_VERSION: ${ORBIT_VERSION:-}
         ORBIT_COMMIT: ${ORBIT_COMMIT:-}
     restart: unless-stopped

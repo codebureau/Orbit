@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { Deployer, type Host, quote, readTarget } from '../deploy.ts';
-import type { Result } from '../shell.ts';
+import { Deployer, type Host, makeRelease, quote, readTarget } from '../deploy.ts';
+import { must, type Result } from '../shell.ts';
 
 const target = readTarget(`
 DEPLOY_SSH=alex@server.example
@@ -49,7 +52,7 @@ test('it backs up after building and before the running app is touched', async (
   expect(input[0]).toBe(
     'ORBIT_PUSH_CONTACT=https://example.com\nCOMPOSE_PROJECT_NAME=orbit\nORBIT_VERSION=v0.2.0\nORBIT_COMMIT=bbb\n',
   );
-  expect(said.join('\n')).toContain('v0.2.0 is running. To go back: npm run deploy v0.1.0');
+  expect(said.join('\n')).toContain('v0.2.0 is running. To go back: deploy v0.1.0');
   expect(ran.every((line) => !line.includes('down'))).toBe(true);
 });
 
@@ -132,4 +135,45 @@ test('nothing in a command is read as something else by the server', () => {
   expect(quote('git')).toBe('git');
   expect(quote("a'b; $(ls)")).toBe(`'a'"'"'b; $(ls)'`);
   expect(quote('')).toBe("''");
+});
+
+// Slow, because it runs Git for real many times.
+test('a new version is made from the latest main, whatever is checked out here', {
+  timeout: 30_000,
+}, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'orbit-'));
+  const git = (cwd: string, ...args: string[]) =>
+    must(['git', '-c', 'user.name=Alex', '-c', 'user.email=alex@example.com', ...args], { cwd });
+  const [origin, here, there] = [join(dir, 'origin'), join(dir, 'here'), join(dir, 'there')];
+  try {
+    git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
+    git(dir, 'clone', '-q', origin, there);
+    git(there, 'commit', '-q', '--allow-empty', '-m', 'One');
+    git(there, 'push', '-q', 'origin', 'HEAD:main');
+    git(dir, 'clone', '-q', origin, here);
+    git(here, 'switch', '-q', '-c', 'old-work');
+    git(there, 'commit', '-q', '--allow-empty', '-m', 'Two');
+    git(there, 'push', '-q', 'origin', 'HEAD:main');
+
+    const said: string[] = [];
+    const make = (tag: string) => makeRelease(tag, here, (text) => said.push(text));
+    make('v0.9.0');
+    expect(said[0]).toMatch(/v0.9.0 from the latest main: \w+ Two/);
+    const released = git(origin, 'rev-parse', 'v0.9.0');
+    expect(released).toBe(git(there, 'rev-parse', 'HEAD'));
+
+    // Later work never changes a release that exists.
+    git(there, 'commit', '-q', '--allow-empty', '-m', 'Three');
+    git(there, 'push', '-q', 'origin', 'HEAD:main');
+    make('v0.9.0');
+    expect(git(origin, 'rev-parse', 'v0.9.0')).toBe(released);
+    make('v0.10.0-rc1');
+    make('v0.10.0');
+    for (const wrong of ['v0.8.0', 'v0.9.1', 'v0.10.0-rc2', 'main']) {
+      expect(() => make(wrong), wrong).toThrow(/must come after|not a release/);
+    }
+    expect(git(origin, 'tag').split('\n').sort()).toEqual(['v0.10.0', 'v0.10.0-rc1', 'v0.9.0']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

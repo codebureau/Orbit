@@ -48,8 +48,8 @@ that names something already decided is routine. Adding one that makes a decisio
 | Types, lint, tests | `npm run typecheck` · `npm run lint` · `npm test` |
 | Fix formatting | `npm run format` |
 | Browser tests | `npm run build`, then `npm run e2e` (once: `npx playwright install chromium`) |
-| Try a pull request | `npm run review <number>`, then http://localhost:8462 (`stop`, `reset`) |
-| Release to the home server (maintainer only) | `npm run deploy <tag>`: [`docs/deploy.md`](docs/deploy.md) |
+| Try a pull request | `scripts/review <number>`, then http://localhost:8462 (`stop`, `reset`) |
+| Release to the home server (maintainer only) | `deploy/deploy <tag>`: [`docs/deploy.md`](docs/deploy.md) |
 | Run in a container | `docker compose up --build`, then http://localhost:8460 |
 
 The checks are independent, so run them at the same time. Use a throwaway `ORBIT_DATA_DIR` and
@@ -90,7 +90,7 @@ rule and add a test. Guard tests:
   unmerged branch; its PR says which PR it builds on.
 - No force-push to `main`, no `--no-verify`, no bypassing checks.
 - Every PR has a **How to test** section: exact steps and expected results, using the sample household.
-  The maintainer follows them in the review slot (`npm run review <number>`), which starts signed out
+  The maintainer follows them in the review slot (`scripts/review <number>`), which starts signed out
   with the Items in `scripts/sample.ts`.
 
 ## Testing

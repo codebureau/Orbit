@@ -1,16 +1,19 @@
 // Serves a pull request at a fixed address, with its own copy of the code and the sample household.
 //
-//   npm run review 14      check out PR 14, serve it and print its "How to test"
-//   npm run review stop    stop it, keeping what was entered
-//   npm run review reset   stop it and forget what was entered
+//   scripts\review 14      fetch PR 14, serve it and print its "How to test"
+//   scripts\review stop    stop it, keeping what was entered
+//   scripts\review reset   stop it and forget what was entered
 //
-// Needs git, gh (signed in) and Docker. Your working copy is never touched.
+// Needs git, gh (signed in) and Docker. It works from any
+// branch, and your working copy is never touched.
 import { existsSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { command, findSetupCode, must, Problem, pause, run } from './shell.ts';
+import { command, findSetupCode, mainFolder, must, Problem, pause, run } from './shell.ts';
 
 const PORT = process.env.ORBIT_REVIEW_PORT ?? '8462';
 const PROJECT = 'orbit-review';
+/** Set to the folder it was started from, once the PR's own copy of this script has taken over. */
+const HANDED_OVER = 'ORBIT_REVIEW_FROM';
 const ADDRESS = `http://localhost:${PORT}`;
 
 /** The PR's own steps, up to the next heading. */
@@ -31,9 +34,6 @@ export function howToTest(body: string): string {
   if (!text) throw new Problem('This PR has no "How to test" section. Ask for one first.');
   return text;
 }
-
-const mainFolder = (from: string) =>
-  dirname(must(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: from }));
 
 /** The review copy: a git worktree next to the main folder, never one somebody works in. */
 export function prepareSlot(from: string, slot: string): void {
@@ -78,6 +78,14 @@ async function review(number: string, from: string, slot: string): Promise<void>
   must(['git', 'fetch', '--quiet', 'origin', `pull/${number}/head`], { cwd: slot });
   must(['git', 'checkout', '--quiet', '--force', '--detach', 'FETCH_HEAD'], { cwd: slot });
 
+  // The PR's own copy of this script goes with its code, however old the one that was started.
+  const theirs = join(slot, 'scripts', 'review.ts');
+  if (!process.env[HANDED_OVER] && existsSync(theirs)) {
+    const env = { ...process.env, [HANDED_OVER]: from, ORBIT_REVIEW_SLOT: slot };
+    process.exitCode = run([process.execPath, theirs, number], { env, show: true }).code;
+    return;
+  }
+
   const env = { ...process.env, ORBIT_PUBLISH_PORT: PORT, ORBIT_VERSION: `PR ${number}` };
   const up = compose(slot, 'up', '--build', '--detach', '--force-recreate');
   if (run(up, { env, show: true }).code !== 0) throw new Problem('It did not start.');
@@ -109,15 +117,15 @@ async function waitUntilReady(): Promise<void> {
 
 if (import.meta.main) {
   await command(async () => {
-    const from = must(['git', 'rev-parse', '--show-toplevel'], { cwd: import.meta.dirname });
+    const from =
+      process.env[HANDED_OVER] ??
+      must(['git', 'rev-parse', '--show-toplevel'], { cwd: import.meta.dirname });
     const main = mainFolder(from);
     const slot = process.env.ORBIT_REVIEW_SLOT ?? join(dirname(main), `${basename(main)}-review`);
     const what = process.argv[2]?.replace(/^--/, '') ?? '';
     if (/^\d+$/.test(what)) return review(what, from, slot);
     if (what !== 'stop' && what !== 'reset') {
-      throw new Problem(
-        'Use: npm run review <PR number>, npm run review stop, or npm run review reset',
-      );
+      throw new Problem('Use: review <PR number>, review stop, or review reset');
     }
     // By project name, so it works even if the review copy has gone.
     must(['docker', 'compose', '-p', PROJECT, 'down', ...(what === 'reset' ? ['--volumes'] : [])]);

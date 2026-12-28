@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { dirname } from 'node:path';
 
 /** Something to tell the person running the command, without a stack trace. */
 export class Problem extends Error {}
@@ -44,6 +45,10 @@ export function must(command: string[], options?: RunOptions): string {
   if (code !== 0) throw new Problem(`${command.join(' ')} failed (${code}).\n${err || out}`.trim());
   return out;
 }
+
+/** The repo's main folder, even when run from another working copy of it. */
+export const mainFolder = (from: string) =>
+  dirname(must(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: from }));
 
 export const findSetupCode = (log: string) => /Setup code: (\S+)/.exec(log)?.[1];
 

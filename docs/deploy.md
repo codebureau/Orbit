@@ -1,7 +1,11 @@
 # Running Orbit at home
 
 Orbit runs as one container on an always-on computer at home. You put releases on it from your own
-computer with `npm run deploy`, over SSH. Why it works this way: [ADR-0005](adr/0005-releases-are-built-on-the-home-server.md).
+computer with `deploy\deploy`, over SSH. Why it works this way: [ADR-0005](adr/0005-releases-are-built-on-the-home-server.md).
+
+The commands below are for Windows, in Orbit's folder. Elsewhere, write `deploy/deploy` and
+`scripts/review`. To leave the folder name out, add `deploy` and `scripts` to your `PATH`, but not if
+another project's `deploy` and `review` are already on it.
 
 ## Before the first time
 
@@ -14,27 +18,21 @@ The server needs:
 Then describe it, on your own computer:
 
 1. Copy `deploy/target.example.env` to `deploy/target.local.env`. Git ignores the copy. Never commit it.
-2. Fill in everything in angle brackets. `npm run deploy` names anything you miss.
+2. Fill in everything in angle brackets. `deploy\deploy` names anything you miss.
 
-## Make a release
+## Releases
 
-On `main`, after the pull request is merged:
+There is nothing to do first. When you deploy a version that doesn't exist yet, it is made from the
+latest `main` on GitHub, whatever is checked out on your computer. It must come after the newest one.
 
-```
-git switch main
-git pull
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-Never move a tag. The server refuses one that has changed, so make a new one instead.
+A release is a Git tag. Never move one: the server refuses a tag that has changed.
 
 ## Put it on the server
 
 | When | Command |
 |---|---|
-| The first time | `npm run deploy setup v0.1.0` |
-| After that | `npm run deploy v0.2.0` |
+| The first time | `deploy\deploy setup v0.1.0` |
+| After that | `deploy\deploy v0.2.0` |
 
 It builds the release and backs up the data before it touches the running app. Then it swaps the app
 over, which takes a few seconds, and waits until that exact release answers. If the build or the
@@ -48,7 +46,7 @@ Phones need HTTPS to install Orbit and receive notifications. Orbit itself liste
 so something has to pass HTTPS on to it. If the server and phones are on Tailscale:
 
 1. In Tailscale's admin console, turn on MagicDNS and HTTPS certificates.
-2. Run `npm run deploy https`.
+2. Run `deploy\deploy https`.
 3. Open the address it prints on your phone, then choose **Install app** or **Add to Home screen**.
 
 You only need to do this once. It won't replace another app's address, and it refuses a port that is
@@ -61,13 +59,13 @@ Any other HTTPS front end works too, if it passes on the original `Host` and set
 
 ## Go back
 
-`npm run deploy v0.1.0` puts the older release back and keeps the data.
+`deploy\deploy v0.1.0` puts the older release back and keeps the data.
 
 If a newer release has changed how data is stored, the older one can't read it. The command says so,
 changes nothing, and names the newest backup that release can read. To use it:
 
 ```
-npm run deploy restore v0.1.0 <backup>
+deploy\deploy restore v0.1.0 <backup>
 ```
 
 **This loses everything recorded since that backup.** The data being replaced is backed up first, so
@@ -97,12 +95,12 @@ docker compose cp orbit:/data/backups <folder>
 
 ## Try a pull request first
 
-`npm run review 14` serves pull request 14 at http://localhost:8462 with the sample household, and
-prints how to test it and a code to sign in with. It uses its own copy of the code, in a folder next
+`scripts\review 14` serves pull request 14 at http://localhost:8462 with the sample household, and
+prints how to test it and a code to sign in with. It finds the branch by itself. It uses its own copy of the code, in a folder next
 to this one, and its own data. It refuses pull requests from other people's copies of the repo,
 because it runs their code on your computer.
 
 | When | Command |
 |---|---|
-| You have finished | `npm run review stop` |
-| You want to start again with fresh sample data | `npm run review reset`, then `npm run review 14` |
+| You have finished | `scripts\review stop` |
+| You want to start again with fresh sample data | `scripts\review reset`, then `scripts\review 14` |

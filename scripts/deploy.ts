@@ -1,16 +1,26 @@
 // Puts a release on the home server, over SSH. See docs/deploy.md.
 //
-//   npm run deploy setup v0.1.0              the first time: get the code, then deploy
-//   npm run deploy v0.2.0                    back up, build, start and check
-//   npm run deploy restore v0.1.0 <backup>   go back to a release and its data
-//   npm run deploy https                     give phones an HTTPS address, with Tailscale
+//   deploy\deploy setup v0.1.0              the first time: get the code, then deploy
+//   deploy\deploy v0.2.0                    back up, build, start and check
+//   deploy\deploy restore v0.1.0 <backup>   go back to a release and its data
+//   deploy\deploy https                     give phones an HTTPS address, with Tailscale
 //
+// A version that doesn't exist yet is made from the latest main.
 // The server builds from its own copy of the public repo. Its details come from
 // deploy/target.local.env, which is never committed.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
-import { command, findSetupCode, Problem, pause, type Result, run } from './shell.ts';
+import {
+  command,
+  findSetupCode,
+  mainFolder,
+  must,
+  Problem,
+  pause,
+  type Result,
+  run,
+} from './shell.ts';
 
 const TAG = /^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/;
 const BACKUP = /^orbit-[\w-]+\.sqlite$/;
@@ -53,6 +63,33 @@ export function readTarget(text: string): Target {
       Object.entries(values).filter(([name]) => name.startsWith('ORBIT_')),
     ),
   };
+}
+
+/** Whether version `a` is later than `b`. A trial such as v1.0.0-rc1 comes before v1.0.0. */
+function isLater(a: string, b: string): boolean {
+  const parts = (tag: string) => tag.split(/-(.*)/);
+  const [coreA = '', trialA] = parts(a);
+  const [coreB = '', trialB] = parts(b);
+  const order = coreA.localeCompare(coreB, 'en', { numeric: true });
+  if (order !== 0) return order > 0;
+  if (!trialA || !trialB) return !trialA && Boolean(trialB);
+  return trialA.localeCompare(trialB, 'en', { numeric: true }) > 0;
+}
+
+/** Makes the release on GitHub from the latest main, unless it is already there. */
+export function makeRelease(tag: string, cwd: string, say: (text: string) => void): void {
+  if (!TAG.test(tag)) throw new Problem(`${tag} is not a release. They look like v1.2.3.`);
+  const releases = must(['git', 'ls-remote', '--tags', '--refs', 'origin'], { cwd })
+    .split('\n')
+    .map((line) => line.split('refs/tags/')[1] ?? '')
+    .filter((name) => TAG.test(name));
+  if (releases.includes(tag)) return;
+  const later = releases.find((name) => !isLater(tag, name));
+  if (later) throw new Problem(`There is no ${tag}, and a new release must come after ${later}.`);
+  must(['git', 'fetch', '--quiet', 'origin', 'main'], { cwd });
+  const latest = must(['git', 'log', '-1', '--format=%h %s', 'FETCH_HEAD'], { cwd });
+  say(`Making ${tag} from the latest main: ${latest}`);
+  must(['git', 'push', '--quiet', 'origin', `FETCH_HEAD^{commit}:refs/tags/${tag}`], { cwd });
 }
 
 export interface HostOptions {
@@ -102,6 +139,11 @@ export class Deployer {
     return ['docker', 'compose', '-p', this.target.project, ...args];
   }
 
+  /** Fails if the server can't be reached. */
+  hello(): void {
+    this.#must('Reaching the server', ['true'], { anywhere: true });
+  }
+
   setUp(): void {
     for (const tool of [
       ['git', '--version'],
@@ -136,7 +178,7 @@ export class Deployer {
     if (code === 3) {
       throw new Problem(
         `${text}\n\n${tag} is older than the data. To go back to it and lose later changes:\n` +
-          `  npm run deploy restore ${tag} <that backup>\nNothing has changed: Orbit is still running as before.`,
+          `  deploy restore ${tag} <that backup>\nNothing has changed: Orbit is still running as before.`,
       );
     }
     this.say(text);
@@ -165,7 +207,7 @@ export class Deployer {
   #build(tag: string): { previous?: string; commit: string } {
     if (!TAG.test(tag)) throw new Problem(`${tag} is not a release. They look like v1.2.3.`);
     if (this.host(['test', '-d', this.target.folder], { anywhere: true }).code !== 0) {
-      throw new Problem(`Orbit isn't on the server yet. Use: npm run deploy setup ${tag}`);
+      throw new Problem(`Orbit isn't on the server yet. Use: deploy setup ${tag}`);
     }
     const edits = this.#must('Checking the code', ['git', 'status', '--porcelain', '-uno']);
     if (edits) throw new Problem(`Files were changed on the server. Undo that first:\n${edits}`);
@@ -207,7 +249,7 @@ export class Deployer {
   async #start(tag: string, commit: string, previous: string | undefined, backedUp: string) {
     const goBack =
       previous && previous !== tag
-        ? `To go back: npm run deploy ${previous}`
+        ? `To go back: deploy ${previous}`
         : 'See what happened: docker compose logs orbit, in its folder on the server.';
     if (this.host(this.#compose('up', '--detach', '--no-build'), { show: true }).code !== 0) {
       throw new Problem(`It did not start. ${backedUp}\n${goBack}`);
@@ -264,23 +306,24 @@ export class Deployer {
 if (import.meta.main) {
   await command(async () => {
     const [first = '', second = '', third = ''] = process.argv.slice(2);
-    const file =
-      process.env.ORBIT_DEPLOY_TARGET ??
-      join(import.meta.dirname, '..', 'deploy', 'target.local.env');
+    const repo = mainFolder(import.meta.dirname);
+    const file = process.env.ORBIT_DEPLOY_TARGET ?? join(repo, 'deploy', 'target.local.env');
     if (!existsSync(file)) {
-      throw new Problem(
-        'Copy deploy/target.example.env to deploy/target.local.env and fill it in.',
-      );
+      throw new Problem(`Copy deploy/target.example.env to ${file} and fill it in.`);
     }
     const target = readTarget(readFileSync(file, 'utf8'));
     const deployer = new Deployer(target, sshHost(target), console.log);
     if (first === 'https') return deployer.https();
     if (first === 'restore') return deployer.restore(second, third);
+    // Before making a release, which can't be undone.
+    deployer.hello();
     if (first === 'setup') {
-      if (!TAG.test(second)) throw new Problem('Use: npm run deploy setup v1.2.3');
+      if (!TAG.test(second)) throw new Problem('Use: deploy setup v1.2.3');
       deployer.setUp();
+      makeRelease(second, repo, console.log);
       return deployer.deploy(second);
     }
+    makeRelease(first, repo, console.log);
     return deployer.deploy(first);
   });
 }
