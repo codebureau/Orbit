@@ -31,10 +31,17 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(event.action === 'later' ? later(notification.data) : open());
 });
 
+/** Some browsers never answer this, and showing the notification matters more than keeping it quiet. */
+async function isShowing({ tag, reminderId }) {
+  const slow = new Promise((resolve) => setTimeout(resolve, 1000, []));
+  const showing = self.registration.getNotifications({ tag });
+  const [earlier] = await Promise.race([showing, slow]).catch(() => []);
+  return earlier?.data?.reminderId === reminderId;
+}
+
 /** Replaces an earlier one with the same tag, quietly only if it is the same reminder sent twice. */
 async function show(push, problem) {
-  const [earlier] = await self.registration.getNotifications({ tag: push.tag });
-  const repeat = push.reminderId && earlier?.data?.reminderId === push.reminderId;
+  const repeat = push.reminderId !== undefined && (await isShowing(push));
   await self.registration.showNotification(push.title, {
     body: problem ? `${problem}\n${push.body}` : push.body,
     tag: push.tag,
