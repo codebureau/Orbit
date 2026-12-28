@@ -140,6 +140,7 @@ export function sendChange(asking: Asking, change: Change): Promise<Item[]> {
       return send('POST', `/items/${itemId}/got`, {
         id: change.orderId,
         since: change.since,
+        orders: change.orders,
         ago,
       });
     case 'undoGot':

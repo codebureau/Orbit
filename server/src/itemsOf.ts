@@ -106,7 +106,8 @@ function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
 
   for (const low of rows(
     // One still open stands on its own. One its order dealt with is counted as that order, on the day it arrived.
-    `SELECT running_low.*, EXISTS (SELECT 1 FROM item_order WHERE low_id = running_low.id) AS by_order
+    `SELECT running_low.*, EXISTS (SELECT 1 FROM item_order
+       WHERE low_id = running_low.id AND item_order.undone_at IS NULL) AS by_order
      FROM running_low JOIN item ON item.id = item_id
      WHERE undone_at IS NULL AND got_at IS NOT NULL`,
   )) {

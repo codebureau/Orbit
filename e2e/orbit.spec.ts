@@ -77,3 +77,47 @@ test('the logo keeps circling in both views, and stays still for anyone who pref
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect(await moving()).toBe(0);
 });
+
+test('a double tap only does the first thing', async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 1200 }); // So nothing scrolls between the taps.
+  await open(page);
+  await planet(page, 'Dish soap').click();
+  const soap = card(page, 'Dish soap');
+  for (const [first, next] of [
+    ['Ordered', 'Arrived'],
+    ['Arrived', 'Running low'],
+  ] as const) {
+    const press = soap.getByRole('button', { name: first });
+    const button = await press.boundingBox();
+    if (!button) throw new Error(`No ${first}`);
+    const [x, y] = [button.x + 20, button.y + button.height / 2];
+    await page.touchscreen.tap(x, y);
+    await expect(soap.getByRole('button', { name: next })).toBeVisible();
+    await page.touchscreen.tap(x, y);
+    await page.waitForTimeout(450); // Long enough for the second to have done something.
+    await expect(soap.getByRole('button', { name: next })).toBeVisible();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
+  }
+});
+
+test('the card stays when something more urgent turns up, and a typed name finds its card', async ({
+  page,
+}) => {
+  await open(page);
+  await runningLow(page, 'Bin bags');
+  await page.reload();
+  const shown = page.getByRole('group', { name: /circling home/ }).locator('[aria-pressed=true]');
+  const name = (await shown.getAttribute('aria-label')) ?? '';
+  const answer = await page.request.get('/api/session');
+  const { households } = await answer.json();
+  const post = await page.request.post(`/api/households/${households[0].id}/items`, {
+    data: { id: crypto.randomUUID(), name: 'Tea', lowId: crypto.randomUUID(), ago: 3 * 86_400 },
+  });
+  expect(post.ok()).toBe(true);
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await expect(planet(page, 'Tea')).toBeVisible();
+  await expect(shown).toHaveAttribute('aria-label', name);
+  await runningLow(page, 'tea');
+  await expect(planet(page, 'Tea')).toHaveAttribute('aria-pressed', 'true');
+});

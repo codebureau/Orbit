@@ -202,8 +202,13 @@ export const migrations: readonly string[] = [
     value ANY,
     PRIMARY KEY (item_id, question, set_at)
   ) STRICT, WITHOUT ROWID;
-  INSERT INTO past_answer SELECT item_id, question, set_at, value FROM item_answer;
+  -- When earlier ones changed is not known, so these count as always having been so.
+  INSERT INTO past_answer SELECT item_id, question, '', value FROM item_answer;
   -- When nobody was sure which day it arrived, the day estimated then.
   ALTER TABLE item_order ADD COLUMN arrived_about TEXT;
+  `,
+  // 11: the Person whose order it is took it back while someone else's stood
+  `
+  ALTER TABLE item_order ADD COLUMN given_up INTEGER NOT NULL DEFAULT 0;
   `,
 ];

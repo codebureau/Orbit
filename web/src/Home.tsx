@@ -23,13 +23,13 @@ import { OrbitView } from './OrbitView.tsx';
 import { ReportSheet } from './ReportSheet.tsx';
 import { load, save } from './saved.ts';
 import { Store, type View } from './store.ts';
+import { ignoreSecondTap } from './taps.ts';
 
 const VIEWS = [
   { value: 'cards', label: 'Cards' },
   { value: 'orbit', label: 'Orbit' },
 ] as const;
 const NOTICE_MS = 8000;
-const DOUBLE_TAP_MS = 400;
 const MINUTE_MS = 60_000;
 
 type Doing = Parameters<Store['do']>[0];
@@ -72,7 +72,6 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   const [today, setToday] = useState(() => todayIn(household.timeZone, new Date()));
   const heading = useRef<HTMLHeadingElement>(null);
   const acted = useRef(false);
-  const sentAway = useRef({ id: '', at: Number.NEGATIVE_INFINITY });
 
   useEffect(() => {
     store.onRefused = (text) => setNotice({ text });
@@ -104,15 +103,8 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  /** For the button that sends a card away: a double tap must not also press the next card's. */
-  function once(itemId: string, work: () => void) {
-    const { id, at } = sentAway.current;
-    if (id !== itemId && performance.now() - at < DOUBLE_TAP_MS) return;
-    sentAway.current = { id: itemId, at: performance.now() };
-    work();
-  }
-
   function act(change: Doing | Doing[], next?: Notice, opened = open) {
+    ignoreSecondTap();
     const update = () => {
       acted.current = true;
       for (const one of [change].flat()) store.do(one);
@@ -147,6 +139,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     if (known?.low || known?.order) {
       setReporting(false);
       setOpen(known.id);
+      setPicked(known.id);
     } else if (known) reportItem(known);
     else report(crypto.randomUUID(), cleanName(name), true);
   }
@@ -206,7 +199,10 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
 
   const common = (item: Item) => ({
     open: open === item.id,
-    onToggle: () => setOpen(open === item.id ? undefined : item.id),
+    onToggle: () => {
+      setOpen(open === item.id ? undefined : item.id);
+      setPicked(item.id);
+    },
     unsent: problem !== undefined && waiting.some((change) => change.itemId === item.id),
     onLead: (days: number) => act({ kind: 'lead', itemId: item.id, days }),
     onSetUp: () => setAbout(item),
@@ -245,7 +241,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       item={item}
       today={today}
       {...common(item)}
-      onArrived={(daysAgo) => once(item.id, () => arrived(item, daysAgo))}
+      onArrived={(daysAgo) => arrived(item, daysAgo)}
       onExpected={(on) =>
         act({ kind: 'expected', itemId: item.id, orderId: item.order.id, on }, undefined, '')
       }
@@ -278,7 +274,7 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     }
     const orderId = crypto.randomUUID();
     act(
-      { kind: 'got', itemId, orderId, since: supply?.on ?? today },
+      { kind: 'got', itemId, orderId, since: supply?.on ?? today, orders: supply?.orders ?? 0 },
       { text, undo: () => act({ kind: 'undoGot', itemId, orderId, supply }) },
     );
   }
@@ -289,12 +285,12 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
       item={item}
       today={today}
       {...common(item)}
-      onOrdered={() => once(item.id, () => ordered(item))}
+      onOrdered={() => ordered(item)}
       onLasts={(days) =>
         item.low && act({ kind: 'lasts', itemId: item.id, lowId: item.low.id, days })
       }
       onLeft={(days) => act({ kind: 'left', itemId: item.id, checkId: crypto.randomUUID(), days })}
-      onGotIt={() => once(item.id, () => gotIt(item))}
+      onGotIt={() => gotIt(item)}
     />
   );
 
@@ -315,6 +311,8 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
   const circling = view === 'orbit' && items && items.length > 0;
   const sky = circling ? orbit(items, today) : { planets: [], more: 0 };
   const chosen = items?.find((item) => item.id === picked) ?? sky.planets[0]?.item;
+  // Kept even if something more urgent turns up, so a card never changes under someone's thumb.
+  if (circling && chosen && chosen.id !== picked) setPicked(chosen.id);
 
   function cardFor(item: Item) {
     const needs = needing.find(({ id }) => id === item.id);

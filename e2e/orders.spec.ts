@@ -89,6 +89,7 @@ test('it says so if someone else had already ordered it', async ({ page, browser
   await other.reload();
   await expect(card(other, 'Light bulbs')).toBeVisible();
   await other.route('**/items', (route) => route.abort()); // It doesn't hear of the first order.
+  await page.waitForTimeout(450); // Any sooner, in the same place, is the second half of a double tap.
   await press(page, 'Light bulbs', 'Ordered');
   await expect(card(page, 'Light bulbs')).toContainText('should arrive about');
   await press(other, 'Light bulbs', 'Ordered');

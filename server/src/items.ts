@@ -3,7 +3,7 @@ import type { ApiError, Household, Person } from '../../shared/src/api.ts';
 import { todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { acting, body, text } from './auth.ts';
-import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
+import { afterLast, ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { itemsOf } from './itemsOf.ts';
 
@@ -63,7 +63,7 @@ export function registerItems(
       todayIn(who.household.timeZone, at),
       item.usualDays,
       who.person.id,
-      at.toISOString(),
+      afterLast(db, item.id, at),
       who.person.id,
       addedItem ? 1 : 0,
     );
@@ -185,18 +185,20 @@ export function registerItems(
     { schema: body({ ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
-      const done = db
-        .prepare(
-          `UPDATE running_low SET got_at = coalesce(got_at, ?), got_by = coalesce(got_by, ?)
-         WHERE ${OWN_LOW} AND undone_at IS NULL`,
-        )
-        .run(
-          before(request.body.ago).toISOString(),
+      const at = before(request.body.ago);
+      const found = transaction(db, () => {
+        const low = db
+          .prepare(`SELECT * FROM running_low WHERE ${OWN_LOW} AND undone_at IS NULL`)
+          .get(meaning(request, request.params.lowId), household.id);
+        if (!low || low.got_at !== null) return low !== undefined;
+        db.prepare('UPDATE running_low SET got_at = ?, got_by = ? WHERE id = ?').run(
+          afterLast(db, String(low.item_id), at),
           person.id,
-          meaning(request, request.params.lowId),
-          household.id,
+          String(low.id),
         );
-      return answer(request, reply, done.changes > 0);
+        return true;
+      });
+      return answer(request, reply, found);
     },
   );
 
@@ -213,6 +215,8 @@ export function registerItems(
       db.prepare(
         `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL
          WHERE ${OWN_LOW} AND undone_at IS NULL AND got_by = ? AND got_at <= ?
+           AND NOT EXISTS (SELECT 1 FROM item_order
+             WHERE low_id = running_low.id AND item_order.undone_at IS NULL)
            AND ${NOT_REPORTED_SINCE}`,
       ).run(...own, person.id, orJustAfter(before(request.body.ago)));
       const found = db.prepare(`SELECT 1 FROM running_low WHERE ${OWN_LOW}`).get(...own);

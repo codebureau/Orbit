@@ -62,11 +62,11 @@ test('something on its way is as close as the day it should come', () => {
 test('the most urgent come first, and what does not fit is counted', () => {
   const many = Array.from({ length: 6 }, (_, i) => item(`${i}`, low(i)));
   const { planets, more } = orbit([...many].reverse(), today);
-  // 0 to 3 days are for today, which has room for four.
-  expect(planets.map((planet) => planet.item.name)).toEqual(['0', '1', '2', '3', '4', '5']);
-  expect(more).toBe(0);
+  // 0 to 3 days are for today, which has room for three.
+  expect(planets.map((planet) => planet.item.name)).toEqual(['0', '1', '2', '4', '5']);
+  expect(more).toBe(1);
   const quiet = Array.from({ length: 10 }, (_, i) => item(`${i}`));
-  expect(orbit(quiet, today)).toMatchObject({ more: 3 });
+  expect(orbit(quiet, today)).toMatchObject({ more: 5 });
   expect(orbit([], today)).toEqual({ planets: [], more: 0 });
 });
 

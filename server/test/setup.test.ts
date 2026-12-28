@@ -196,9 +196,10 @@ test('the phone works out the same as the server', async () => {
   const mine = randomUUID();
   const { supply } = phone[0] ?? {};
   const since = supply?.on ?? '';
-  await both({ kind: 'got', orderId: mine, since }, 'POST', `${item}/got`, {
+  await both({ kind: 'got', orderId: mine, since, orders: 1 }, 'POST', `${item}/got`, {
     id: mine,
     since,
+    orders: 1,
     ago: 0,
   });
   await both({ kind: 'undoGot', orderId: mine, supply }, 'DELETE', `/orders/${mine}/got`, {
@@ -262,8 +263,8 @@ test('a service is next due a full time after it was done, even if done early', 
   });
 });
 
-const got = (id: string, since: string, who = alex, ago = 0) =>
-  after('POST', `/items/${litter}/got`, { id, since, ago }, who);
+const got = (id: string, since: string, who = alex, ago = 0, orders = 1) =>
+  after('POST', `/items/${litter}/got`, { id, since, orders, ago }, who);
 const undoGot = (id: string, who = alex) => after('DELETE', `/orders/${id}/got`, { ago: 0 }, who);
 const supplyOn = (item: Item) => item.supply?.on ?? '';
 
@@ -298,10 +299,9 @@ test('two people getting the same estimated Item get it once', async () => {
   const item = await got(first, supply?.on ?? '');
   expect(item.supply).toEqual({ on: '2026-03-04', left: 5, orders: 1 });
   expect((await got(second, supply?.on ?? '', sam)).supply).toEqual(item.supply);
-  // Alex's undo leaves it while Sam's stands. Without either, it goes.
+  // It stays while either stands, whoever goes first, and goes with the last.
   expect((await undoGot(first)).supply).toEqual(item.supply);
-  expect((await undoGot(second, sam)).supply).toEqual(item.supply);
-  expect((await undoGot(first)).supply).toEqual(supply);
+  expect((await undoGot(second, sam)).supply).toEqual(supply);
   await got(randomUUID(), supply?.on ?? '');
   // Knowing about that one, it is another.
   later(1);
@@ -331,7 +331,8 @@ test('getting some leaves someone else’s order On its way, and undoing it does
   expect(db.prepare('SELECT count(*) n FROM item_order').get()?.n).toBe(2);
   expect(await undoGot(mine)).toMatchObject({ supply, order: { id: order } });
   expect(
-    (await send('POST', `/items/${litter}/got`, { id: mine, since: 'x', ago: 0 })).statusCode,
+    (await send('POST', `/items/${litter}/got`, { id: mine, since: 'x', orders: 1, ago: 0 }))
+      .statusCode,
   ).toBe(400);
 });
 
@@ -356,4 +357,36 @@ test('undoing the report that added something keeps it if someone else has set i
   await send('DELETE', `/running-low/${low}`, { ago: 0 });
   const items: Item[] = (await send('GET', '/items')).json();
   expect(items.find(({ id }) => id === tea)).toMatchObject({ packs: 2, low: null });
+});
+
+test('two people getting the same thing get it once even on the day it was checked', async () => {
+  await answer('orderLasts', 30);
+  const { supply } = await left(5);
+  later(0.01);
+  await got(randomUUID(), supply?.on ?? '', alex, 0, 0);
+  const item = await got(randomUUID(), supply?.on ?? '', sam, 0, 0);
+  expect(item.supply).toEqual({ on: '2026-03-02', left: 5, orders: 1 });
+  // Someone who knew of that one has got another.
+  expect((await got(randomUUID(), supply?.on ?? '', sam, 0, 1)).supply?.left).toBe(35);
+});
+
+test('undoing a Got it leaves someone else’s of the same thing', async () => {
+  await answer('orderLasts', 30);
+  const { supply } = await left(7);
+  later(2);
+  const [low, sams] = [randomUUID(), randomUUID()];
+  await after('POST', `/items/${litter}/running-low`, { id: low, ago: 0 });
+  const item = await after('PUT', `/running-low/${low}/got-it`, { ago: 0 });
+  await got(sams, supply?.on ?? '', sam, 0, 0);
+  const undone = await after('DELETE', `/running-low/${low}/got-it`, { ago: 0 });
+  expect(undone).toMatchObject({ low: null, supply: item.supply });
+});
+
+test('a slow report does not hide the Got it made just after it', async () => {
+  await answer('orderLasts', 30);
+  later(1);
+  const low = randomUUID();
+  await after('POST', `/items/${litter}/running-low`, { id: low, ago: 0 });
+  const { supply } = await after('PUT', `/running-low/${low}/got-it`, { ago: 2 });
+  expect(supply).toEqual({ on: '2026-03-03', left: 7, orders: 1 });
 });

@@ -34,6 +34,7 @@ export function afterLast(db: Db, itemId: string, at: Date): string {
          SELECT said_at AS at FROM supply_check WHERE item_id = ?1
          UNION ALL SELECT arrived_at FROM item_order WHERE item_id = ?1 AND undone_at IS NULL
          UNION ALL SELECT got_at FROM running_low WHERE item_id = ?1 AND undone_at IS NULL
+         UNION ALL SELECT reported_at FROM running_low WHERE item_id = ?1 AND undone_at IS NULL
          UNION ALL SELECT set_at FROM item_answer WHERE item_id = ?1
        ) WHERE at BETWEEN ?2 AND ?3`,
     )

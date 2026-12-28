@@ -299,3 +299,15 @@ test('a day given for it is kept, can be changed, and a late change does not rep
   expect((await after('GET', '/items')).supply?.on).toBe('2026-03-12');
   expect(row(id)?.arrived_on).toBeNull();
 });
+
+test('it is no longer On its way once everyone who ordered it has undone that', async () => {
+  for (const mineFirst of [true, false]) {
+    const [mine, theirs] = [randomUUID(), randomUUID()];
+    await order(mine);
+    await order(theirs, 0, sam);
+    const both = [() => undo(mine), () => undo(theirs, false, 0, sam)];
+    if (!mineFirst) both.reverse();
+    expect((await both[0]?.())?.order?.id).toBe(mine);
+    expect((await both[1]?.())?.order).toBeNull();
+  }
+});

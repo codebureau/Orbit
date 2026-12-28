@@ -15,6 +15,8 @@ const NONE_SINCE = `NOT EXISTS (SELECT 1 FROM item_order AS newer
   WHERE newer.item_id = item_order.item_id AND newer.id <> item_order.id
     AND newer.undone_at IS NULL AND newer.ordered_at > item_order.ordered_at)`;
 
+type By = { person: Person; household: Household };
+
 /** Ordered and Arrived. An Item is On its way once at a time. */
 export function registerOrders(
   app: FastifyInstance,
@@ -23,26 +25,44 @@ export function registerOrders(
   const base = '/api/households/:householdId';
   const { answer, before, meaning, sameAs, withdraw } = changesTo(db, now);
 
+  /**
+   * Whether an order goes when this Person takes back `orderId`. It stays while anyone else who also
+   * said so has not, and goes with the last of them.
+   */
+  function lastToGo(orderId: string, real: string, { person, household }: By): boolean {
+    const joined = withdraw(orderId, household);
+    if (!joined) {
+      db.prepare(`UPDATE item_order SET given_up = 1 WHERE ${OWN_ORDER} AND ordered_by = ?`).run(
+        real,
+        household.id,
+        person.id,
+      );
+    }
+    const others = db
+      .prepare('SELECT 1 FROM same_as WHERE real_id = ? AND household_id = ? AND withdrawn = 0')
+      .get(real, household.id);
+    const own = db
+      .prepare(`SELECT given_up FROM item_order WHERE ${OWN_ORDER}`)
+      .get(real, household.id);
+    return !others && (!joined || own?.given_up === 1);
+  }
+
   const seen = (given: string) =>
     db
       .prepare('SELECT 1 FROM item_order WHERE id = ?1 UNION SELECT 1 FROM same_as WHERE id = ?1')
       .get(given) !== undefined;
 
   /** Ignored if it has been reported Running low again since. */
-  const reopen = (lowId: string) =>
+  const reopen = (lowId: string, person: Person) =>
     db
       .prepare(
-        `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL WHERE id = ? AND ${NOT_REPORTED_SINCE}`,
+        `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL
+         WHERE id = ? AND got_by = ? AND ${NOT_REPORTED_SINCE}`,
       )
-      .run(lowId);
+      .run(lowId, person.id);
 
   /** Marks an order as arrived, and with it the report it deals with. */
-  function arrive(
-    orderId: string,
-    daysAgo: number | null,
-    at: Date,
-    { person, household }: { person: Person; household: Household },
-  ) {
+  function arrive(orderId: string, daysAgo: number | null, at: Date, { person, household }: By) {
     const order = db
       .prepare(
         'SELECT item_order.*, lead_days FROM item_order JOIN item ON item.id = item_id WHERE item_order.id = ?',
@@ -129,12 +149,9 @@ export function registerOrders(
       const { everyone } = request.body;
       const at = before(request.body.ago);
       const found = transaction(db, () => {
-        if (withdraw(orderId, household) && !everyone) return true;
-        const own = [meaning(request, orderId), household.id];
-        const shared = db
-          .prepare('SELECT 1 FROM same_as WHERE real_id = ? AND household_id = ? AND withdrawn = 0')
-          .get(...own);
-        if (!shared || everyone) {
+        const real = meaning(request, orderId);
+        const own = [real, household.id];
+        if (lastToGo(orderId, real, { person, household }) || everyone) {
           db.prepare(
             `UPDATE item_order SET undone_at = ?, undone_by = ?
              WHERE ${OWN_ORDER} AND arrived_at IS NULL AND (kept_at IS NULL OR kept_at <= ?)`,
@@ -156,7 +173,8 @@ export function registerOrders(
       const { person, household } = acting(request);
       const own = [meaning(request, request.params.orderId), household.id];
       db.prepare(
-        `UPDATE OR IGNORE item_order SET undone_at = NULL, undone_by = NULL, kept_at = ?
+        `UPDATE OR IGNORE item_order SET undone_at = NULL, undone_by = NULL, given_up = 0,
+           kept_at = ?
          WHERE ${HOUSE_ORDER} AND undone_by = ? AND ${NONE_SINCE}`,
       ).run(before(request.body.ago).toISOString(), ...own, person.id);
       const known = db.prepare(`SELECT 1 FROM item_order WHERE ${HOUSE_ORDER}`).get(...own);
@@ -175,6 +193,11 @@ export function registerOrders(
       }
       const at = before(request.body.ago);
       const own = [meaning(request, request.params.orderId), household.id];
+      db.prepare(
+        `DELETE FROM arrival_question WHERE order_id IN (SELECT id FROM item_order
+           WHERE ${OWN_ORDER} AND expected_on IS NOT ?
+             AND (expected_set_at IS NULL OR expected_set_at <= ?))`,
+      ).run(...own, on, orJustAfter(at));
       db.prepare(
         `UPDATE item_order SET expected_on = ?, expected_set_by = ?,
            expected_set_at = max(coalesce(expected_set_at, ''), ?)
@@ -210,15 +233,18 @@ export function registerOrders(
 
   /**
    * Got something nobody had reported, so there is no report to close. It leaves alone an order
-   * someone else has On its way. `since` is when the phone last knew of any being got: if some has
+   * someone else has On its way. `since` and `orders` are the Supply the phone knew of: if some has
    * been got after that, this is the same one.
    */
-  app.post<{ Params: { itemId: string }; Body: { id: string; since: string; ago: number } }>(
+  app.post<{
+    Params: { itemId: string };
+    Body: { id: string; since: string; orders: number; ago: number };
+  }>(
     `${base}/items/:itemId/got`,
-    { schema: body({ id, since: { type: 'string' }, ago }) },
+    { schema: body({ id, since: { type: 'string' }, orders: { type: 'integer' }, ago }) },
     (request, reply) => {
       const by = acting(request);
-      const { id: given, since, ago: seconds } = request.body;
+      const { id: given, since, orders, ago: seconds } = request.body;
       if (!isDate(since)) return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
       const at = before(seconds);
       const itemId = meaning(request, request.params.itemId);
@@ -228,28 +254,41 @@ export function registerOrders(
           .get(itemId, by.household.id);
         if (!item) return false;
         if (seen(given)) return true;
+        // What was got the same day is news to the phone only if it knew of none since the last check.
+        const checked =
+          orders > 0
+            ? '9999'
+            : String(
+                db
+                  .prepare(
+                    "SELECT coalesce(max(said_at), '9999') AS at FROM supply_check WHERE item_id = ?",
+                  )
+                  .get(itemId)?.at,
+              );
         const other = db
           .prepare(
-            `SELECT id FROM item_order WHERE item_id = ? AND undone_at IS NULL
-               AND arrived_at IS NOT NULL AND coalesce(arrived_on, arrived_about) > ?
+            `SELECT id FROM item_order WHERE item_id = ?1 AND undone_at IS NULL
+               AND arrived_at IS NOT NULL AND (coalesce(arrived_on, arrived_about) > ?2
+                 OR (coalesce(arrived_on, arrived_about) = ?2 AND arrived_at > ?3))
              ORDER BY arrived_at DESC LIMIT 1`,
           )
-          .get(itemId, since);
+          .get(itemId, since, checked);
         if (other) {
           sameAs(given, by.household, String(other.id));
           return true;
         }
         const reported = db
           .prepare(
-            `SELECT got_at FROM running_low WHERE item_id = ? AND undone_at IS NULL
-               AND NOT EXISTS (SELECT 1 FROM item_order WHERE low_id = running_low.id)`,
+            `SELECT id, got_at FROM running_low WHERE item_id = ? AND undone_at IS NULL AND got_at IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM item_order
+                 WHERE low_id = running_low.id AND item_order.undone_at IS NULL)
+             ORDER BY got_at DESC`,
           )
           .all(itemId)
-          .some(
-            ({ got_at }) =>
-              got_at !== null && todayIn(by.household.timeZone, new Date(String(got_at))) > since,
-          );
-        if (reported) return true;
+          .find(({ got_at }) => {
+            const day = todayIn(by.household.timeZone, new Date(String(got_at)));
+            return day > since || (day === since && String(got_at) > checked);
+          });
         // Arrived from the start, so it never meets the rule of one On its way at a time.
         db.prepare(
           `INSERT INTO item_order (id, item_id, ordered_on, ordered_at, ordered_by, arrived_at)
@@ -263,6 +302,13 @@ export function registerOrders(
           at.toISOString(),
         );
         arrive(given, 0, at, by);
+        if (reported) {
+          // Both dealt with the same report, so together they count once, and either can be undone.
+          db.prepare('UPDATE item_order SET low_id = ? WHERE id = ?').run(
+            String(reported.id),
+            given,
+          );
+        }
         return true;
       });
       return answer(request, reply, found);
@@ -278,16 +324,18 @@ export function registerOrders(
       const { orderId } = request.params;
       const at = before(request.body.ago);
       transaction(db, () => {
-        if (withdraw(orderId, household)) return;
+        const real = meaning(request, orderId);
+        if (!lastToGo(orderId, real, { person, household })) return;
         const undone = db
           .prepare(
             `UPDATE item_order SET undone_at = ?, undone_by = ?
-             WHERE ${OWN_ORDER} AND arrived_by = ? AND arrived_at <= ? AND NOT EXISTS
-               (SELECT 1 FROM same_as WHERE real_id = item_order.id AND withdrawn = 0)
-             RETURNING low_id`,
+             WHERE ${OWN_ORDER} AND (arrived_by = ? OR given_up = 1) AND arrived_at <= ?
+             RETURNING low_id, arrived_by`,
           )
-          .get(at.toISOString(), person.id, orderId, household.id, person.id, orJustAfter(at));
-        if (undone?.low_id) reopen(String(undone.low_id));
+          .get(at.toISOString(), person.id, real, household.id, person.id, orJustAfter(at));
+        if (undone?.low_id) {
+          reopen(String(undone.low_id), { ...person, id: String(undone.arrived_by) });
+        }
       });
       // Nothing to undo if it turned out to have been got already.
       return answer(request, reply, true);
@@ -314,7 +362,7 @@ export function registerOrders(
              WHERE id = ? AND arrived_by = ? AND arrived_at <= ? AND ${NONE_SINCE}`,
           )
           .run(String(order.id), person.id, orJustAfter(before(request.body.ago)));
-        if (undone.changes > 0 && order.low_id !== null) reopen(String(order.low_id));
+        if (undone.changes > 0 && order.low_id !== null) reopen(String(order.low_id), person);
         return true;
       });
       return answer(request, reply, found);

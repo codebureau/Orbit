@@ -7,7 +7,7 @@ import { attention, runsOutOn } from './supply.ts';
 export type Ring = 0 | 1 | 2;
 
 /** More than this on a ring can't be read, so the rest are left to All Items. */
-const MOST: Record<Ring, number> = { 0: 4, 1: 5, 2: 7 };
+const MOST: Record<Ring, number> = { 0: 3, 1: 4, 2: 5 };
 
 /** The size the layout is worked out for. The screen stretches it to fit. */
 export const SKY = { width: 360, height: 440 };

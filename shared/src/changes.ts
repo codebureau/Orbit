@@ -36,8 +36,8 @@ export type Change = {
       low: Item['low'];
       supply?: Item['supply'];
     }
-  /** Got something nobody had reported. `since`: the day of the Supply it was judged by. */
-  | { kind: 'got'; orderId: string; since: string }
+  /** Got something nobody had reported. `since` and `orders` are from the Supply it was judged by. */
+  | { kind: 'got'; orderId: string; since: string; orders: number }
   | { kind: 'undoGot'; orderId: string; supply: Item['supply'] }
   /** Adds an Item that isn't Running low. */
   | { kind: 'track'; name: string }

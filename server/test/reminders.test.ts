@@ -461,3 +461,19 @@ test('putting off the question brings it back once, but not in a later summary',
   await putOff();
   expect(await at('2026-03-09', '10:00')).toEqual(['phone: Cat litter: order by Thursday']);
 });
+
+test('a day moved after Orbit has asked about it is asked about again', async () => {
+  await turnOn('phone');
+  const tea = await low('Tea', 7);
+  const id = randomUUID();
+  const orders = `/api/households/${home}`;
+  await call('POST', `${orders}/items/${tea.id}/orders`, { id, ago: 0 });
+  const move = (on: string) => call('PUT', `${orders}/orders/${id}/expected`, { on, ago: 0 });
+  await move('2026-03-04');
+  expect(await at('2026-03-06', '08:00')).toEqual(['phone: Tea: has it arrived?']);
+  await move('2026-03-04'); // The same day is nothing new.
+  expect(await at('2026-03-07', '08:00')).toEqual([]);
+  await move('2026-03-20');
+  expect(await at('2026-03-21', '08:00')).toEqual([]);
+  expect(await at('2026-03-22', '08:00')).toEqual(['phone: Tea: has it arrived?']);
+});
