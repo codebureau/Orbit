@@ -1,3 +1,4 @@
+import { dayName } from '../../shared/src/dates.ts';
 import type { Occurrence, Once, Routine } from '../../shared/src/routines.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
 import { DayAsk } from './DayAsk.tsx';
@@ -15,6 +16,7 @@ export function OnceAsk({ routine, occurrence, today, onOnce }: Props) {
   const known = routine.once?.find((one) => one.on === on);
   const now: Once = { on, to: occurrence.on, parts: known?.parts ?? null };
   const parts = routine.parts.filter(({ until }) => !until);
+  const { joined } = occurrence;
   const due = occurrence.parts.map(({ id }) => id);
 
   function swap(id: string) {
@@ -24,7 +26,16 @@ export function OnceAsk({ routine, occurrence, today, onOnce }: Props) {
 
   return (
     <>
-      {parts.length > 1 && (
+      {joined && (
+        <button
+          className="chip"
+          type="button"
+          onClick={() => onOnce({ on: joined, to: joined, parts: null })}
+        >
+          Put {dayName(joined, today)} back
+        </button>
+      )}
+      {parts.length > 1 && !joined && (
         <fieldset className="choices">
           <legend>What is due, just this time?</legend>
           <div className="row">

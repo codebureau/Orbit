@@ -15,7 +15,14 @@ import {
 } from '../src/counting.ts';
 import type { Part, Routine } from '../src/routines.ts';
 import { adviseRoutine } from '../src/routines.ts';
-import { afterCounting, afterGetting, attention, plan, standing } from '../src/supply.ts';
+import {
+  afterCounting,
+  afterGetting,
+  attention,
+  plan,
+  runsOutOn,
+  standing,
+} from '../src/supply.ts';
 
 const monthly: Part = {
   id: 'all',
@@ -103,6 +110,9 @@ test('saying how many are left on the day counts what that day has already used'
   const after = countedAs(6, [done], '2026-03-10');
   expect(leftNow(after, [done], '2026-03-10')).toBe(6);
   expect(leftNow(after, [done], '2026-03-11')).toBe(6);
+  // However many People said it was done.
+  const twice = treatment({ done: ['2026-03-10', '2026-03-10'] });
+  expect(countedAs(6, [twice], '2026-03-10')).toEqual(after);
   const before = countedAs(6, [treatment()], '2026-03-10');
   expect(leftNow(before, [treatment()], '2026-03-10')).toBe(6);
   expect(leftNow(before, [treatment()], '2026-03-11')).toBe(3);
@@ -134,7 +144,9 @@ test('it says what is left, and when to order more', () => {
   });
   expect(attention(tablets(5), '2026-04-01')?.detail).toMatch(/^About 1 tablet left, not enough/);
   expect(plan(tablets(12, { supply: null }), today)).toMatch(/^Say about how many are left/);
-  // Nothing uses it any more, so there is nothing to work out.
+  // Nothing uses it any more, so only how long an order lasts says anything.
+  expect(runsOutOn(tablets(12, { uses: [], orderLasts: 30 }))).toBe('2026-04-01');
+  expect(runsOutOn(tablets(12, { uses: [], orderLasts: 30, packs: 2 }))).toBe('2026-03-17');
   expect(standing(tablets(12, { uses: [] }), '2026-08-01')).toBe('nothing needed');
 });
 
@@ -167,6 +179,11 @@ test('amounts are said as people say them', () => {
     'tablets',
     'glasses',
   ]);
+  expect([amount(2, 'boxes'), several('boxes'), amount(2, 'doses')]).toEqual([
+    '1 box',
+    'boxes',
+    '1 dose',
+  ]);
   expect(leftName(0, 'tablet')).toBe('probably none left');
 });
 
@@ -183,7 +200,9 @@ test('a Routine says who has how much', () => {
   expect(portionNames({ portions }, today, [{ id: 'tablets', unit: 'tablet' }])).toBe(
     '1 tablet for Miso and half a tablet for Tofu',
   );
-  expect(portionNames({ portions: [portion(null, 1)] }, today, [])).toBe('half');
+  expect(portionNames({ portions: [portion(null, 1)] }, today)).toBe('half');
+  // One no longer kept track of isn't mentioned.
+  expect(portionNames({ portions: [portion(null, 1)] }, today, [])).toBe('');
   const routine: Routine = {
     id: 'r',
     name: 'Cat treatment',

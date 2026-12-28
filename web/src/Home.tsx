@@ -177,10 +177,11 @@ export function Home({ person, household, onSignedOut }: HomeProps) {
     const before = routine.once?.find(({ on }) => on === once.on);
     const now = before ?? { on: once.on, to: once.on, parts: null };
     const moved = once.to !== now.to;
+    const how = once.to === once.on ? 'as usual' : 'just this time';
     act(
       { kind: 'once', routineId, once },
       {
-        text: moved ? `${name}: ${dayName(once.to, today)}, just this time` : `Changed: ${name}`,
+        text: moved ? `${name}: ${dayName(once.to, today)}, ${how}` : `Changed: ${name}`,
         undo: () => act({ kind: 'once', routineId, once: now }),
       },
       moved ? '' : routineId,

@@ -15,6 +15,7 @@ import {
   routinesInSummary,
   summary,
 } from '../../shared/src/reminders.ts';
+import { isOver, occurrences, type Routine } from '../../shared/src/routines.ts';
 import { type Db, transaction } from './db.ts';
 import { itemsOf } from './itemsOf.ts';
 import type { Push, Send } from './push.ts';
@@ -22,6 +23,8 @@ import { routinesOf } from './routinesOf.ts';
 
 const LATER_MS = LATER_HOURS * 60 * 60 * 1000;
 const LATER_WINDOW_MS = 4 * 60 * 60 * 1000;
+/** Long enough to undo a Done before its reminder goes. */
+const UNDO_MS = 30_000;
 /** A notification still showing after this is left alone. */
 const CLEAR_WITHIN_MS = 7 * 24 * 60 * 60 * 1000;
 /** Clearing one is still worth it when a phone has been off for a day. */
@@ -81,7 +84,8 @@ function planRoutines(
       if (lastSetUp(db, routine.id) > due.toISOString()) continue;
       transaction(db, () => {
         // Even if it is done, so undoing that later doesn't set it off. A new time is a new decision.
-        const kind = `routine ${routine.id} ${routine.remind?.at}`;
+        const { at, daysBefore } = routine.remind ?? {};
+        const kind = `routine ${routine.id} ${at} ${daysBefore}`;
         if (!decide(db, person, household.id, kind, on)) return;
         const about = { person, household: household.id, routineId: routine.id, on };
         addReminder(db, { ...about, kind: 'routine', due: now, expires });
@@ -195,6 +199,7 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
       }[row.kind as ReminderKind]();
       const [reminderId, deviceId] = [String(row.id), String(row.device_id)];
       let showing = false;
+      const told = routine ? partsOn(routine, String(row.on_date)) : null;
       if (message) {
         const keep = (Date.parse(String(row.expires_at)) - now.getTime()) / 1000;
         const outcome = await send(
@@ -218,13 +223,20 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
         if (routine && showing) replaced(db, routine.id, deviceId, now);
       }
       db.prepare(
-        'UPDATE reminder_device SET sent_at = ?, gone_at = ? WHERE reminder_id = ? AND device_id = ?',
-      ).run(now.toISOString(), showing ? null : now.toISOString(), reminderId, deviceId);
+        `UPDATE reminder_device SET sent_at = ?, gone_at = ?, told_parts = ?
+         WHERE reminder_id = ? AND device_id = ?`,
+      ).run(now.toISOString(), showing ? null : now.toISOString(), told, reminderId, deviceId);
     }),
   );
 }
 
 type Row = Record<string, unknown>;
+
+const partsOn = (routine: Routine, on: string) =>
+  occurrences(routine, on, on)
+    .flatMap(({ parts }) => parts.map(({ id }) => id))
+    .sort()
+    .join(' ');
 
 const phoneOf = (row: Row) => ({
   endpoint: String(row.endpoint),
@@ -283,7 +295,7 @@ export function isGone(db: Db, reminderId: string, deviceId: string, now: Date):
 export async function clearReminders(db: Db, clock: () => Date, send: Send): Promise<void> {
   const showing = db
     .prepare(
-      `SELECT reminder.*, routine.name, time_zone, device_id, endpoint, p256dh, auth
+      `SELECT reminder.*, routine.name, told_parts, time_zone, device_id, endpoint, p256dh, auth
        FROM reminder_device
        JOIN reminder ON reminder.id = reminder_id
        JOIN routine ON routine.id = routine_id
@@ -300,14 +312,59 @@ export async function clearReminders(db: Db, clock: () => Date, send: Send): Pro
       const message = routine
         ? noLongerNeeded(routine, String(row.on_date), clockIn(household.timeZone, now))
         : notDue(String(row.name));
+      const [on, device] = [String(row.on_date), String(row.device_id)];
+      const swapped = routine && !message && partsOn(routine, on) !== row.told_parts;
+      if (!message && !swapped) return;
+      // Someone may be about to undo it.
+      const since = now.getTime() - Date.parse(lastChanged(db, String(row.routine_id)));
+      if (since < UNDO_MS && !(routine && isOver(routine, on, clockIn(household.timeZone, now)))) {
+        return;
+      }
+      if (swapped) {
+        await correct(db, row, routine, now, send);
+        return;
+      }
       if (!message) return;
       const push = { ...message, tag: tagOf(row), over: true } as const;
       const outcome = await send(phoneOf(row), push, CLEAR_KEEP_SECONDS);
       if (outcome === 'failed') return;
-      if (outcome === 'gone') forgetPhone(db, String(row.device_id), String(row.endpoint));
-      isGone(db, String(row.id), String(row.device_id), now);
+      if (outcome === 'gone') forgetPhone(db, device, String(row.endpoint));
+      isGone(db, String(row.id), device, now);
     }),
   );
+}
+
+/** Other parts are due than it says. The same reminder again, so the phone replaces it silently. */
+async function correct(db: Db, row: Row, routine: Routine, now: Date, send: Send): Promise<void> {
+  const [on, householdId] = [String(row.on_date), String(row.household_id)];
+  const household = { id: householdId, timeZone: String(row.time_zone) };
+  const time = clockIn(household.timeZone, now);
+  const message = routineReminder(routine, on, time, itemsOf(db, household, now));
+  if (!message) return;
+  const push = {
+    title: message.title,
+    body: message.body,
+    tag: tagOf(row),
+    reminderId: String(row.id),
+    ...buttons(message, householdId, String(row.person_id)),
+  };
+  const keep = Math.max(60, (Date.parse(String(row.expires_at)) - now.getTime()) / 1000);
+  if ((await send(phoneOf(row), push, keep)) === 'failed') return;
+  db.prepare(
+    'UPDATE reminder_device SET told_parts = ? WHERE reminder_id = ? AND device_id = ?',
+  ).run(partsOn(routine, on), String(row.id), String(row.device_id));
+}
+
+/** When anyone last did or changed anything about it. */
+function lastChanged(db: Db, routineId: string): string {
+  const row = db
+    .prepare(
+      `SELECT max(coalesce(removed_at, ''), coalesce((SELECT max(done_at) FROM routine_done
+         WHERE routine_id = routine.id AND undone_at IS NULL), '')) AS at
+       FROM routine WHERE id = ?`,
+    )
+    .get(routineId);
+  return [String(row?.at ?? ''), lastSetUp(db, routineId)].sort().at(-1) ?? '';
 }
 
 /** Unless it has since been turned on again, which gives it a new address. */
@@ -341,6 +398,19 @@ export function remindLater(
     const routine = routinesOf(db, household, now).find(({ id }) => id === row.routine_id);
     const cutOff = routine && cutOffAt(routine, String(row.on_date), household.timeZone);
     if (row.put_off_at === null && cutOff && cutOff <= due) return false;
+    if (row.put_off_at === null && row.kind === 'summary') {
+      const asking = db
+        .prepare('SELECT order_id FROM arrival_question WHERE reminder_id = ?')
+        .all(reminderId)
+        .map(({ order_id }) => String(order_id));
+      const [items, routines] = [itemsOf(db, household, now), routinesOf(db, household, now)];
+      const says = (at: Date) => {
+        const time = clockIn(household.timeZone, at);
+        const doing = routinesInSummary(routines, time, true);
+        return summary(items, time.today, true, new Set(asking), doing);
+      };
+      if (says(now) && !says(due)) return false;
+    }
     const asked = db
       .prepare('UPDATE reminder SET put_off_at = ? WHERE id = ? AND put_off_at IS NULL')
       .run(now.toISOString(), reminderId);

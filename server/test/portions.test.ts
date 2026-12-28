@@ -202,6 +202,7 @@ test('the phone works out the same as the server, for every kind of change', asy
     { daysAgo: 0, ago: 0 },
   );
   expect(await now()).toBe(24);
+  on('2026-02-20', '09:01');
   await both({ kind: 'removeRoutine', routineId: routine }, 'PUT', `/routines/${routine}/removed`, {
     ago: 0,
   });
@@ -328,4 +329,93 @@ test('moving one occurrence moves when its Portions are used', async () => {
     at: clock.getTime(),
   } as const;
   expect(applyTo(phone, change, zone).items.map(runsOutOn)).toEqual(['2026-03-30']);
+});
+
+test('what a day has used stays used, whatever is changed later that day', async () => {
+  await answer('orderLasts', 28);
+  on('2026-02-05');
+  await count(12);
+  on('2026-02-05', '09:30');
+  await done('2026-02-05');
+  expect(await now()).toBe(9);
+  on('2026-02-05', '10:00');
+  const [version, portion] = [randomUUID(), { name: 'Miso', itemId: tablets, halves: 4 }];
+  await both(
+    { kind: 'setPortion', routineId: routine, version, portion: { id: first, ...portion } },
+    'PUT',
+    `/routines/${routine}/portions/${first}`,
+    { version, ...portion, ago: 0 },
+  );
+  expect(await now()).toBe(9);
+  await both(
+    { kind: 'removePortion', routineId: routine, portionId: second },
+    'DELETE',
+    `/routines/${routine}/portions/${second}`,
+    { ago: 0 },
+  );
+  expect(await now()).toBe(9);
+  on('2026-02-05', '11:00');
+  await both({ kind: 'removeRoutine', routineId: routine }, 'PUT', `/routines/${routine}/removed`, {
+    ago: 0,
+  });
+  expect(await now()).toBe(9);
+  // With no Routine to go by, it is estimated from how long an order lasts.
+  expect(phone.items.map(runsOutOn)).toEqual(['2026-02-27']);
+  on('2026-02-20');
+  expect(await now()).toBe(9);
+});
+
+test('one of two Routines removed the day it was done leaves what the other still uses', async () => {
+  const other = randomUUID();
+  await send('POST', '/routines', { id: other, name: 'Cat treatment two', ago: 0 });
+  await send('PUT', `/routines/${other}/parts/${randomUUID()}`, {
+    version: randomUUID(),
+    name: null,
+    every: 1,
+    unit: 'week',
+    startsOn: '2026-02-05',
+    ago: 0,
+  });
+  const portion = { version: randomUUID(), name: null, itemId: tablets, halves: 2, ago: 0 };
+  await send('PUT', `/routines/${other}/portions/${randomUUID()}`, portion);
+  await count(20);
+  on('2026-02-05', '09:30');
+  await done('2026-02-05');
+  expect(await now()).toBe(17);
+  on('2026-02-05', '10:00');
+  await both({ kind: 'removeRoutine', routineId: routine }, 'PUT', `/routines/${routine}/removed`, {
+    ago: 0,
+  });
+  expect(await now()).toBe(17);
+  on('2026-02-06');
+  expect(await now()).toBe(15);
+  on('2026-02-20');
+  expect(await now()).toBe(11);
+});
+
+test('a later change to a Portion doesn’t rewrite how much there was', async () => {
+  const lowId = randomUUID();
+  await send('POST', `/items/${tablets}/running-low`, { id: lowId, ago: 0 });
+  await send('PUT', `/running-low/${lowId}/lasts`, { days: 20, ago: 0 });
+  on('2026-02-03');
+  await send('PUT', `/running-low/${lowId}/got-it`, { ago: 0 });
+  expect(await now()).toBe(6 + 12);
+  on('2026-02-04');
+  await setPortion(first, 'Miso', 8);
+  expect(await now()).toBe(18);
+  on('2026-02-06');
+  expect(await now()).toBe(9);
+});
+
+test('two People saying it was done, or two phones adding the same Portion, counts once', async () => {
+  on('2026-02-05');
+  await done('2026-02-05');
+  await done('2026-02-05');
+  await count(6);
+  expect(await now()).toBe(6);
+  on('2026-02-06');
+  expect(await now()).toBe(6);
+  await setPortion(randomUUID(), 'miso', 2);
+  on('2026-02-20');
+  expect(await now()).toBe(3);
 });

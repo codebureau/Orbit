@@ -303,4 +303,8 @@ export const migrations: readonly string[] = [
     PRIMARY KEY (routine_id, on_date)
   ) STRICT, WITHOUT ROWID;
   `,
+  // 16: which parts a phone was told are due, so a swap can put that right
+  `
+  ALTER TABLE reminder_device ADD COLUMN told_parts TEXT;
+  `,
 ];

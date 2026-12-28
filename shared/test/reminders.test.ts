@@ -174,6 +174,10 @@ test('a Routine is in the summary among the Items, on the day it was to be broug
   const before = { ...bins, remind: { daysBefore: 1, at: null } };
   expect(on('2026-03-04', before)).toHaveLength(1);
   expect(on(thursday, before)).toEqual([]);
+  // Every day, it is about tomorrow's, though today's may still be waiting.
+  const [part] = bins.parts;
+  const daily = { ...before, parts: part ? [{ ...part, unit: 'day' as const }] : [] };
+  expect(on('2026-03-09', daily).map(({ occurrence }) => occurrence.on)).toEqual(['2026-03-10']);
   // One asked for again the day before still counts, until the Cut-off.
   expect(on(thursday, before, 9, true)).toHaveLength(1);
   expect(on(thursday, before, 10, true)).toEqual([]);

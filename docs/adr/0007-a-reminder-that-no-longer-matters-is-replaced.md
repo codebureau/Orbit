@@ -10,10 +10,13 @@ doesn't count closing one, and after a small allowance puts up its own notice th
 updated in the background. So the second message silently takes the place of the first and says why,
 such as "Bins: about 10am has passed". It never says the thing was done unless someone said so.
 
+If other parts become due instead, the reminder is sent again the same way, saying what is due now.
+
 This is not a new kind of notification: it makes no sound, and only ever replaces one already there.
 
 ## Consequences
 
+- It waits half a minute after a change, so undoing a Done made by mistake leaves the reminder there.
 - One quiet line stays until it is swiped away or the next reminder replaces it.
 - The phone tells the server when a reminder is tapped or swiped away, so nothing is sent for one that has
   gone. If that message is lost, the phone shows nothing for the second one either, which uses a

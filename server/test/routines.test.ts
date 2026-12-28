@@ -56,7 +56,7 @@ const send = (
   });
 async function after(...args: Parameters<typeof send>): Promise<Routine> {
   const reply = await send(...args);
-  expect(reply.statusCode).toBe(200);
+  expect(reply.statusCode, reply.body).toBe(200);
   const [routine, ...others] = (reply.json() as Everything).routines;
   expect(others).toEqual([]);
   if (!routine) throw new Error('Gone');
@@ -270,4 +270,25 @@ test('one occurrence can be moved or swapped, and a late change doesn’t replac
     const reply = await send('PUT', `/routines/${bins}/once/${on}`, { to, parts, ago: 0 });
     expect(reply.statusCode).toBe(400);
   }
+});
+
+test('two phones that set up the same Routine don’t double its parts', async () => {
+  await setPart({ name: 'recycling' }, '00000000-0000-4000-8000-000000000001');
+  const theirs = '00000000-0000-4000-8000-000000000002';
+  const both = await setPart({ name: ' Recycling ', every: 2 }, theirs);
+  const now = () => both.parts.filter(({ until }) => !until);
+  expect(now().map(({ id, every }) => [id, every])).toEqual([
+    [waste, 1],
+    ['00000000-0000-4000-8000-000000000001', 2],
+  ]);
+  // What the second phone then says about its own is about that one.
+  const swapped = { to: '2026-03-05', parts: [theirs], ago: 0 };
+  expect((await after('PUT', `/routines/${bins}/once/2026-03-05`, swapped)).once).toMatchObject([
+    { parts: ['00000000-0000-4000-8000-000000000001'] },
+  ]);
+  const left = await after('DELETE', `/routines/${bins}/parts/${theirs}`, { ago: 0 });
+  expect(left.parts.filter(({ until }) => !until).map(({ id }) => id)).toEqual([waste]);
+  // Once removed, one with that name is new.
+  const again = await setPart({ name: 'recycling' }, '00000000-0000-4000-8000-000000000003');
+  expect(again.parts.some(({ id }) => id === '00000000-0000-4000-8000-000000000003')).toBe(true);
 });

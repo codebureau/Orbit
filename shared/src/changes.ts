@@ -1,6 +1,6 @@
 import type { Answers, Question } from './answers.ts';
 import type { Everything, Item } from './api.ts';
-import { type Portion, usesOf } from './counting.ts';
+import { changesFrom, countOn, inUse, type Portion, usesOf } from './counting.ts';
 import { todayIn } from './dates.ts';
 import { sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
@@ -80,7 +80,10 @@ export function applyTo(all: Everything, change: Change, timeZone: string): Ever
     // One brought back may have been taken from differently since.
     return change.kind === 'undoRemove' ? joined({ ...all, items }) : { ...all, items };
   }
-  return joined({ ...all, routines: applyToRoutines(all.routines, change, timeZone) });
+  const next = joined({ ...all, routines: applyToRoutines(all.routines, change, timeZone) });
+  if (change.kind !== 'removeRoutine') return next;
+  const gone = all.routines.filter(({ id }) => id === change.routineId);
+  return { ...next, items: next.items.map((item) => afterRemoving(item, gone, change, timeZone)) };
 }
 
 /** Each Item with what the Routines take from it. */
@@ -88,6 +91,18 @@ const joined = ({ items, routines }: Everything): Everything => ({
   items: items.map((item) => ({ ...item, uses: usesOf(routines, item.id) })),
   routines,
 });
+
+/** What it had used by then stays used. */
+function afterRemoving(item: Item, gone: Routine[], { at }: Kept, timeZone: string): Item {
+  const uses = usesOf(gone, item.id);
+  const { count } = item.supply ?? {};
+  if (!item.supply || !count || uses.length === 0) return item;
+  const done = uses.flatMap((use) => use.done);
+  const left = countOn(count, uses, changesFrom(done, todayIn(timeZone, new Date(at))));
+  // Anything else that uses it still has its own to take since then.
+  const on = inUse(item.uses ?? []) ? count.on : left.on;
+  return { ...item, supply: { ...item.supply, count: { on, halves: left.halves } } };
+}
 
 function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string): Routine[] {
   const edit = (update: (routine: Routine) => Partial<Routine>) =>
@@ -99,10 +114,10 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
       if (part.id !== partId || part.until) return [part];
       return part.startsOn < today ? [{ ...part, until: today }] : [];
     });
-  const endingPortion = (portions: Portion[], portionId: string) =>
+  const endingPortion = (portions: Portion[], portionId: string, from: string) =>
     portions.flatMap((portion) => {
       if (portion.id !== portionId || portion.until) return [portion];
-      return portion.from < today ? [{ ...portion, until: today }] : [];
+      return portion.from < from ? [{ ...portion, until: from }] : [];
     });
   switch (change.kind) {
     case 'addRoutine':
@@ -127,14 +142,15 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
     case 'removePart':
       return edit(({ parts }) => ({ parts: ending(parts, change.partId) }));
     case 'setPortion':
-      return edit(({ portions = [] }) => ({
-        portions: [
-          ...endingPortion(portions, change.portion.id),
-          { ...change.portion, from: today, until: null },
-        ],
-      }));
+      return edit(({ portions = [], done }) => {
+        const from = changesFrom(done, today);
+        const others = endingPortion(portions, change.portion.id, from);
+        return { portions: [...others, { ...change.portion, from, until: null }] };
+      });
     case 'removePortion':
-      return edit(({ portions = [] }) => ({ portions: endingPortion(portions, change.portionId) }));
+      return edit(({ portions = [], done }) => ({
+        portions: endingPortion(portions, change.portionId, changesFrom(done, today)),
+      }));
     case 'remind':
       return edit(() => ({ remind: change.remind }));
     case 'cutOff':

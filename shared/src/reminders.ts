@@ -8,7 +8,6 @@ import {
   type Occurrence,
   occurrences,
   type Routine,
-  dueNow as routineDueNow,
   SUMMARY_AT,
   timeName,
 } from './routines.ts';
@@ -130,11 +129,12 @@ export function nudge(item: Item, today: DateOnly, askedFor = false): Message | 
 /** The Routines without a time of their own that today's summary brings up. One not done isn't repeated. */
 export function routinesInSummary(routines: Routine[], clock: Clock, askedFor = false) {
   return routines.flatMap((routine) => {
-    const occurrence = routine.remind?.at ? undefined : routineDueNow(routine, clock);
-    if (!occurrence) return [];
-    const told = addDays(occurrence.on, -(routine.remind?.daysBefore ?? 0));
-    const ago = daysFrom(told, clock.today);
-    return ago === 0 || (askedFor && ago === 1) ? [{ routine, occurrence }] : [];
+    if (routine.remind?.at) return [];
+    const to = addDays(clock.today, routine.remind?.daysBefore ?? 0);
+    const occurrence = occurrences(routine, askedFor ? addDays(to, -1) : to, to)
+      .filter(({ on }) => !routine.done.includes(on) && !isOver(routine, on, clock))
+      .at(-1);
+    return occurrence ? [{ routine, occurrence }] : [];
   });
 }
 

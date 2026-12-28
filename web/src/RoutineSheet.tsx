@@ -66,6 +66,14 @@ const DAYS_BEFORE = [
   { value: 0, label: 'On the day' },
   { value: 1, label: 'The day before' },
 ];
+const TURNS = [
+  { value: 0, label: 'Always the same' },
+  { value: 1, label: 'Parts take turns' },
+];
+const SEVERAL = [
+  { value: 0, label: 'Just one amount' },
+  { value: 1, label: 'More than one' },
+];
 const OTHER = 'other';
 const other = { value: OTHER, label: 'Something else' };
 
@@ -84,8 +92,10 @@ export function RoutineSheet({
   /** What it uses and whether by more than one, until there is a Portion to tell from. */
   const [using, setUsing] = useState<string | null>();
   const [several, setSeveral] = useState<boolean>();
-  // Most use nothing, so it is only asked the first time through.
-  const [setting] = useState(routine.parts.length === 0);
+  // Most use nothing, so it is only asked while the rest is being set up.
+  const [setting] = useState(
+    routine.parts.length === 0 || routine.remind === null || routine.cutOff === null,
+  );
   return (
     <Steps
       title={routine.name}
@@ -95,7 +105,11 @@ export function RoutineSheet({
           answered();
           onDo(change);
         };
-        const steps = stepsFor(routine, clock, turns, setTurns, say);
+        const sayTurns = (value: boolean) => {
+          answered();
+          setTurns(value);
+        };
+        const steps = stepsFor(routine, clock, turns, sayTurns, say);
         if (!routine.parts.some(({ until }) => !until)) return steps;
         return [
           ...steps,
@@ -105,7 +119,7 @@ export function RoutineSheet({
             today: clock.today,
             using,
             several,
-            asked: !setting || using === null,
+            asked: !setting,
             onUse: (itemId) => {
               answered();
               setUsing(itemId);
@@ -144,10 +158,14 @@ function stepsFor(
 
   const steps: Step[] = parts.map((part) => {
     const next = nextDay([part], today);
+    const changed = routine.once?.some(
+      ({ on, to, parts: due }) => on === next && (to !== on || (due && !due.includes(part.id))),
+    );
+    const when = changed ? 'usually ' : next && near(next, today) ? '' : 'next on ';
     return {
       id: part.id,
       fact: part.name ? sentence(part.name) : 'It comes round',
-      known: `${everyName(part)}${next ? `, ${near(next, today) ? '' : 'next '}${dayName(next, today)}` : ''}`,
+      known: `${everyName(part)}${next ? `, ${when}${dayName(next, today)}` : ''}`,
       ask: (
         <>
           <PartAsk part={part} named={part.name !== null} from={today} next={next} onSave={save} />
@@ -164,24 +182,40 @@ function stepsFor(
       ),
     };
   });
-  if (parts.length === 0 && named === undefined) {
+  if (parts.length === 0) {
     steps.push({
       id: 'turns',
       fact: 'What happens',
+      known: turns === undefined ? undefined : TURNS[Number(turns)]?.label,
       ask: (
         <Choices
           label="Is it always the same, or do different parts take turns?"
-          options={[
-            { value: 0, label: 'Always the same' },
-            { value: 1, label: 'Parts take turns' },
-          ]}
+          options={TURNS}
+          chosen={turns === undefined ? undefined : Number(turns)}
           onChoose={(value) => setTurns(value === 1)}
         />
       ),
     });
-    return steps;
+    if (turns === undefined) return steps;
   }
-  if (parts.length === 0 || named) {
+  const [only] = parts;
+  if (only && !named) {
+    const { until, ...part } = only;
+    steps.push({
+      id: 'first part',
+      fact: 'Another part',
+      known: 'Add',
+      ask: (
+        <WordAsk
+          label="First, what is this one called?"
+          hint="Such as “recycling”."
+          most={40}
+          action="Next"
+          onChoose={(name) => save({ ...part, name })}
+        />
+      ),
+    });
+  } else {
     steps.push({
       id: `part ${parts.length}`,
       fact: parts.length > 0 ? 'Another part' : 'How often',
@@ -260,7 +294,9 @@ function usingSteps(props: Using): Step[] {
     {
       id: 'uses',
       fact: 'It uses',
-      known: item?.name ?? (asked ? 'Nothing you buy' : undefined),
+      known:
+        item?.name ??
+        (props.using === null ? 'Nothing you buy' : asked ? 'Nothing yet' : undefined),
       ask: (
         <UsesAsk
           items={items.filter(({ kind }) => kind !== 'service')}
@@ -302,24 +338,39 @@ function usingSteps(props: Using): Step[] {
       ),
     });
   }
-  if (portions.length === 0 && named === undefined) {
+  if (portions.length === 0) {
     steps.push({
       id: 'several',
       fact: 'Who it is for',
+      known: props.several === undefined ? undefined : SEVERAL[Number(props.several)]?.label,
       ask: (
         <Choices
           label="Is it for more than one, each with their own amount?"
-          options={[
-            { value: 0, label: 'Just one amount' },
-            { value: 1, label: 'More than one' },
-          ]}
+          options={SEVERAL}
+          chosen={props.several === undefined ? undefined : Number(props.several)}
           onChoose={(value) => onSeveral(value === 1)}
         />
       ),
     });
-    return steps;
+    if (props.several === undefined) return steps;
   }
-  if (portions.length === 0 || named) {
+  const [only] = portions;
+  if (only && !named) {
+    steps.push({
+      id: 'first portion',
+      fact: 'Someone else',
+      known: 'Add',
+      ask: (
+        <WordAsk
+          label="First, who is this one for?"
+          hint="Such as a pet’s name."
+          most={40}
+          action="Next"
+          onChoose={(name) => save({ id: only.id, itemId: item.id, name, halves: only.halves })}
+        />
+      ),
+    });
+  } else {
     steps.push({
       id: `portion ${portions.length}`,
       fact: portions.length > 0 ? 'Someone else' : 'Each time',
@@ -453,7 +504,9 @@ function PartAsk({ part, named, from, next, onSave }: PartProps) {
               id: part?.id ?? crypto.randomUUID(),
               name: name ?? null,
               ...pattern,
-              startsOn,
+              // The same as before, so the 31st stays the 31st though the next is the 28th.
+              startsOn:
+                part && startsOn === next && key(part) === key(pattern) ? part.startsOn : startsOn,
             })
           }
         />

@@ -73,7 +73,7 @@ test('it says when to order more, and the number can be put right', async ({ pag
   await expect(tablets).toBeHidden();
 });
 
-test('what it uses can be taken away again', async ({ page }) => {
+test('what it uses can be taken away again, then said differently', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Everything' }).click();
   await sheet(page)
@@ -87,4 +87,30 @@ test('what it uses can be taken away again', async ({ page }) => {
     'Nothing you buy',
   );
   await expect(sheet(page).getByRole('button', { name: /^For Miso/ })).toBeHidden();
+
+  // One amount can become several without starting again.
+  await pick(page, 'Close');
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await sheet(page)
+    .getByRole('button', { name: /^Cat treatment/ })
+    .click();
+  const uses = sheet(page).getByRole('button', { name: /^It uses/ });
+  // Nobody asks again once it is set up, but nothing is claimed either.
+  await expect(uses).toContainText('Nothing yet');
+  await uses.click();
+  await pick(page, 'Cat tablets');
+  await pick(page, 'More than one');
+  await sheet(page)
+    .getByRole('button', { name: /^Who it is for/ })
+    .click();
+  await pick(page, 'Just one amount');
+  await pick(page, '1 tablet');
+  await sheet(page)
+    .getByRole('button', { name: /^Someone else/ })
+    .click();
+  await say(page, 'First, who is this one for?', 'Miso', 'Next');
+  await say(page, 'Who is it for?', 'Tofu', 'Next');
+  await pick(page, 'Half a tablet');
+  await expect(sheet(page).getByRole('button', { name: /^For Miso/ })).toContainText('1 tablet');
+  await expect(sheet(page).getByRole('button', { name: /^For Tofu/ })).toContainText('Half');
 });

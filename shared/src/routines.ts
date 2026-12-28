@@ -64,6 +64,8 @@ export interface Occurrence {
   parts: Part[];
   /** The day the pattern says, if it has been moved. */
   was?: DateOnly;
+  /** Another day whose occurrence was moved to this one, so both are done together. */
+  joined?: DateOnly;
 }
 
 /** A date with no time, so clocks changing never moves it. The 31st is the last day of a short month. */
@@ -110,12 +112,19 @@ export function occurrences(
           ...(one.to !== one.on && { was: one.on }),
         }),
       ),
-    );
+    )
+    // A day's own first, so what was moved there is what joins it.
+    .sort((a, b) => Number('was' in a) - Number('was' in b));
   const all = new Map<DateOnly, Occurrence>();
   for (const next of [...usual, ...changed]) {
     const there = all.get(next.on);
     // Moved to a day that has its own: both are done together.
-    all.set(next.on, there ? { ...there, parts: both(there.parts, next.parts) } : next);
+    all.set(
+      next.on,
+      there
+        ? { ...there, parts: both(there.parts, next.parts), joined: next.was ?? there.was }
+        : next,
+    );
   }
   return [...all.values()].sort((a, b) => a.on.localeCompare(b.on));
 }
@@ -128,7 +137,11 @@ const both = (some: Part[], others: Part[]) => [
 function byPattern(parts: Part[], from: DateOnly, to: DateOnly): Occurrence[] {
   const due = new Map<DateOnly, Part[]>();
   for (const part of parts) {
-    for (const day of daysOf(part, from, to)) due.set(day, [...(due.get(day) ?? []), part]);
+    for (const day of daysOf(part, from, to)) {
+      // A changed part can cover days its earlier self did.
+      const others = (due.get(day) ?? []).filter(({ id }) => id !== part.id);
+      due.set(day, [...others, part]);
+    }
   }
   return [...due].map(([on, those]) => ({ on, parts: those }));
 }
@@ -146,15 +159,22 @@ function instead(parts: Part[], { on, parts: chosen }: Once): Part[] | undefined
 export const nextDay = (parts: Part[], from: DateOnly): DateOnly | undefined =>
   occurrences({ parts }, from, addDays(from, LONGEST_GAP_DAYS))[0]?.on;
 
-/** The one to do now, if there is one. The latest wins: an older one is then Not confirmed. */
+/**
+ * The one to do now, if there is one: today's, then one brought up early, then one still waiting from
+ * before. Once another has come round, an older one is Not confirmed.
+ */
 export function dueNow(routine: Routine, clock: Clock): Occurrence | undefined {
   const { today } = clock;
   const { remind, cutOff, done } = routine;
   const ahead = addDays(today, remind?.daysBefore ?? 0);
   const from = !cutOff || cutOff === 'never' ? addDays(today, -STAYS_DAYS) : today;
-  const latest = occurrences(routine, from, ahead).at(-1);
-  if (!latest || done.includes(latest.on) || isOver(routine, latest.on, clock)) return undefined;
-  return latest;
+  const all = occurrences(routine, from, ahead);
+  const last = all.filter(({ on }) => on <= today).slice(-1);
+  const early = all.filter(({ on }) => on > today);
+  const waiting = [...last, ...early].filter(
+    ({ on }) => !done.includes(on) && !isOver(routine, on, clock),
+  );
+  return waiting.find(({ on }) => on >= today) ?? waiting[0];
 }
 
 /** The next one that isn't for doing yet, and hasn't been done early. */
@@ -204,7 +224,7 @@ export function adviseRoutine(
   routine: Routine,
   { on, parts, was }: Occurrence,
   today: DateOnly,
-  items: Pick<Item, 'id' | 'unit'>[] = [],
+  items?: Pick<Item, 'id' | 'unit'>[],
 ): Doing {
   const what = partNames(parts);
   const day = dayName(on, today);
@@ -230,7 +250,7 @@ export function routineStanding(routine: Routine, clock: Clock): string {
   const next = upNext(routine, clock);
   if (!next) return 'not set up yet';
   const what = partNames(next.parts);
-  return `${what ? `${what} ` : 'next '}${dayName(next.on, clock.today)}`;
+  return `${what ? `${what} ` : 'due '}${dayName(next.on, clock.today)}`;
 }
 
 /** What Orbit will do with what it knows, so the answers can be seen to matter. */

@@ -97,6 +97,20 @@ test('without a Cut-off it stays a few days, or until the next one, and doing it
   expect(dueNow({ ...daily, done: ['2026-03-06'] }, at('2026-03-06'))).toBeUndefined();
 });
 
+test('today’s can still be done when tomorrow’s is brought up the day before', () => {
+  const daily = {
+    ...bins,
+    parts: [part(null, { unit: 'day' })],
+    remind: { daysBefore: 1, at: null },
+  };
+  const next = (...done: string[]) => dueNow({ ...daily, done }, at('2026-03-09', '08:00'))?.on;
+  expect(next()).toBe('2026-03-09');
+  expect(next('2026-03-09')).toBe('2026-03-10');
+  expect(next('2026-03-10')).toBe('2026-03-09');
+  expect(next('2026-03-09', '2026-03-10')).toBeUndefined();
+  expect(dueNow(daily, at('2026-03-09', '10:00'))?.on).toBe('2026-03-10');
+});
+
 test('it says what is due and when, in plain words', () => {
   const say = (routine: Routine, day: string, time?: string) => {
     const now = dueNow(routine, at(day, time));
@@ -113,7 +127,7 @@ test('it says what is due and when, in plain words', () => {
   expect(say(treatment, '2026-02-28')).toEqual({ headline: 'today', detail: '' });
   expect(say(treatment, '2026-03-02')?.headline).toBe('was due Sat 28 Feb');
   expect(routineStanding(bins, at('2026-03-12', '11:00'))).toBe('general waste Thu 19 Mar');
-  expect(routineStanding(treatment, at('2026-03-05'))).toBe('next Tue 31 Mar');
+  expect(routineStanding(treatment, at('2026-03-05'))).toBe('due Tue 31 Mar');
   expect(routineStanding({ ...bins, parts: [] }, at('2026-03-05'))).toBe('not set up yet');
 });
 
@@ -233,6 +247,30 @@ test('the parts due can be swapped for one time, even for one that has not start
   // Moved to a day that has its own, they are done together.
   expect(days(once(['recycling'], '2026-03-12'), '2026-03-05', '2026-03-12')).toEqual([
     ['2026-03-12', 'general waste', 'recycling'],
+  ]);
+});
+
+test('one moved onto another says so, whichever was changed, so it can be put back', () => {
+  const moved = { on: '2026-03-05', to: '2026-03-12', parts: null };
+  const swapped = { on: '2026-03-12', to: '2026-03-12', parts: ['recycling'] };
+  for (const once of [[moved], [moved, swapped], [swapped, moved]]) {
+    const [both, ...others] = occurrences({ ...bins, once }, '2026-03-05', '2026-03-12');
+    expect(both).toMatchObject({ on: '2026-03-12', joined: '2026-03-05' });
+    expect(both?.was).toBeUndefined();
+    expect(both?.parts).toHaveLength(2);
+    expect(others).toEqual([]);
+  }
+});
+
+test('a part changed without moving its day is still due once', () => {
+  const monthly = part('filter', { unit: 'month', startsOn: '2026-01-31' });
+  const parts = [
+    { ...monthly, until: '2026-03-10' },
+    { ...monthly, name: 'big filter' },
+  ];
+  expect(days({ parts }, '2026-02-01', '2026-03-31')).toEqual([
+    ['2026-02-28', 'big filter'],
+    ['2026-03-31', 'big filter'],
   ]);
 });
 

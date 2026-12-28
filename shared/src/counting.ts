@@ -39,6 +39,20 @@ export const usesOf = (routines: Routine[], itemId: string): Use[] =>
     return own.length > 0 ? [{ parts, once, done, portions: own }] : [];
   });
 
+/**
+ * The day a change to a Portion counts from: today, or the day after any already done, because what
+ * that used has gone.
+ */
+export const changesFrom = (done: DateOnly[], today: DateOnly): DateOnly =>
+  done.reduce((from, on) => (on >= from ? addDays(on, 1) : from), today);
+
+/** Whether anything still takes from it, rather than only having done so. */
+export const inUse = (uses: Use[]) =>
+  uses.some(
+    ({ parts, portions }) =>
+      parts.some(({ until }) => !until) && portions.some(({ until }) => !until),
+  );
+
 const applies = ({ from, until }: Use['portions'][number], day: DateOnly) =>
   from <= day && (!until || day < until);
 
@@ -88,9 +102,12 @@ export function shortOn(count: Count, uses: Use[]): DateOnly | null {
 }
 
 /** Already used for that day or later ones, because they have been done. */
+/** Once a day, however many People said so. */
 const usedEarly = (uses: Use[], day: DateOnly) =>
   uses.reduce(
-    (sum, use) => sum + use.done.reduce((own, on) => own + (on >= day ? amountOn(use, on) : 0), 0),
+    (sum, use) =>
+      sum +
+      [...new Set(use.done)].reduce((own, on) => own + (on >= day ? amountOn(use, on) : 0), 0),
     0,
   );
 
@@ -113,16 +130,19 @@ export function lasting(days: number, uses: Use[], day: DateOnly): Count | undef
 
 /** "half a tablet", "1 tablet", "2½ tablets", or without the word if nobody has said it. */
 export function amount(halves: number, unit?: string | null): string {
-  const one = unit?.replace(/([^s])s$/, '$1');
+  const one = unit && single(unit);
   if (halves === 1) return one ? `half ${/^[aeiou]/i.test(one) ? 'an' : 'a'} ${one}` : 'half';
   const number = `${halves > 1 ? Math.floor(halves / 2) : 0}${halves % 2 ? '½' : ''}`;
   if (!one) return number;
   return `${number} ${halves === 2 ? one : several(one)}`;
 }
 
+/** Whichever way someone typed it. */
+const single = (unit: string) => unit.replace(/(x|ch|sh|ss)es$/i, '$1').replace(/([^s])s$/i, '$1');
+
 /** "tablets", "boxes". */
 export function several(unit: string): string {
-  const one = unit.replace(/([^s])s$/, '$1');
+  const one = single(unit);
   return `${one}${/(s|x|ch|sh)$/.test(one) ? 'es' : 's'}`;
 }
 
@@ -133,12 +153,13 @@ export const leftName = (halves: number, unit?: string | null) =>
 export function portionNames(
   { portions = [] }: Pick<Routine, 'portions'>,
   day: DateOnly,
-  units: { id: string; unit?: string | null }[],
+  /** Leaves out what is no longer kept track of. */
+  items?: { id: string; unit?: string | null }[],
 ): string {
   const words = portions
-    .filter((one) => applies(one, day))
+    .filter((one) => applies(one, day) && (!items || items.some(({ id }) => id === one.itemId)))
     .map(({ name, itemId, halves }) => {
-      const what = amount(halves, units.find(({ id }) => id === itemId)?.unit);
+      const what = amount(halves, items?.find(({ id }) => id === itemId)?.unit);
       return name ? `${what} for ${name}` : what;
     });
   const last = words.pop();

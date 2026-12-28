@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { ApiError } from '../../shared/src/api.ts';
-import { MOST_PORTION_HALVES } from '../../shared/src/counting.ts';
+import type { ApiError, Household } from '../../shared/src/api.ts';
+import { changesFrom, MOST_PORTION_HALVES } from '../../shared/src/counting.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { FURTHEST_MOVE_DAYS, isPattern, isTime } from '../../shared/src/routines.ts';
@@ -78,6 +78,44 @@ export function registerRoutines(
     ).run(today, at.toISOString(), personId, routineId, partId, orJustAfter(at));
   }
 
+  /** The day a change to a Portion counts from. */
+  function portionsFrom(routineId: string, at: Date, { timeZone }: Household): string {
+    const done = db
+      .prepare(
+        `SELECT on_date FROM routine_done
+         WHERE routine_id = ? AND undone_at IS NULL AND done_at <= ?`,
+      )
+      .all(routineId, orJustAfter(at))
+      .map(({ on_date }) => String(on_date));
+    return changesFrom(done, todayIn(timeZone, at));
+  }
+
+  /**
+   * Which one is meant. A new one with the name of another, or no name when that has none either, is
+   * the same one, set up on two phones at once.
+   */
+  function the(
+    what: 'part' | 'portion',
+    request: FastifyRequest,
+    routineId: string,
+    given: string,
+    called: string | null,
+  ): string {
+    const known = meaning(request, given);
+    const rows = db
+      .prepare(`SELECT ${what}_id AS id, name, until_on FROM routine_${what} WHERE routine_id = ?`)
+      .all(routineId);
+    if (rows.some((row) => row.id === known)) return known;
+    const same = rows.find(
+      (row) =>
+        row.until_on === null &&
+        (called === null ? row.name === null : row.name && sameName(String(row.name), called)),
+    );
+    if (!same) return known;
+    sameAs(given, acting(request).household, String(same.id));
+    return String(same.id);
+  }
+
   /** A late change never replaces a newer one, nor brings back what was removed since. */
   function tooLate(
     what: 'part' | 'portion',
@@ -126,9 +164,9 @@ export function registerRoutines(
       }
       const routineId = current(request);
       if (!routineId) return answer(request, reply, false);
-      const { partId } = request.params;
       const at = before(request.body.ago);
       transaction(db, () => {
+        const partId = the('part', request, routineId, request.params.partId, called);
         if (tooLate('part', version, routineId, partId, at)) return;
         end('part', routineId, partId, at, todayIn(household.timeZone, at), person.id);
         db.prepare(
@@ -161,7 +199,7 @@ export function registerRoutines(
         end(
           'part',
           routineId,
-          request.params.partId,
+          meaning(request, request.params.partId),
           at,
           todayIn(household.timeZone, at),
           person.id,
@@ -196,10 +234,10 @@ export function registerRoutines(
         .prepare(`SELECT id FROM item WHERE ${OWN} AND removed_at IS NULL`)
         .get(meaning(request, request.body.itemId), household.id);
       if (!routineId || !item) return answer(request, reply, false);
-      const { portionId } = request.params;
       const at = before(request.body.ago);
-      const today = todayIn(household.timeZone, at);
+      const today = portionsFrom(routineId, at, household);
       transaction(db, () => {
+        const portionId = the('portion', request, routineId, request.params.portionId, called);
         if (tooLate('portion', version, routineId, portionId, at)) return;
         end('portion', routineId, portionId, at, today, person.id);
         db.prepare(
@@ -230,8 +268,9 @@ export function registerRoutines(
       const routineId = current(request);
       const at = before(request.body.ago);
       if (routineId) {
-        const today = todayIn(household.timeZone, at);
-        end('portion', routineId, request.params.portionId, at, today, person.id);
+        const today = portionsFrom(routineId, at, household);
+        const portionId = meaning(request, request.params.portionId);
+        end('portion', routineId, portionId, at, today, person.id);
       }
       return answer(request, reply, routineId !== undefined);
     },
@@ -319,7 +358,7 @@ export function registerRoutines(
           routineId,
           on,
           to,
-          parts && JSON.stringify(parts),
+          parts && JSON.stringify(parts.map((part) => meaning(request, part))),
           at.toISOString(),
           acting(request).person.id,
           orJustAfter(at),

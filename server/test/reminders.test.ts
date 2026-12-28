@@ -659,6 +659,64 @@ test('removing or moving a Routine takes its reminder away', async () => {
   expect(await at('2026-03-05', '19:05')).toEqual(['phone: Bins: no longer due']);
 });
 
+test('changing it from the day before to the day itself still sends the new one', async () => {
+  await turnOn('phone');
+  await binsOut('never');
+  expect(await at('2026-03-04', '19:00')).toHaveLength(1);
+  await remindAt('19:00', 0);
+  expect(await at('2026-03-05', '19:00')).toEqual(['phone: Bins: general waste today']);
+});
+
+test('swapping the parts puts right what is showing, once', async () => {
+  await turnOn('phone');
+  await binsOut();
+  const recycling = { version: randomUUID(), name: 'recycling', every: 2, unit: 'week' };
+  await call('PUT', own('/parts/00000000-0000-4000-8000-000000000001'), {
+    ...recycling,
+    startsOn: '2026-03-12',
+    ago: 0,
+  });
+  await at('2026-03-04', '19:00');
+  const swap = { to: '2026-03-05', parts: ['00000000-0000-4000-8000-000000000001'], ago: 0 };
+  await call('PUT', own('/once/2026-03-05'), swap);
+  expect(await at('2026-03-04', '19:05')).toEqual(['phone: Bins: recycling tomorrow']);
+  const [first, second] = sent;
+  expect(second?.push).toMatchObject({
+    tag: first?.push.tag,
+    reminderId: first?.push.reminderId,
+    done: { on: '2026-03-05' },
+  });
+  expect(second?.keep).toBe(15 * 60 * 60 - 5 * 60);
+  expect(await at('2026-03-04', '19:06')).toEqual([]);
+  expect(await at('2026-03-05', '10:00')).toEqual(['phone: Bins: about 10am has passed']);
+});
+
+test('a Done undone straight away leaves the reminder there', async () => {
+  await turnOn('phone');
+  await binsOut();
+  await at('2026-03-04', '19:00');
+  const id = randomUUID();
+  clock = sydney('2026-03-04', '19:01');
+  await call('POST', own('/done'), { id, on: '2026-03-05', ago: 0 });
+  expect(await at('2026-03-04', '19:01')).toEqual([]);
+  await call('DELETE', `/api/households/${home}/routine-done/${id}`, { ago: 0 });
+  expect(await at('2026-03-04', '19:05')).toEqual([]);
+  expect(await at('2026-03-05', '10:00')).toHaveLength(1);
+});
+
+test('a summary can’t be put off until nothing in it matters', async () => {
+  await turnOn('phone');
+  await binsOut();
+  await remindAt(null, 0);
+  expect(await at('2026-03-05', '08:00')).toHaveLength(1);
+  clock = sydney('2026-03-05', '08:01');
+  expect((await putOff()).statusCode).toBe(409);
+  await low('Tea', 5);
+  await at('2026-03-12', '08:00');
+  await low('Dish soap', 7);
+  expect((await putOff()).statusCode).toBe(204);
+});
+
 test('without a time of its own it is in that day’s summary, once, with Done if it is alone', async () => {
   await turnOn('phone');
   await binsOut('never');
