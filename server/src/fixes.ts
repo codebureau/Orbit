@@ -1,7 +1,7 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ApiError } from '../../shared/src/api.ts';
 import type { Fix } from '../../shared/src/changes.ts';
-import { isDate, todayIn } from '../../shared/src/dates.ts';
+import { type DateOnly, isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { dealsWith } from '../../shared/src/onItsWay.ts';
 import { arrivedAbout } from '../../shared/src/supply.ts';
@@ -41,6 +41,29 @@ const NOTHING_SINCE = `NOT EXISTS (SELECT 1 FROM supply_check
 
 class Refusal extends Error {}
 
+/** A Done sent late counts only once nobody still says, since then, that it wasn't. */
+export function settleDone(
+  db: Db,
+  done: { id: string; routineId: string; on: DateOnly; at: Date },
+): void {
+  let was: Value = null;
+  for (const { id: fixId, edits, fixed_at } of db
+    .prepare(
+      `SELECT id, edits, fixed_at FROM fix WHERE about = ? AND kind = ? AND undone_at IS NULL
+         AND fixed_at > ? ORDER BY rowid`,
+    )
+    .all(done.routineId, keyOf({ kind: 'notDone', on: done.on }), orJustAfter(done.at))) {
+    const now = { undone_at: String(fixed_at) };
+    const edit: Edit = { table: 'routine_done', id: done.id, was: { undone_at: was }, now };
+    db.prepare('UPDATE fix SET edits = ? WHERE id = ?').run(
+      JSON.stringify([...JSON.parse(String(edits)), edit]),
+      String(fixId),
+    );
+    db.prepare('UPDATE routine_done SET undone_at = ? WHERE id = ?').run(now.undone_at, done.id);
+    was = now.undone_at;
+  }
+}
+
 /** Putting right something recorded wrongly. What it said before, and who corrected it, are kept. */
 export function registerFixes(
   app: FastifyInstance,
@@ -48,6 +71,15 @@ export function registerFixes(
 ): void {
   const path = '/api/households/:householdId/fixes/:fixId';
   const { answer, before, meaning } = changesTo(db, now);
+
+  function orRefused(reply: FastifyReply, work: () => FastifyReply) {
+    try {
+      return work();
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      return reply.code(400).send({ error: error.message } satisfies ApiError);
+    }
+  }
 
   /** Changes a row and says how. Undefined if it would clash with something newer. */
   function edit(table: string, rowId: string, values: Values): Edit | undefined {
@@ -296,14 +328,15 @@ export function registerFixes(
 
   /**
    * Puts back what one correction changed. Where a later one changed the same thing, that one stands,
-   * and takes over what to put back if it is undone too.
+   * and takes over what to put back if it is undone too. Refused if it no longer can be, so that what
+   * stands always has a name to it.
    */
   function putBack(edits: Edit[], later: Standing[], householdId: string) {
     const changed = new Set<Standing>();
     const heirOf = (one: Edit, name: string) => {
       for (const heir of later) {
         const same = heir.edits.find(
-          ({ table, id: rowId, now }) => table === one.table && rowId === one.id && name in now,
+          ({ table, id: rowId, was }) => table === one.table && rowId === one.id && name in was,
         );
         if (same) return { heir, same };
       }
@@ -314,6 +347,8 @@ export function registerFixes(
       const values: Values = {};
       for (const [name, was] of Object.entries(one.was)) {
         const found = heirOf(one, name);
+        // Something else was recorded between the two.
+        if (found && found.same.was[name] !== one.now[name]) return false;
         if (found) {
           found.same.was[name] = was;
           changed.add(found.heir);
@@ -329,7 +364,8 @@ export function registerFixes(
     const [first, ...rest] = edits;
     const taken = first && Object.keys(first.was).map((name) => heirOf(first, name));
     const heir = taken?.[0]?.heir;
-    if (!first || !put(first)) return;
+    if (!first) return;
+    if (!put(first)) throw new Refusal('newer_since');
     for (const one of rest) {
       const shared = Object.keys(one.was).some((name) => heirOf(one, name));
       // What followed from it still does, for as long as the later one stands.
@@ -362,7 +398,7 @@ export function registerFixes(
       const { fix } = request.body;
       const at = before(request.body.ago);
       const about = meaning(request, request.body.about);
-      try {
+      return orRefused(reply, () => {
         const found = transaction(db, () => {
           // Sent again.
           if (db.prepare('SELECT 1 FROM fix WHERE id = ?').get(fixId)) return true;
@@ -398,10 +434,7 @@ export function registerFixes(
           return true;
         });
         return answer(request, reply, found);
-      } catch (error) {
-        if (!(error instanceof Refusal)) throw error;
-        return reply.code(400).send({ error: error.message } satisfies ApiError);
-      }
+      });
     },
   );
 
@@ -411,7 +444,7 @@ export function registerFixes(
     { schema: { ...body({ ago }), params: { type: 'object', properties: { fixId: id } } } },
     (request, reply) => {
       const { person, household } = acting(request);
-      transaction(db, () => {
+      const undo = () => {
         const all = standing(household.id);
         const fix = all.find(({ id: known }) => known === request.params.fixId);
         const undone = db
@@ -429,8 +462,11 @@ export function registerFixes(
         const later = all.filter(({ order }) => order > fix.order);
         putBack(fix.edits, later, household.id);
         if (fix.kind === 'dates') estimateArrival(fix.about, household.timeZone);
+      };
+      return orRefused(reply, () => {
+        transaction(db, undo);
+        return answer(request, reply, true);
       });
-      return answer(request, reply, true);
     },
   );
 }

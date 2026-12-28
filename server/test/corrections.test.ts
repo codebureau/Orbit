@@ -73,7 +73,8 @@ async function put(about: string, fix: Fix, { ago = 0, cookie = alex, status = 2
   await send('PUT', `/fixes/${id}`, { about, fix, ago }, cookie, status);
   return id;
 }
-const undo = (id: string, cookie = alex) => send('DELETE', `/fixes/${id}`, { ago: 0 }, cookie);
+const undo = (id: string, cookie = alex, status = 200) =>
+  send('DELETE', `/fixes/${id}`, { ago: 0 }, cookie, status);
 const told = async (of: string) => {
   const url = `/api/households/${home}/history?of=${of}`;
   const reply = await app.inject({ url, headers: { cookie: alex } });
@@ -186,7 +187,7 @@ test('undoing a changed order day never leaves it arriving before it was ordered
   const id = await order();
   const fixed = await put(id, { kind: 'dates', orderedOn: '2026-02-02' });
   await arriveAs(id, 3, sam);
-  await undo(fixed);
+  await undo(fixed, alex, 400);
   expect((await told(litter))[0]).not.toMatch(/-\d+ days/);
 });
 
@@ -264,7 +265,7 @@ test('an arrival corrected to before it was noticed Running low doesn’t deal w
 test('undoing a rename never leaves two Items with one name', async () => {
   const fixed = await put(litter, { kind: 'rename', name: 'Clumping litter' });
   await send('POST', '/tracked', { id: randomUUID(), name: 'Cat litter', ago: 0 }, sam);
-  await undo(fixed);
+  await undo(fixed, alex, 400);
   const names = (await send('GET', '/items')).items.map(({ name }) => name);
   expect(new Set(names).size).toBe(names.length);
 });
@@ -692,7 +693,7 @@ test('undoing a bringing back after it was removed again changes nothing', async
   const back = await put(id, { kind: 'bringBack' });
   on('2026-02-27');
   await remove(id);
-  await undo(back);
+  await undo(back, alex, 400);
   on('2026-03-04');
   await put(id, { kind: 'bringBack' });
   expect(await left()).toBe(36);
@@ -734,4 +735,80 @@ test('both said it never happened, and both take that back, so all is as it was'
   expect((await item()).low).not.toBeNull();
   await undo(second, sam);
   expect([await item(), await told(litter)]).toEqual(before);
+});
+
+test('a day that can’t be put back yet says so, and can be once nothing is in the way', async () => {
+  const id = await order();
+  on('2026-02-09');
+  await arrive(id);
+  const before = await told(litter);
+  const ordered = await put(id, { kind: 'dates', orderedOn: '2026-01-29' });
+  const arrived = await put(id, { kind: 'dates', arrivedOn: '2026-01-31' }, { cookie: sam });
+  await undo(ordered, alex, 400);
+  expect((await told(litter))[0]).toContain('Ordered Thu 29 Jan');
+  await undo(arrived, sam);
+  expect((await told(litter))[0]).toContain('Corrected by Alex.');
+  await undo(ordered);
+  expect(await told(litter)).toEqual(before);
+});
+
+test('undoing never brings back an arrival older than one said since', async () => {
+  const id = await order();
+  on('2026-02-04');
+  await arrive(id);
+  const first = await put(id, { kind: 'dates', arrivedOn: '2026-02-03' });
+  await send('DELETE', `/orders/${id}/arrived`, { ago: 0 });
+  on('2026-02-10');
+  await arriveAs(id, 0, sam);
+  const second = await put(id, { kind: 'dates', arrivedOn: '2026-02-09' }, { cookie: sam });
+  await undo(first, alex, 400);
+  await undo(second, sam);
+  expect((await told(litter))[0]).toContain('2026-02-10 Arrived');
+});
+
+test('undoing two bringings back leaves it removed when it was last removed', async () => {
+  const { id } = await treatment();
+  on('2026-02-06');
+  await remove(id);
+  on('2026-02-10');
+  const first = await put(id, { kind: 'bringBack' });
+  on('2026-02-20');
+  await send('PUT', `/routines/${id}/removed`, { ago: 0 }, sam);
+  const before = await told(id);
+  const second = await put(id, { kind: 'bringBack' }, { cookie: sam });
+  await undo(first, alex, 400);
+  await undo(second, sam);
+  expect(await told(id)).toEqual(before);
+});
+
+test.each([true, false])(
+  'a Done sent while it was said not to be done counts once nobody says so, first undone first: %s',
+  async (inOrder) => {
+    const { id } = await treatment();
+    on('2026-02-05');
+    await markDone(id, '2026-02-05');
+    on('2026-02-07');
+    const wrong = await put(id, { kind: 'notDone', on: '2026-02-05' });
+    const also = await put(id, { kind: 'notDone', on: '2026-02-05' }, { cookie: sam });
+    await markDone(id, '2026-02-05', sam, 2 * DAY);
+    await (inOrder ? undo(wrong) : undo(also, sam));
+    expect((await send('GET', '/items')).routines[0]?.done).toEqual([]);
+    await (inOrder ? undo(also, sam) : undo(wrong));
+    expect((await told(id))[0]).toContain('Said by Alex and Sam');
+  },
+);
+
+test('an open report comes back once the one that took its place has gone', async () => {
+  await low();
+  const id = await order();
+  on('2026-02-05');
+  await arrive(id);
+  on('2026-02-20');
+  const lowId = await low();
+  const report = await put(lowId, { kind: 'notSo', what: 'low' });
+  const never = await put(id, { kind: 'notSo', what: 'order' }, { cookie: sam });
+  await undo(report, alex, 400);
+  await undo(never, sam);
+  await undo(report);
+  expect((await item()).low?.id).toBe(lowId);
 });

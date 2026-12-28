@@ -69,7 +69,8 @@ async function put(about: string, fix: Fix, { ago = 0, cookie = alex, status = 2
   await send('PUT', `/fixes/${id}`, { about, fix, ago }, cookie, status);
   return id;
 }
-const undo = (id: string, cookie = alex) => send('DELETE', `/fixes/${id}`, { ago: 0 }, cookie);
+const undo = (id: string, cookie = alex, status = 200) =>
+  send('DELETE', `/fixes/${id}`, { ago: 0 }, cookie, status);
 const told = async (of: string) => {
   const url = `/api/households/${home}/history?of=${of}`;
   const reply = await app.inject({ url, headers: { cookie: alex } });
@@ -197,7 +198,7 @@ test('a report or an amount that was wrong stops counting, and can come back', a
   expect((await item()).low).toBeNull();
   await low();
   // There is a newer report, and an Item is Running low once at a time.
-  await undo(wrong);
+  await undo(wrong, alex, 400);
   expect((await item()).low?.id).not.toBe(lowId);
 });
 

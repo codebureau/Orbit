@@ -228,6 +228,9 @@ export function explain(error: unknown): string {
   if (reason === 'name_used') return 'Something else already has that name.';
   if (reason === 'not_a_date')
     return 'That day doesn’t fit with the rest. Check it, then try again.';
+  if (reason === 'newer_since') {
+    return 'That can’t be undone, because of what has been recorded since.';
+  }
   if (reason === 'no_name') return 'That needs a name.';
   return 'Something went wrong. Try again.';
 }

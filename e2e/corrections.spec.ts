@@ -197,3 +197,20 @@ test('a rename refused after all says so where it can be seen', async ({ page })
   await page.waitForTimeout(600);
   await expect(sheet(page)).toContainText('already has that name');
 });
+
+test('an undo that could not be done doesn’t say Undone', async ({ page }) => {
+  const { id, send } = await track(page, 'Tea K');
+  const order = crypto.randomUUID();
+  await send('POST', `/items/${id}/orders`, { id: order, ago: 3 * 86400 });
+  await page.goto('/');
+  await history(page, 'Tea K');
+  await change(page, 'Ordered');
+  await sheet(page).getByLabel('When was it ordered?').fill(day(-6));
+  await pick(page, 'Save');
+  await expect(sheet(page)).toContainText('Put right.');
+  await send('PUT', `/orders/${order}/arrived`, { daysAgo: 5, ago: 0 });
+  await page.waitForTimeout(450);
+  await pick(page, 'Undo');
+  await expect(sheet(page)).toContainText('That can’t be undone');
+  await expect(sheet(page)).toContainText('Corrected by Alex.');
+});
