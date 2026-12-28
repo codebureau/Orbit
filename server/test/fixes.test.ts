@@ -116,13 +116,13 @@ test('the days of an order can be put right, and the estimate follows', async ()
   expect((await told(litter))[0]).toContain('on a day nobody was sure of');
 });
 
-test('not sure which day goes by when it was likely to arrive', async () => {
+test.each([0, null])('not sure which day goes by when it was likely to arrive', async (said) => {
   db.prepare('UPDATE item SET lead_days = 3 WHERE id = ?').run(litter);
   const id = await order();
   on('2026-02-09');
-  await arrive(id);
-  await put(id, { kind: 'dates', orderedOn: '2026-02-02', arrivedOn: null });
-  expect(runsOutOn(await item())).toBe('2026-03-12'); // 35 days from the 5th, not the 9th.
+  await arrive(id, said);
+  await put(id, { kind: 'dates', orderedOn: '2026-01-28', arrivedOn: null });
+  expect(runsOutOn(await item())).toBe('2026-03-07'); // 35 days from 31 January.
 });
 
 test('days that can’t be are refused', async () => {
