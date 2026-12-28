@@ -72,7 +72,11 @@ export function ItemSheet({
         };
         return [
           ...stepsFor(item, today, onRoutine, say),
-          noteStep(item.note, (value) => say({ kind: 'answer', question: 'note', value })),
+          noteStep(
+            item.note,
+            (value) => say({ kind: 'answer', question: 'note', value }),
+            answered,
+          ),
         ];
       }}
       onHistory={onHistory}

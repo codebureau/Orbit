@@ -254,7 +254,12 @@ test('a note can be changed and taken away, and a late one doesn’t replace a n
   later(1);
   await note(null);
   expect(await now()).toBeUndefined();
-  for (const wrong of [' ', 'x'.repeat(501)]) {
+  // Carried over from an Item: only if this one has none.
+  const carry = (value: string) =>
+    after('PUT', `/routines/${bins}/note`, { value, ifNone: true, ago: 0 });
+  expect((await carry('First')).note).toBe('First');
+  expect((await carry('Second')).note).toBe('First');
+  for (const wrong of ['x'.repeat(501), 5]) {
     expect((await note(wrong)).statusCode).toBe(400);
   }
 });

@@ -325,6 +325,9 @@ button {
 }
 
 .note a {
+  /* Above the room around More, which may reach the line above. */
+  position: relative;
+  z-index: 1;
   color: inherit;
   font-weight: 600;
 }

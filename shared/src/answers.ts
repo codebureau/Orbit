@@ -2,7 +2,7 @@ import type { Item } from './api.ts';
 import { MOST_HOLDS } from './counting.ts';
 import { isDate } from './dates.ts';
 import { cleanName } from './names.ts';
-import { cleanNote, NOTE_LENGTH } from './notes.ts';
+import { checkNote } from './notes.ts';
 
 /** What setting up an Item can ask, besides its Lead time. Each can be left unanswered. */
 export type Answers = Required<
@@ -55,8 +55,7 @@ export function checkAnswer(question: string, value: unknown): string | number |
   if (question === 'packs') return whole(value, 99) ? Number(value) : undefined;
   if (question === 'holds') return whole(value, MOST_HOLDS) ? Number(value) : undefined;
   if (question === 'note') {
-    const note = typeof value === 'string' ? cleanNote(value) : '';
-    return note && note.length <= NOTE_LENGTH ? note : undefined;
+    return checkNote(value);
   }
   const most = { pack: PACK_LENGTH, unit: UNIT_LENGTH }[question];
   if (!most || typeof value !== 'string') return undefined;

@@ -119,7 +119,7 @@ export function RoutineSheet({
           setTurns(value);
         };
         const steps = stepsFor(routine, clock, turns, sayTurns, say);
-        const note = noteStep(routine.note, (value) => say({ kind: 'note', value }));
+        const note = noteStep(routine.note, (value) => say({ kind: 'note', value }), answered);
         if (!routine.parts.some(({ until }) => !until)) return [...steps, note];
         return [
           ...steps,
