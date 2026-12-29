@@ -284,3 +284,40 @@ test('it still works while open if the phone will not keep anything', async () =
   await store.sync();
   expect(store.view()).toEqual({ items: [tea], routines: [], waiting: [], problem: undefined });
 });
+
+test('a photo is refused when too many wait, and everything after it is still kept', async () => {
+  lose();
+  const store = new Store(alex, home);
+  await store.sync();
+  const data = 'a'.repeat(130_000);
+  const add = () => store.do({ kind: 'photo', itemId: 'tea', photoId: 'p', was: null, data });
+  let kept = 0;
+  while (add() && kept < 100) kept += 1;
+  expect(kept).toBe(15);
+  expect(store.do(report)).toBe(true);
+  // Closed and opened again.
+  expect(new Store(alex, home).view().waiting).toHaveLength(16);
+});
+
+test('a photo the phone fails to keep is refused, and nothing else changes', async () => {
+  lose();
+  const store = new Store(alex, home);
+  await store.sync();
+  vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+    throw new Error('full');
+  });
+  const photo = { kind: 'photo', itemId: 'tea', photoId: 'p', was: null, data: 'abcd' } as const;
+  expect(store.do(photo)).toBe(false);
+  expect(store.view().waiting).toEqual([]);
+});
+
+test('a photo that is slow to send is not called a lost connection', async () => {
+  const store = new Store(alex, home);
+  await store.sync();
+  answer = (method) => (method === 'PUT' ? new Promise(() => {}) : fine());
+  store.do({ kind: 'photo', itemId: 'tea', photoId: 'p', was: null, data: 'abcd' });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(store.view().problem).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(store.view().problem).toBe('unreachable');
+});

@@ -304,6 +304,9 @@ button {
 
 /* In the corner, taking no more height than the words beside it. */
 .card .icon {
+  /* A thumb is the same size however large the text is. */
+  width: 48px;
+  height: 48px;
   margin: -0.75rem -0.75rem -0.625rem 0;
 }
 
@@ -363,10 +366,21 @@ button {
   background: var(--card);
 }
 
-.card header {
+.card header,
+.card .named {
   display: flex;
   align-items: flex-start;
   gap: 0.25rem;
+}
+
+/* A name goes under its photo, rather than being squeezed beside it, where text is large. */
+.card header {
+  flex-wrap: wrap;
+}
+
+.card .named {
+  flex: 1 1 9rem;
+  min-width: 0;
 }
 
 .card h3 {
@@ -415,6 +429,47 @@ button {
   position: relative;
   z-index: 1;
   color: inherit;
+  font-weight: 600;
+}
+
+/* The same size however large the text is, so the name keeps its room. */
+.photo {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  min-height: 0;
+  margin-inline-end: 0.5rem;
+  padding: 0;
+}
+
+.photo img,
+.fact img {
+  display: block;
+  width: 56px;
+  height: 56px;
+  border-radius: 0.875rem;
+  background: var(--chip);
+  object-fit: cover;
+}
+
+/* All of it, however tall. */
+.whole {
+  display: block;
+  max-width: 100%;
+  max-height: 65dvh;
+  margin-inline: auto;
+  border-radius: 1.25rem;
+}
+
+.panel .whole {
+  max-height: 35dvh;
+  margin-inline: 0;
+}
+
+.sheet .ask {
+  display: grid;
+  gap: 0.375rem;
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -672,6 +727,17 @@ button {
   background: var(--paper);
   text-align: start;
   overflow-wrap: anywhere;
+}
+
+.photo[hidden],
+.whole[hidden],
+.fact img[hidden],
+.add > p:empty {
+  display: none;
+}
+
+.fact:has(img) {
+  align-items: center;
 }
 
 .fact span {

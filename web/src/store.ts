@@ -1,5 +1,6 @@
 import type { Everything, Household, Item, Person } from '../../shared/src/api.ts';
 import { applyTo, type Change } from '../../shared/src/changes.ts';
+import { WAITING_TEXT } from '../../shared/src/photos.ts';
 import type { Routine } from '../../shared/src/routines.ts';
 import { type Asking, explain, getEverything, Refused, sendChange, Trouble } from './api.ts';
 import { load, save, watch } from './saved.ts';
@@ -27,6 +28,8 @@ type Unsent<C = Change> = C extends Change ? Omit<C, 'id' | 'at'> : never;
 const RETRY_MS = 15_000;
 /** Long enough that ordinary slowness never shows as a problem. */
 const SLOW_MS = 3_000;
+const SLOW_PHOTO_MS = 20_000;
+const photoText = (change: Change) => (change.kind === 'photo' ? (change.data?.length ?? 0) : 0);
 
 /**
  * One Household's Items on this phone. Every change is kept here first, then sent in order. Each
@@ -84,11 +87,17 @@ export class Store {
     };
   }
 
-  do(change: Unsent): void {
+  /** False if it is a photo the phone has no room to keep until it is sent. Nothing has changed then. */
+  do(change: Unsent): boolean {
     this.#read();
     const kept = { ...change, id: crypto.randomUUID(), at: Date.now() } as Change;
-    this.#write({ ...this.#saved, waiting: [...this.#saved.waiting, kept] });
+    const before = this.#saved;
+    const waiting = [...before.waiting, kept];
+    const room = waiting.reduce((sum, one) => sum + photoText(one), 0) <= WAITING_TEXT;
+    if (photoText(kept) > 0 && (!room || !save(this.#key, { ...before, waiting }))) return false;
+    this.#write({ ...before, waiting });
     this.sync();
+    return true;
   }
 
   /** Sends everything waiting, then fetches the latest. */
@@ -108,10 +117,13 @@ export class Store {
       const [next] = this.#saved.waiting;
       if (!next && latest) break;
       let answer: Everything | undefined;
-      const slow = setTimeout(() => {
-        this.#problem ??= 'unreachable';
-        this.#tell();
-      }, SLOW_MS);
+      const slow = setTimeout(
+        () => {
+          this.#problem ??= 'unreachable';
+          this.#tell();
+        },
+        next && photoText(next) > 0 ? SLOW_PHOTO_MS : SLOW_MS,
+      );
       try {
         answer = next ? await sendChange(this.#asking, next) : await getEverything(this.#asking);
         latest = true;

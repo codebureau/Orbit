@@ -108,7 +108,7 @@ It makes a backup and copies it here straight away, then sets up a scheduled tas
 
 Copies go to `private/backups`, which Git ignores, or to `DEPLOY_BACKUPS` in `deploy/target.local.env`,
 which can be a folder that OneDrive or similar sends to the cloud. **They are not encrypted, and hold
-everything recorded in Orbit,** so keep them somewhere private. The newest 30 are kept, then the last one
+everything recorded in Orbit, photos included,** so keep them somewhere private. The newest 30 are kept, then the last one
 of each month. Nothing else in the folder is touched, so rename one to keep it.
 
 ### If the server is lost

@@ -359,4 +359,20 @@ export const migrations: readonly string[] = [
   ALTER TABLE routine ADD COLUMN note_set_at TEXT;
   ALTER TABLE routine ADD COLUMN note_set_by TEXT REFERENCES person (id);
   `,
+  // 20: a photo of an Item, in here so that a backup is still one file
+  `
+  CREATE TABLE photo (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL REFERENCES item (id),
+    -- When it was replaced or taken away. It is kept for a while, to undo that.
+    unused_at TEXT,
+    -- Last, so nothing else has to read past it.
+    bytes BLOB NOT NULL
+  ) STRICT;
+  CREATE INDEX photo_item ON photo (item_id);
+  ALTER TABLE item ADD COLUMN photo_id TEXT REFERENCES photo (id);
+  ALTER TABLE item ADD COLUMN photo_set_at TEXT;
+  ALTER TABLE item ADD COLUMN photo_set_by TEXT REFERENCES person (id);
+  CREATE INDEX item_photo ON item (photo_id);
+  `,
 ];

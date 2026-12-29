@@ -39,7 +39,9 @@ interface CardProps {
   detail: string;
   /** What to show of its note. */
   note?: string | null;
-  /** Whether it has one, shown or not. */
+  /** Shown where its note would be. */
+  photo?: ReactNode;
+  /** Whether it has a note, shown or not. */
   noted: boolean;
   open: boolean;
   /** Asking something without being opened. */
@@ -54,15 +56,24 @@ interface CardProps {
 /** What it is, with the way to change anything about it. */
 function Top({
   name,
+  photo,
   children,
   onEdit,
-}: Pick<CardProps, 'name' | 'onEdit'> & { children: ReactNode }) {
+}: Pick<CardProps, 'name' | 'photo' | 'onEdit'> & { children: ReactNode }) {
   return (
     <header>
-      <h3>{children}</h3>
-      <button className="icon" type="button" aria-label={`Edit: ${name}`} onClick={() => onEdit()}>
-        <Glyph of="edit" />
-      </button>
+      {photo}
+      <div className="named">
+        <h3>{children}</h3>
+        <button
+          className="icon"
+          type="button"
+          aria-label={`Edit: ${name}`}
+          onClick={() => onEdit()}
+        >
+          <Glyph of="edit" />
+        </button>
+      </div>
     </header>
   );
 }
@@ -79,6 +90,7 @@ function Card({
     headline,
     detail,
     note,
+    photo,
     noted,
     open,
     asking = false,
@@ -101,7 +113,7 @@ function Card({
       aria-label={name}
       style={{ viewTransitionName: `item-${id}` }}
     >
-      <Top name={name} onEdit={onEdit}>
+      <Top name={name} photo={photo} onEdit={onEdit}>
         {headline ? `${name}: ${headline}` : name}
       </Top>
       {detail && <p>{detail}</p>}
@@ -135,7 +147,7 @@ function Card({
   );
 }
 
-type Common = Pick<CardProps, 'open' | 'unsent' | 'onToggle' | 'onEdit'> & {
+type Common = Pick<CardProps, 'photo' | 'open' | 'unsent' | 'onToggle' | 'onEdit'> & {
   onLead: (days: number) => void;
 };
 
@@ -396,6 +408,7 @@ export function ComingCard({
       note={service ? item.note : null}
       noted={Boolean(item.note)}
       {...common}
+      photo={service && common.photo}
       asking={asking && late}
       questions={
         <>
@@ -499,7 +512,7 @@ export function RestingRoutineCard({
   );
 }
 
-interface RestingProps {
+interface RestingProps extends Pick<CardProps, 'photo'> {
   item: Item;
   today: string;
   onReport: () => void;
@@ -507,10 +520,10 @@ interface RestingProps {
 }
 
 /** Something that needs nothing now. Only the Orbit view shows one. */
-export function RestingCard({ item, today, onReport, onEdit }: RestingProps) {
+export function RestingCard({ item, today, photo, onReport, onEdit }: RestingProps) {
   return (
     <section className="card" aria-label={item.name}>
-      <Top name={item.name} onEdit={onEdit}>
+      <Top name={item.name} photo={photo} onEdit={onEdit}>
         {item.name}: {standing(item, today)}
       </Top>
       <Note name={item.name} note={item.note} />

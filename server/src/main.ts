@@ -4,6 +4,7 @@ import { newCode } from './codes.ts';
 import { readConfig } from './config.ts';
 import { openDb } from './db.ts';
 import { isSetUp } from './people.ts';
+import { startForgetting } from './photos.ts';
 import { type Send, webSender } from './push.ts';
 import { startReminders } from './reminders.ts';
 
@@ -25,11 +26,13 @@ const app = await buildApp({
   backup: kept ? () => backupState(dataDir, new Date()) : undefined,
 });
 const stopBackups = kept ? startBackups(dataDir, () => new Date()) : () => undefined;
+const stopForgetting = startForgetting(db, () => new Date());
 const stopReminders = startReminders(db, () => new Date(), send);
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, async () => {
     stopReminders();
+    stopForgetting();
     stopBackups();
     await app.close();
     db.close();

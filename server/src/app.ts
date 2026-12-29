@@ -10,6 +10,7 @@ import { registerFixes } from './fixes.ts';
 import { registerHistory } from './history.ts';
 import { registerItems } from './items.ts';
 import { registerOrders } from './orders.ts';
+import { registerPhotos } from './photos.ts';
 import type { Send } from './push.ts';
 import { registerPush } from './pushRoutes.ts';
 import { registerRoutines } from './routines.ts';
@@ -52,7 +53,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     reply.header('Content-Security-Policy', CSP);
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
-    if (request.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
+    const said = reply.hasHeader('Cache-Control');
+    if (request.url.startsWith('/api/') && !said) reply.header('Cache-Control', 'no-store');
   });
 
   app.get('/health', async () => {
@@ -67,6 +69,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerItems(app, { db, now });
   registerOrders(app, { db, now });
   registerSetup(app, { db, now });
+  registerPhotos(app, { db, now });
   registerRoutines(app, { db, now });
   registerFixes(app, { db, now });
   registerHistory(app, { db, now });
