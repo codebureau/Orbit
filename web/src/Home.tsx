@@ -650,7 +650,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   /** Going through many of them, each leads back to the list. */
   function leaveList(id?: string) {
     setListing(false);
-    setPlace(compact ? { id } : undefined);
+    setPlace(compact || unlisted.length > 0 ? { id } : undefined);
   }
   function closeAbout() {
     setOnly(undefined);
@@ -659,9 +659,12 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     setHistory(undefined);
     if (place) setListing(true);
   }
+  function openList() {
+    setUnlisted([]);
+    setListing(true);
+  }
   function closeList() {
     setListing(false);
-    setUnlisted([]);
     setPlace(undefined);
   }
 
@@ -835,7 +838,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
               ? 'One thing'
               : `${count} things`
         }
-        onGo={() => setListing(true)}
+        onGo={openList}
       >
         Everything
       </Way>

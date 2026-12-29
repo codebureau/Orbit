@@ -126,7 +126,15 @@ test('Everything puts what a Routine uses under it, and can hide types too', asy
   await expect(names.filter({ hasText: 'Bird bath' })).toHaveCount(0);
   await expect(names.filter({ hasText: 'Bath salts' })).toHaveCount(1);
   await expect(within.getByRole('status')).toContainText('hidden');
-  // It still opens what is picked, and starts again with everything showing.
+  // Going into one of them comes back to the same few.
+  await sheet(page)
+    .getByRole('button', { name: /^Bath salts/ })
+    .click();
+  await expect(sheet(page)).toHaveAccessibleName('Bath salts');
+  await sheet(page).getByRole('button', { name: 'Close' }).click();
+  await expect(names.filter({ hasText: 'Bath salts' })).toHaveCount(1);
+  await expect(names.filter({ hasText: 'Bird bath' })).toHaveCount(0);
+  // Opened again, everything shows.
   await sheet(page).getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: /^Everything/ }).click();
   await expect(names.filter({ hasText: 'Bird bath' })).toHaveCount(1);
