@@ -311,3 +311,45 @@ test('it is no longer On its way once everyone who ordered it has undone that', 
     expect((await both[1]?.())?.order).toBeNull();
   }
 });
+
+const SAID = {
+  orderedOn: '2026-02-27',
+  expectedOn: '2026-03-06',
+  supplier: 'Example Teas',
+  price: 0,
+};
+const orderSaying = (id: string, said: object, who = alex, ago = 0) =>
+  send('POST', `/items/${tea}/orders`, { id, said, ago }, who);
+
+test('an order can say all that its email did, once', async () => {
+  const id = randomUUID();
+  const first = await orderSaying(id, SAID);
+  expect(first.json()[0].order).toEqual({ id, ...SAID });
+  // Changed since, then sent again because the answer was lost.
+  later(60);
+  await send('PUT', `/orders/${id}/expected`, { on: '2026-03-09', ago: 0 }, sam);
+  expect((await orderSaying(id, SAID)).json()[0].order).toMatchObject({ expectedOn: '2026-03-09' });
+  expect(orders()).toBe(1);
+  expect((await undo(id)).order).toBeNull();
+});
+
+test('what an email says changes nothing about an order someone else made first', async () => {
+  const [mine, theirs] = [randomUUID(), randomUUID()];
+  const before = (await order(theirs, 0, sam)).order;
+  expect((await orderSaying(mine, SAID)).json()[0].order).toEqual(before);
+  expect((await undo(mine)).order).toEqual(before);
+});
+
+test.each([
+  [{ orderedOn: '2026-03-03' }, 'not_a_date'],
+  [{ orderedOn: '2026-02-30' }, 'not_a_date'],
+  [{ orderedOn: null }, 'not_a_date'],
+  [{ expectedOn: 'Friday' }, 'not_a_date'],
+  [{ price: -1 }, 'not_an_answer'],
+  [{ price: '24' }, 'not_an_answer'],
+  [{ supplier: 'x'.repeat(500) }, 'not_an_answer'],
+])('an order saying %j is refused, and nothing is recorded', async (said, error) => {
+  const reply = await orderSaying(randomUUID(), said);
+  expect([reply.statusCode, reply.json()]).toEqual([400, { error }]);
+  expect(orders()).toBe(0);
+});

@@ -131,5 +131,149 @@ test('something enormous or strange is no trouble', () => {
   read(long);
   read(' - '.repeat(20_000));
   read(`Order with ${'A '.repeat(30_000)}`);
-  expect(performance.now() - started).toBeLessThan(1000);
+  for (const bit of [
+    '1 ',
+    '$1 ',
+    "1'",
+    '1,',
+    'Total ',
+    'due on ',
+    'your order ',
+    '1 March - ',
+    '(',
+    'delivery 8-',
+    'bulb ',
+  ]) {
+    read(bit.repeat(60_000 / bit.length));
+    read(`${bit.repeat(140 / bit.length)}\n`.repeat(400));
+  }
+  expect(performance.now() - started).toBeLessThan(3000);
+});
+
+// Each of these was once read wrongly. Nothing is always better than something wrong.
+
+test.each([
+  ['Total $42.50 (includes GST of $3.86)', 4250],
+  ['Total (includes GST of $3.86) $42.50', 4250],
+  ['Order total £24.00 (inc £4.00 VAT)', 2400],
+  ['Total $42.50 (you saved $7.50)', 4250],
+  ['Total $80.00 or 4 payments of $20.00', 8000],
+  ['Total 42,50 EUR on 02.03.2026', 4250],
+  ['Total before tax: $18.98\nTotal $20.88', 2088],
+  ['Total ex GST $100.00\nTotal $110.00', 11000],
+  ['Item total $80.00\nTotal $90.00', 9000],
+  ['Product total $80.00\nTotal discounts $5.00\nTotal postage $9.00\nTotal $84.00', 8400],
+  ['Item Qty Total\nCat litter 2 $85.00\nTotal $94.95', 9495],
+  ['Spend a total of $50.00 for free delivery', undefined],
+  ['Total 15.50 kg', undefined],
+  ['Total: 1.024,85 €', 102485],
+  ['Total 1 024,85 €', 102485],
+  ["Total CHF 1'024.85", 102485],
+  ['Total €1.024,85', 102485],
+  ['Amount due: $64.00', 6400],
+  ['Thank you for your order. Total $30.00. It is on its way.', 3000],
+  ['Total $42.50\nTotal $18.00', undefined],
+  ['Total $42.50\nOrder total $52.45', 5245],
+])('the cost in %j is %s', (text, price) => expect(read(text).price).toBe(price));
+
+test.each([
+  ['Your window clean is booked for 5 March 9am', '2026-03-05'],
+  ['Booked for Thu 5 March 8am - 10am', '2026-03-05'],
+  ['Delivery 5 March 8-10am', '2026-03-05'],
+  ['Delivery March 5 - 10am to 2pm', '2026-03-05'],
+  ['Arriving March 5 and 2 more items', '2026-03-05'],
+  ['Expected delivery: 5 March. You can cancel until 9 March', '2026-03-05'],
+  ['Arrives by 6 March. Order again before 30 March', '2026-03-06'],
+  ['Arriving 9 March (previously 12 March)', '2026-03-09'],
+  ['Original estimated delivery: 4 March\nNew estimated delivery: 9 March', '2026-03-09'],
+  ['Next delivery: 2 April\nThis delivery arrives 5 March', '2026-03-05'],
+  ['Delivery address: 12 March Street', undefined],
+  ['Delivery 12 March Street', undefined],
+  ['Free delivery ends 31 March', undefined],
+  ['Returns accepted until 2 April', undefined],
+  ['Payment expected by 15 March', undefined],
+  ['Estimated delivery: 2-4 business days\nOffer ends 20 March', undefined],
+  ['Delivery ref 2026-03-10-1234', undefined],
+  ['Delivery ref: 2026-03-10', undefined],
+  ['Your order was delivered on 2 March', undefined],
+  ['Estimated delivery 5 March\nParcel 2: estimated delivery 9 March', undefined],
+  ['Estimated delivery 5 March\nArriving 5 March', '2026-03-05'],
+  ['Estimated delivery\nThu 5 March - Fri 6 March', '2026-03-06'],
+  ['Estimated delivery 28 February - 3 March', '2026-03-03'],
+  ['Arriving 05-Mar-2026', '2026-03-05'],
+  ['Arriving 2026/03/05', '2026-03-05'],
+  ['Arriving 2026-03-05T09:12', '2026-03-05'],
+  // As a shop in the United States means 6 March, but nothing says so.
+  ['Arriving 03/06/2026', undefined],
+])('it should come, says %j, on %s', (text, on) => expect(read(text).expectedOn).toBe(on));
+
+test('“may” is not May, and other days for ordering are read', () => {
+  expect(read('Delivery 2 may be late', { on: '2026-04-20' }).expectedOn).toBeUndefined();
+  expect(read('Delivery of 2 may be delayed', { on: '2026-04-20' }).expectedOn).toBeUndefined();
+  expect(read('Delivery 2 May', { on: '2026-04-20' }).expectedOn).toBe('2026-05-02');
+  for (const text of [
+    'Ordered: 1 March',
+    'Your order was placed 1 March',
+    'Order date 01/03/2026',
+  ]) {
+    expect(read(text).orderedOn, text).toBe('2026-03-01');
+  }
+  expect(read('Arriving 3/6/2026', { zone: 'America/Sao_Paulo' }).expectedOn).toBeUndefined();
+});
+
+test.each([
+  'Your order has been cancelled.\nCat litter\nTotal $42.50',
+  'Your booking on 5 March is cancelled',
+  'We’ve refunded your order\nCat litter\nTotal $42.50',
+  'Your refund of $42.50 for Cat litter',
+])('nothing is read from %j', (text) => expect(read(text)).toEqual({ found: [], cancelled: true }));
+
+test('the chance of cancelling or returning something changes nothing', () => {
+  const text = 'You can return it if it was refunded. If your order is cancelled we will write.';
+  expect(read(`${text}\nCat litter\nTotal $42.50`)).toMatchObject({ price: 4250 });
+});
+
+test.each([
+  ['From: Sam <sam@example.com>\nFrom: Example Kitchens <hello@example.com>', 'Example Kitchens'],
+  ['Your order from Monday has shipped', undefined],
+  ['Your order from Example Pets shipped', 'Example Pets'],
+  ['Thanks for your order with Example Teas\nSent by Example Couriers', 'Example Teas'],
+  ['Paid with Example Bank\nSent by Example Couriers', undefined],
+  ['Thanks for ordering from Fern & Moss of Example', 'Fern & Moss of Example'],
+])('who %j is from is %s', (text, supplier) =>
+  expect(read(text, { from: ['Example Couriers', 'Example Bank'] }).supplier).toBe(supplier),
+);
+
+test('a word in the name of something else is not an Item', () => {
+  const found = (text: string) =>
+    readOrderEmail(text, {
+      items: ['Bread', 'Batteries', 'Tea', 'Cat litter'].map((name) => ({ id: name, name })),
+      suppliers: [],
+      today,
+      timeZone: 'Australia/Sydney',
+    }).found.map(({ itemId }) => itemId);
+  expect(found('Bread knife $12.00')).toEqual([]);
+  expect(found('Torch, batteries not included')).toEqual([]);
+  expect(found('Thanks for your order with Example Tea House\nExample Tea House')).toEqual([]);
+  expect(found('Related products\nBread')).toEqual([]);
+  expect(found('Cat litter\nFrequently bought together\nBread')).toEqual(['Cat litter']);
+  expect(found('AA battery 4 pack\nSourdough bread x 2\nGreen tea bags')).toEqual([
+    'Batteries',
+    'Bread',
+    'Tea',
+  ]);
+  expect(found('People who love cats like us!\nCat litter')).toEqual(['Cat litter']);
+  // Pasted without its line breaks.
+  expect(found(`${'Hello there. '.repeat(60)} Cat litter 15 kg`)).toEqual(['Cat litter']);
+});
+
+test('the longer of two names is the one meant', () => {
+  const kept = ['Cat litter', 'Cat litter tray'].map((name) => ({ id: name, name }));
+  const { found } = readOrderEmail('Cat litter tray, large $20.00', {
+    items: kept,
+    suppliers: [],
+    today,
+    timeZone: 'Australia/Sydney',
+  });
+  expect(found.map(({ itemId }) => itemId)).toEqual(['Cat litter tray']);
 });

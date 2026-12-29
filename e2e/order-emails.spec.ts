@@ -122,6 +122,28 @@ test('what it can’t tell is asked, and a cost for several things is left out',
   await expect(sheet(page)).toContainText('covers more than one thing');
 });
 
+test('a cancelled order is not read, and choosing something else keeps your place', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await paste(page, `Your order has been cancelled\n${EMAIL}`);
+  await expect(sheet(page)).toContainText('cancelled or refunded');
+  await expect(sheet(page).getByRole('button', { name: 'Cost 24.50' })).toHaveCount(0);
+  await expect(sheet(page).getByRole('button', { name: 'Ordered', exact: true })).toBeDisabled();
+  await press(page, 'Close');
+  await wait(page);
+
+  await paste(page, EMAIL);
+  await press(page, 'Something else');
+  const chosen = sheet(page).getByRole('button', { name: 'Lamp wicks', exact: true });
+  await expect(chosen).toHaveAttribute('aria-pressed', 'true');
+  await expect(chosen).not.toBeFocused();
+  await expect(sheet(page).locator('.choices button:focus')).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+});
+
 test('words shared from another app open it, even with no connection', async ({
   page,
   context,
@@ -161,4 +183,17 @@ test('words shared from another app open it, even with no connection', async ({
   await expect(sheet(page)).toHaveCount(0);
   await context.setOffline(false);
   await expect(card(page, 'Picture hooks')).not.toContainText('Not sent yet', { timeout: 8000 });
+});
+
+test('words shared when nobody is signed in are not kept', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  await page.goto('/');
+  await page.evaluate(async (words) => {
+    const cache = await caches.open('orbit-shared');
+    await cache.put('/shared', new Response(words));
+  }, EMAIL);
+  await page.goto('/?shared');
+  await expect.poll(() => page.evaluate(() => caches.has('orbit-shared'))).toBe(false);
+  await context.close();
 });

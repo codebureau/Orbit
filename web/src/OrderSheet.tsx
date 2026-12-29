@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import { addDays, type DateOnly, dayName } from '../../shared/src/dates.ts';
 import { readOrderEmail } from '../../shared/src/orderEmail.ts';
@@ -74,8 +74,17 @@ function Check({
     orderedOn: read.orderedOn,
     expectedOn: read.expectedOn,
   }));
+  const found = read.found.length;
   /** Those it doesn't mention, once asked for. */
   const [all, setAll] = useState(read.found.length === 0);
+
+  // The button just used has gone, so carry on from the first it brought.
+  const list = useRef<HTMLDivElement>(null);
+  const asked = useRef(all);
+  useEffect(() => {
+    if (all && !asked.current) list.current?.querySelectorAll('button')[found]?.focus();
+    asked.current = all;
+  });
 
   const picked = items.filter(({ id }) => chosen.includes(id));
   const services = picked.length > 0 && picked.every(({ kind }) => kind === 'service');
@@ -139,12 +148,16 @@ function Check({
 
   return (
     <Sheet title="Is this right?" onClose={onClose}>
-      {read.found.length === 0 && (
-        <p>Orbit couldn’t tell what this is for. Choose it, and check the rest.</p>
+      {read.cancelled ? (
+        <p>This looks like something cancelled or refunded, so Orbit hasn’t read it as an order.</p>
+      ) : (
+        read.found.length === 0 && (
+          <p>Orbit couldn’t tell what this is for. Choose it, and check the rest.</p>
+        )
       )}
       <fieldset className="choices">
         <legend>What is it for?</legend>
-        <div className="row">
+        <div className="row" ref={list}>
           {shown.map(({ id, name }) => (
             <button
               key={id}

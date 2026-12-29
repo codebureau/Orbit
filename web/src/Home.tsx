@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { BackupState, Household, Item, Person } from '../../shared/src/api.ts';
-import type { Change } from '../../shared/src/changes.ts';
+import type { Change, SaidOrder } from '../../shared/src/changes.ts';
 import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
@@ -449,44 +449,63 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
 
   /** What someone has checked from an order email. It adds to an order already On its way. */
   function orderedBy({ items: all, supplier, price, orderedOn, expectedOn }: Checked) {
-    const back: Doing[] = [];
-    const said = all.flatMap(({ id: itemId, order }): Doing[] => {
-      const orderId = order?.id ?? crypto.randomUUID();
-      const facts: SaidFact[] = [
-        ...(supplier ? [{ what: 'supplier' as const, value: supplier }] : []),
-        ...(typeof price === 'number' ? [{ what: 'price' as const, value: price }] : []),
-      ];
-      const dated = !order && orderedOn && orderedOn < today;
-      if (!order) back.push({ kind: 'undoOrdered', itemId, orderId, everyone: false });
-      else {
-        for (const { what, value } of facts) {
-          const was = order[what] ?? null;
-          back.push({ kind: 'fact', itemId, orderId, what, value: was, was: value } as Doing);
-        }
-        if (expectedOn) back.push({ kind: 'expected', itemId, orderId, on: order.expectedOn });
+    const facts: SaidFact[] = [
+      ...(supplier ? [{ what: 'supplier' as const, value: supplier }] : []),
+      ...(typeof price === 'number' ? [{ what: 'price' as const, value: price }] : []),
+    ];
+    const each = all.map(({ id: itemId, order }): { said: Doing[]; back: () => Doing[] } => {
+      if (!order) {
+        const orderId = crypto.randomUUID();
+        const said: SaidOrder = {
+          ...(orderedOn && { orderedOn }),
+          ...(expectedOn && { expectedOn }),
+          ...(supplier && { supplier }),
+          ...(typeof price === 'number' && { price }),
+        };
+        return {
+          said: [{ kind: 'ordered', itemId, orderId, said }],
+          back: () => [{ kind: 'undoOrdered', itemId, orderId, everyone: false }],
+        };
       }
-      return [
-        ...(order ? [] : [{ kind: 'ordered' as const, itemId, orderId }]),
-        ...(dated
-          ? [
-              {
-                kind: 'fix' as const,
-                fixId: crypto.randomUUID(),
-                about: orderId,
-                fix: { kind: 'dates' as const, orderedOn },
-              },
-            ]
-          : []),
-        ...facts.map((fact) => ({ kind: 'fact' as const, itemId, orderId, ...fact })),
-        ...(expectedOn ? [{ kind: 'expected' as const, itemId, orderId, on: expectedOn }] : []),
-      ];
+      const orderId = order.id;
+      return {
+        said: [
+          ...facts.map((fact) => ({ kind: 'fact' as const, itemId, orderId, ...fact })),
+          ...(expectedOn ? [{ kind: 'expected' as const, itemId, orderId, on: expectedOn }] : []),
+        ],
+        back: () => {
+          // Someone may have changed the day since, and theirs stands.
+          const now = store.view().items?.find(({ id }) => id === itemId)?.order;
+          const still = expectedOn && now?.id === orderId && now.expectedOn === expectedOn;
+          return [
+            ...facts.map(({ what, value }) => {
+              const was = order[what] ?? null;
+              return { kind: 'fact', itemId, orderId, what, value: was, was: value } as Doing;
+            }),
+            ...(still
+              ? [{ kind: 'expected' as const, itemId, orderId, on: order.expectedOn }]
+              : []),
+          ];
+        },
+      };
     });
     setEmail(undefined);
     const services = all.every(({ kind }) => kind === 'service');
     const did = all.every(({ order }) => order) ? 'Saved' : services ? 'Booked' : 'Ordered';
     const names = all.map(({ name }) => name);
     const list = [names.slice(0, -1).join(', '), names.at(-1)].filter(Boolean).join(' and ');
-    act(said, { text: `${did}: ${list}`, undo: () => act(back) }, '');
+    const [first] = each[0]?.said ?? [];
+    const alone = all.length === 1 && first && first.kind === 'ordered' ? first : undefined;
+    act(
+      each.flatMap(({ said }) => said),
+      {
+        text: `${did}: ${list}`,
+        // So it says so if someone else had already ordered it.
+        ...(alone && { ordered: { orderId: alone.orderId, itemId: alone.itemId, name: list } }),
+        undo: () => act(each.flatMap(({ back }) => back())),
+      },
+      '',
+    );
   }
 
   const comingCard = (item: ComingItem) => (
