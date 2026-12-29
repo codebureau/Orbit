@@ -36,5 +36,8 @@ Orbit and gives no extra powers in the app.
   not enough, because the phone keeps a copy of what it was sent.
 - What someone can't see must not be hinted at: not in counts, history, Topics, Suppliers offered, or a
   message that a name or Barcode is already used. So two things nobody can see both of may share a name.
-- Reminders are worked out for each Person from what they can see and what is assigned.
+- Reminders are worked out for each Person from what they can see and what is assigned. This replaces the
+  last consequence of ADR-0007 for a Routine that is assigned: only that Person is reminded at its own time.
+- One new notification: a Routine that is assigned and still not done can tell everyone who can see it, once,
+  at a time someone chose for that. It is off unless chosen, so notifications stay rationed.
 - Offering Orbit beyond one household's own server would need a larger change, and isn't designed for here.

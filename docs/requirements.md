@@ -182,6 +182,10 @@ Agreed in ADR-0010, and built a part at a time.
   nudge. Two switches turn that off, both on to begin with: one on the Item, and one in each Person's
   Settings for other people's jobs. Either one is enough.
 - A Routine that is Assigned reminds only that Person. Others see in Orbit that it is still waiting.
+- It can also tell everyone who can see it, once, if it still isn't done by a time someone chose for that:
+  "Bins: not marked as done yet. Sam was doing this." It is Never unless chosen, comes after the first
+  reminder and before any Cut-off, and reminds the Person it is Assigned to again. The switch in each
+  Person's Settings for other people's jobs applies. Once done, it is replaced like any Routine's reminder.
 
 **Leaving**
 
