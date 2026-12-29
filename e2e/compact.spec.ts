@@ -68,9 +68,10 @@ test('Compact takes less space, is remembered, and leads back to the list', asyn
   await expect(sheet(page)).toHaveCount(0);
 });
 
-test('the version is at the end of the sheet behind your name', async ({ page }) => {
+test('the version is at the end of Settings', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Alex' }).click();
+  await sheet(page).getByRole('button', { name: 'Settings' }).click();
   await expect(sheet(page)).toContainText(/Orbit v9\.8\.7/);
 });
 

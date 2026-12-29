@@ -1,33 +1,23 @@
 import { useState } from 'react';
-import type { BackupState, DeviceCode, Household, Person } from '../../shared/src/api.ts';
+import type { DeviceCode, Household, Person } from '../../shared/src/api.ts';
 import { explain, newDeviceCode } from './api.ts';
-import { Backup } from './Backup.tsx';
 import { Choices } from './Choices.tsx';
 import { Devices } from './Devices.tsx';
 import { Notifications } from './Notifications.tsx';
 import { Sheet } from './Sheet.tsx';
+import { Way } from './Way.tsx';
 
 interface Props {
   person: Person;
   households: Household[];
   current?: Household;
-  backup?: BackupState;
-  /** The release the server is running. */
-  version?: string;
   onChoose: (householdId: string) => void;
+  onSettings: () => void;
   onClose: () => void;
 }
 
 /** Slides up from the bottom: who is signed in here, and their devices. */
-export function PersonSheet({
-  person,
-  households,
-  current,
-  backup,
-  version,
-  onChoose,
-  onClose,
-}: Props) {
+export function PersonSheet({ person, households, current, onChoose, onSettings, onClose }: Props) {
   const [added, setAdded] = useState<DeviceCode>();
   const [problem, setProblem] = useState('');
 
@@ -58,7 +48,6 @@ export function PersonSheet({
       )}
       <Notifications personId={person.id} />
       <Devices personId={person.id} />
-      {backup && <Backup {...backup} wrong={false} />}
       {added && (
         <div className="new-code" role="status">
           <p>Open Orbit on the other device and type this code.</p>
@@ -72,7 +61,7 @@ export function PersonSheet({
       <button className="primary" type="button" onClick={addDevice}>
         {added ? 'Get a new code' : 'Add a device'}
       </button>
-      {version && <p className="version">Orbit {version}</p>}
+      <Way onGo={onSettings}>Settings</Way>
     </Sheet>
   );
 }

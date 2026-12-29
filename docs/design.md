@@ -80,8 +80,13 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 ## The panel behind someone's name
 
 It is for who is signed in and their devices, including this one's notifications. It is not a place for
-whatever has no home. The first real preference that isn't about those gets a Settings panel, and
-anything here that belongs in it moves there.
+whatever has no home. It leads to Settings.
+
+## Settings
+
+How Orbit is, whoever is signed in: light or dark, whether it is backed up, and its version. A preference
+goes here only if no good default would do, and where it is used is not a better place for it. Each says
+whether it is for this device. Closing it goes back to the panel behind someone's name.
 
 ## Always
 

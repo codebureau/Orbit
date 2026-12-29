@@ -108,8 +108,10 @@ test('a new one is kept once anything is said, and not before', async ({ page })
     if (request.method() !== 'GET') sent.push(request.url());
   });
   await page.goto('/');
+  // The last thing that adding it sends.
+  const added = page.waitForResponse(/\/answers\/kind$/);
   await add(page, 'Orchid mist', 'Something I buy');
-  await page.waitForLoadState('networkidle');
+  await added;
   sent.length = 0;
   await pick(page, 'Something new');
   await pick(page, 'Always the same');
