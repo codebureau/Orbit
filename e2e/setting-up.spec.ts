@@ -25,6 +25,7 @@ test('setting up asks one thing at a time, keeps each answer and says what it me
   await sheet(page).getByRole('button', { name: 'Add' }).click();
   await expect(sheet(page).getByRole('status')).toContainText('Say how long an order lasts');
   await pick(page, 'Something I buy');
+  await pick(page, 'No'); // Not for anything done on set days.
 
   await pick(page, 'Something else');
   await sheet(page).getByLabel('About how many?').fill('5');
@@ -93,6 +94,7 @@ test('at large text nothing scrolls sideways, and focus moves to the next questi
   await page.addStyleTag({ content: LARGE_WIDE_TEXT });
   await openItem(page, 'Light bulbs');
   await pick(page, 'Something I buy');
+  await pick(page, 'No'); // Not for anything done on set days.
   await pick(page, 'Two months');
   expect(
     await page.evaluate(() => document.querySelector('dialog')?.contains(document.activeElement)),

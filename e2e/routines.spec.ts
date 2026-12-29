@@ -37,6 +37,7 @@ test('parts that take turns are set up one question at a time, then done with on
   await pick(page, 'Parts take turns');
   await part(page, 'general waste', 'Every week', day(1));
   await part(page, 'recycling', 'Every two weeks', day(1));
+  await pick(page, 'No');
   await pick(page, 'At 7pm the day before');
   await page.screenshot({ path: info.outputPath('setting-up.png'), animations: 'disabled' });
   await pick(page, 'About 10am');
@@ -123,10 +124,10 @@ test('answers can be changed part way, and a move onto another day put back', as
   await sheet(page)
     .getByRole('button', { name: /^Water filter/ })
     .click();
-  await pick(page, 'In the 8am summary that day');
-  await pick(page, 'No, keep it for a few days');
   await expect(sheet(page).getByText('Does it use up something you buy?')).toBeVisible();
   await pick(page, 'No');
+  await pick(page, 'In the 8am summary that day');
+  await pick(page, 'No, keep it for a few days');
 
   await sheet(page)
     .getByRole('button', { name: /^Another part/ })
@@ -164,6 +165,7 @@ test('one thing on set days, with no Cut-off, stays a few days and fits in large
   await pick(page, 'Next');
   await sheet(page).getByLabel('When is it next?').fill(day(0));
   await pick(page, 'Save');
+  await pick(page, 'No');
   await pick(page, 'Another time');
   await sheet(page).getByLabel('What time?').fill('07:30');
   expect(await sheet(page).evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);

@@ -99,6 +99,8 @@ export interface Item {
   soon?: number | null;
   /** When someone last settled that. Only what has arrived since says whether it is right. */
   soonAsked?: string | null;
+  /** Someone said it isn't for anything done on set days, so that isn't asked or offered again. */
+  regular?: 'no' | null;
   /** The usual delivery time someone chose not to allow for. */
   leadKept?: number | null;
   /** 1 for a service that needs doing only once. Missing for anything else. */

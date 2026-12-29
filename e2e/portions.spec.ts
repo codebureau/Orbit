@@ -27,8 +27,6 @@ test('a treatment for two cats counts down its own tablets', async ({ page }, in
   await pick(page, 'Always the same');
   await pick(page, 'Every week');
   await say(page, 'When is it next?', day(0));
-  await pick(page, 'In the 8am summary that day');
-  await pick(page, 'No, keep it for a few days');
   await pick(page, 'Something new');
   await say(page, 'What is it?', 'Cat tablets', 'Next');
   await say(page, 'What is one of them called?', 'tablet');
@@ -40,6 +38,8 @@ test('a treatment for two cats counts down its own tablets', async ({ page }, in
   await pick(page, 'Half a tablet');
   await say(page, 'How many tablets are in one pack?', '6');
   await say(page, 'About how many tablets are left?', '4.5');
+  await pick(page, 'In the 8am summary that day');
+  await pick(page, 'No, keep it for a few days');
   await expect(sheet(page).getByRole('button', { name: /^You have/ })).toContainText(
     'About 4½ tablets left',
   );

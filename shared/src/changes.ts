@@ -5,7 +5,7 @@ import { type DateOnly, todayIn } from './dates.ts';
 import { cleanName, sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
 import { type Facts, MOST_PAST, type Past, type SaidFact } from './past.ts';
-import type { Once, Part, Remind, Routine } from './routines.ts';
+import { newRoutine, type Once, type Part, type Remind, type Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
 import { afterCounting, afterGetting, afterSaying, arrivedAbout, isOneOff } from './supply.ts';
 
@@ -225,19 +225,7 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
   switch (change.kind) {
     case 'addRoutine':
       if (all.some(({ name }) => sameName(name, change.name))) return all;
-      return [
-        ...all,
-        {
-          id: change.routineId,
-          name: change.name,
-          parts: [],
-          remind: null,
-          cutOff: null,
-          done: [],
-          portions: [],
-          once: [],
-        },
-      ];
+      return [...all, newRoutine(change.routineId, change.name)];
     case 'setPart':
       return edit(({ parts }) => ({
         parts: [...ending(parts, change.part.id), { ...change.part, until: null }],

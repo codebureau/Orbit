@@ -223,9 +223,9 @@ test('what was settled about timing is kept, taken back, and moves the Daily sum
     expect(await say(question, value)).toEqual(shown);
   }
   await say('soonAsked', 'yesterday', 400);
-  // Lasts 15 more days and takes 3, so it needs ordering by 14 February.
+  // Lasts 16 more days and takes 3, so it is first brought up today, two weeks ahead.
   await send('PUT', `/items/${litter}/lead-time`, { days: 3, ago: 0 });
-  await send('POST', `/items/${litter}/supply`, { id: randomUUID(), days: 15, ago: 0 });
+  await send('POST', `/items/${litter}/supply`, { id: randomUUID(), days: 16, ago: 0 });
   const daily = async () => summary((await send('GET', '/items')).items, today());
   expect((await daily())?.title).toMatch(/^Cat litter: order by /);
   await say('soon', null);

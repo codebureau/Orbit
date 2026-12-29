@@ -18,6 +18,7 @@ export type Answers = Required<
     | 'soon'
     | 'soonAsked'
     | 'leadKept'
+    | 'regular'
     | 'oneOff'
     | 'by'
     | 'note'
@@ -35,6 +36,7 @@ const QUESTIONS = [
   'soon',
   'soonAsked',
   'leadKept',
+  'regular',
   'oneOff',
   'by',
   'note',
@@ -60,6 +62,7 @@ export function checkAnswer(question: string, value: unknown): string | number |
   if (question === 'by') return value === 'any' || isDate(value) ? String(value) : undefined;
   if (question === 'soon') return whole(value, MOST_SOON_DAYS) ? Number(value) : undefined;
   if (question === 'leadKept') return whole(value, 365) ? Number(value) : undefined;
+  if (question === 'regular') return value === 'no' ? value : undefined;
   if (question === 'soonAsked') return isDate(value) ? value : undefined;
   if (question === 'packs') return whole(value, 99) ? Number(value) : undefined;
   if (question === 'holds') return whole(value, MOST_HOLDS) ? Number(value) : undefined;

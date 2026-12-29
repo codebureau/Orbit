@@ -12,7 +12,7 @@ import {
   timeName,
 } from './routines.ts';
 import { type Advice, inShort, sentence } from './runningLow.ts';
-import { attention, isOneOff } from './supply.ts';
+import { attention, isOneOff, soonDays } from './supply.ts';
 
 /** `routine`: at a Routine's own time, which someone chose. */
 export type ReminderKind = 'summary' | 'nudge' | 'routine';
@@ -53,8 +53,20 @@ export function dueNow(timeZone: string, now: Date): { kind: Daily; minutesLeft:
     .filter(({ minutesLeft }) => minutesLeft > 0 && minutesLeft <= WINDOW_MINUTES);
 }
 
+/** Every day from here on. Before that, only now and then. */
+const DAILY_DAYS = 7;
+const NOW_AND_THEN_DAYS = 14;
+
 /**
- * The Daily summary: everything brought up by now, or nothing. Once the day to act has gone
+ * Whether today's summary mentions something with this many days left to act, which is brought up `ahead`
+ * of that: when it first is, every two weeks after, then every day of the last week. More notice is for
+ * having time, not for hearing about it every morning.
+ */
+export const mentioned = (left: number, ahead: number): boolean =>
+  left < DAILY_DAYS || (ahead - 1 - left) % NOW_AND_THEN_DAYS === 0;
+
+/**
+ * The Daily summary: what was brought up by now and is mentioned today, or nothing. Once the day to act has gone
  * it is left out, because overdue Items show only in the app. One the Person asked to have again also
  * mentions what became overdue at midnight. Something On its way needs nothing, unless this is the one
  * summary that asks whether it has arrived: `asking` has the ids of those orders. `doing` is from
@@ -89,7 +101,10 @@ export function summary(
       const advice = attention(item, today);
       if (!advice) return [];
       const day = advice.actBy ?? advice.neededBy;
-      if (!advice.soon || daysFrom(today, day) < earliest) return [];
+      const left = daysFrom(today, day);
+      if (!advice.soon || left < earliest) return [];
+      // Asked for again, it is wanted whatever the day.
+      if (!askedFor && !mentioned(left, soonDays(item))) return [];
       return [{ button, name: item.name, advice, day }];
     })
     .concat(routines)
