@@ -5,6 +5,7 @@ import { Home } from './Home.tsx';
 import { Loading } from './Orbit.tsx';
 import { PersonSheet } from './PersonSheet.tsx';
 import { keepPush } from './push.ts';
+import { SettingsSheet } from './SettingsSheet.tsx';
 import { load as loadSaved, save } from './saved.ts';
 import { dropShared } from './shared.ts';
 import { Welcome } from './Welcome.tsx';
@@ -23,13 +24,13 @@ export function App() {
   const [session, setSession] = useState(savedSession);
   const [problem, setProblem] = useState('');
   const [chosen, setChosen] = useState<string>();
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheet, setSheet] = useState<'person' | 'settings'>();
 
   // Kept on the phone so Orbit opens at once, and with no connection.
   const refresh = useCallback(async () => {
     const latest = await getSession();
     save('session', latest.state === 'signed_in' ? latest : undefined);
-    if (latest.state !== 'signed_in') setSheetOpen(false);
+    if (latest.state !== 'signed_in') setSheet(undefined);
     setSession(latest);
   }, []);
 
@@ -77,7 +78,7 @@ export function App() {
   }
 
   function openSheet() {
-    setSheetOpen(true);
+    setSheet('person');
     refresh().catch(() => undefined);
   }
   const household = session.households.find((h) => h.id === chosen) ?? session.households[0];
@@ -96,15 +97,21 @@ export function App() {
           onSignedOut={load}
         />
       )}
-      {sheetOpen && (
+      {sheet === 'person' && (
         <PersonSheet
           person={session.person}
           households={session.households}
           current={household}
+          onChoose={(id) => setChosen(id)}
+          onSettings={() => setSheet('settings')}
+          onClose={() => setSheet(undefined)}
+        />
+      )}
+      {sheet === 'settings' && (
+        <SettingsSheet
           backup={session.backup}
           version={session.version}
-          onChoose={(id) => setChosen(id)}
-          onClose={() => setSheetOpen(false)}
+          onClose={() => setSheet('person')}
         />
       )}
     </main>

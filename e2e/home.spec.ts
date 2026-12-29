@@ -44,6 +44,7 @@ test('it says so when backups have stopped, and says nothing at home while they 
   await page.reload();
   await expect(page.getByText('last backed up')).toBeHidden();
   await page.getByRole('button', { name: 'Alex' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Settings' }).click();
   await expect(
     page.getByRole('dialog').getByText('Backed up today. Newest copy off the server: today.'),
   ).toBeVisible();

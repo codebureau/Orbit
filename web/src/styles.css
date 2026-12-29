@@ -16,6 +16,15 @@
   color: var(--ink);
 }
 
+/* Chosen, whatever the device is set to: see web/public/theme.js. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
 html {
   scroll-padding-bottom: 6rem;
 }
