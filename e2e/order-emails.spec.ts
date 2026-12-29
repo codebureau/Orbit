@@ -19,7 +19,7 @@ const inDays = (days: number) => {
 };
 const EMAIL = `Thanks for your order with Example Lamps!
 Order date: ${inDays(-2)}
-Lamp oil, unscented, 1 litre   $18.00
+Lamp wicks, unscented, 1 litre   $18.00
 Total $24.50
 Estimated delivery: ${inDays(9)}`;
 
@@ -42,18 +42,19 @@ async function paste(page: Page, text: string) {
 test('a pasted order email is checked, then recorded in one go, and can be undone', async ({
   page,
 }, info) => {
+  test.setTimeout(20_000);
   const sent: string[] = [];
   page.on('request', (request) => sent.push(`${request.url()} ${request.postData() ?? ''}`));
   await page.goto('/');
-  await add(page, 'Lamp oil');
-  await add(page, 'Matches');
+  await add(page, 'Lamp wicks');
+  await add(page, 'Picture hooks');
   await paste(page, EMAIL);
   await expect(sheet(page).getByRole('heading')).toHaveText('Is this right?');
-  await expect(sheet(page).getByRole('button', { name: 'Lamp oil' })).toHaveAttribute(
+  await expect(sheet(page).getByRole('button', { name: 'Lamp wicks' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await expect(sheet(page)).toContainText('Lamp oil, unscented, 1 litre');
+  await expect(sheet(page)).toContainText('Lamp wicks, unscented, 1 litre');
   for (const said of ['From Example Lamps', 'Cost 24.50', /^Ordered (?!today)/, /^Due /]) {
     await expect(sheet(page).getByRole('button', { name: said })).toBeVisible();
   }
@@ -66,8 +67,8 @@ test('a pasted order email is checked, then recorded in one go, and can be undon
   await press(page, 'Save');
   await wait(page);
   await press(page, 'Ordered');
-  await expect(page.getByText('Ordered: Lamp oil')).toBeVisible();
-  const oil = card(page, 'Lamp oil');
+  await expect(page.getByText('Ordered: Lamp wicks')).toBeVisible();
+  const oil = card(page, 'Lamp wicks');
   await expect(oil).toContainText('should arrive');
   await expect(oil).toContainText('from Example Lamps');
   await expect(oil).not.toContainText('Ordered today');
@@ -80,10 +81,10 @@ test('a pasted order email is checked, then recorded in one go, and can be undon
   expect(sent.filter((one) => /unscented|Thanks for/.test(one))).toEqual([]);
 
   // Again, as when it is sent: it adds to the same order.
-  await paste(page, `Your Example Lamps parcel: Lamp oil\nArriving ${inDays(4)}`);
+  await paste(page, `Your Example Lamps parcel: Lamp wicks\nArriving ${inDays(4)}`);
   await expect(sheet(page)).toContainText('already on the way');
   await press(page, 'Save');
-  await expect(page.getByText('Saved: Lamp oil')).toBeVisible();
+  await expect(page.getByText('Saved: Lamp wicks')).toBeVisible();
   await expect(oil).toHaveCount(1);
   await wait(page);
   const before = await oil.textContent();
@@ -94,16 +95,16 @@ test('a pasted order email is checked, then recorded in one go, and can be undon
 
 test('undoing a new one takes the order away', async ({ page }) => {
   await page.goto('/');
-  await paste(page, EMAIL.replace('Lamp oil', 'Matches'));
+  await paste(page, EMAIL.replace('Lamp wicks', 'Picture hooks'));
   await press(page, 'Ordered');
-  await expect(card(page, 'Matches')).toContainText('should arrive');
+  await expect(card(page, 'Picture hooks')).toContainText('should arrive');
   await wait(page);
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(card(page, 'Matches')).toHaveCount(0);
+  await expect(card(page, 'Picture hooks')).toHaveCount(0);
   await page.waitForLoadState('networkidle');
   await page.reload();
-  await expect(card(page, 'Lamp oil')).toBeVisible();
-  await expect(card(page, 'Matches')).toHaveCount(0);
+  await expect(card(page, 'Lamp wicks')).toBeVisible();
+  await expect(card(page, 'Picture hooks')).toHaveCount(0);
 });
 
 test('what it can’t tell is asked, and a cost for several things is left out', async ({
@@ -114,9 +115,9 @@ test('what it can’t tell is asked, and a cost for several things is left out',
   await expect(sheet(page)).toContainText('couldn’t tell what this is for');
   await expect(sheet(page).getByRole('button', { name: 'Ordered', exact: true })).toBeDisabled();
   await page.screenshot({ path: info.outputPath('asked.png'), animations: 'disabled' });
-  await press(page, 'Matches');
+  await press(page, 'Picture hooks');
   await expect(sheet(page).getByRole('button', { name: 'Cost 30.00' })).toBeVisible();
-  await press(page, 'Lamp oil');
+  await press(page, 'Lamp wicks');
   await expect(sheet(page).getByRole('button', { name: 'Cost 30.00' })).toHaveCount(0);
   await expect(sheet(page)).toContainText('covers more than one thing');
 });
@@ -148,16 +149,16 @@ test('words shared from another app open it, even with no connection', async ({
       },
       { ...target, words: text },
     );
-  await share(EMAIL.replace('Lamp oil', 'Matches'));
+  await share(EMAIL.replace('Lamp wicks', 'Picture hooks'));
   await expect(sheet(page).getByRole('heading')).toHaveText('Is this right?');
-  await expect(sheet(page)).toContainText('Matches, unscented');
+  await expect(sheet(page)).toContainText('Picture hooks, unscented');
   expect(new URL(page.url()).search).toBe('');
   expect(await page.evaluate(() => caches.has('orbit-shared'))).toBe(false);
   await press(page, 'Ordered');
-  await expect(card(page, 'Matches')).toContainText('Not sent yet');
+  await expect(card(page, 'Picture hooks')).toContainText('Not sent yet');
   await page.reload();
-  await expect(card(page, 'Matches')).toContainText('should arrive');
+  await expect(card(page, 'Picture hooks')).toContainText('should arrive');
   await expect(sheet(page)).toHaveCount(0);
   await context.setOffline(false);
-  await expect(card(page, 'Matches')).not.toContainText('Not sent yet', { timeout: 8000 });
+  await expect(card(page, 'Picture hooks')).not.toContainText('Not sent yet', { timeout: 8000 });
 });
