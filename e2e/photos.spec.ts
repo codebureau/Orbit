@@ -133,6 +133,53 @@ test('replacing it, or taking it away, can be undone from its card', async ({ pa
   await loaded(page);
 });
 
+test('one that could not be fetched shows once it can be', async ({ page, context }) => {
+  await context.route('**/photos/*', (route) => route.fulfill({ status: 502 }));
+  await page.goto('/');
+  const photo = card(page, NAME).getByRole('button', { name: `Photo: ${NAME}` });
+  await expect(card(page, NAME)).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(photo).toBeHidden();
+  await context.unroute('**/photos/*');
+  await expect(photo).toBeVisible({ timeout: 7000 });
+  await loaded(page);
+});
+
+test('taken away while it is still being sent, it stays away', async ({ page, context }) => {
+  await page.goto('/');
+  await loaded(page);
+  const first = await source(page);
+  let slow = true;
+  await context.route('**/photo', async (route) => {
+    if (slow) {
+      slow = false;
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+    await route.continue();
+  });
+  const open = async () => {
+    await wait(page);
+    await card(page, NAME)
+      .getByRole('button', { name: `Photo: ${NAME}` })
+      .click();
+    await sheet(page).getByRole('button', { name: 'Change the photo' }).click();
+    await wait(page);
+  };
+  await open();
+  await choose(page, 'plum');
+  await expect.poll(() => source(page)).not.toBe(first);
+  await open();
+  const sent = page.waitForResponse(
+    (reply) => reply.url().endsWith('/photo') && reply.request().postDataJSON().id === null,
+  );
+  await sheet(page).getByRole('button', { name: 'Take it away' }).click();
+  expect((await (await sent).json()).items.some((item: { photo?: string }) => item.photo)).toBe(
+    false,
+  );
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await loaded(page);
+});
+
 test('with no connection it still shows, and a new one waits to be sent', async ({
   page,
   context,

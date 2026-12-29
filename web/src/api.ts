@@ -195,7 +195,7 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
         asking,
         `/items/${itemId}/photo`,
         'PUT',
-        { id: change.photoId, data: change.data, ago },
+        { id: change.photoId, data: change.data, was: change.was, undo: change.undo, ago },
         GIVE_UP_PHOTO_MS,
       );
     case 'left':

@@ -96,8 +96,11 @@ export type ItemChange = Kept & { itemId: string } & (
     /** Adds an Item that isn't Running low. */
     | { kind: 'track'; name: string }
     | { kind: 'answer'; question: Question; value: Answers[Question] }
-    /** Null takes it away. Without `data`, a JPEG as base64, it is one it had before. */
-    | { kind: 'photo'; photoId: string | null; data?: string }
+    /**
+     * Null takes it away. Without `data`, a JPEG as base64, it is one it had before. `was`: the
+     * one it replaces. To undo, only that one is replaced: if someone has chosen another, theirs stands.
+     */
+    | { kind: 'photo'; photoId: string | null; data?: string; was: string | null; undo?: true }
     /** What there is now will last this many days. */
     | { kind: 'left'; checkId: string; days: number }
     /** There are this many now, in halves. */
@@ -427,7 +430,11 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
     case 'answer':
       return edit((item) => ({ ...item, [change.question]: change.value }));
     case 'photo':
-      return edit((item) => ({ ...item, photo: change.photoId }));
+      return edit((item) =>
+        change.undo && (item.photo ?? null) !== change.was
+          ? item
+          : { ...item, photo: change.photoId },
+      );
     case 'left':
       return edit((item) => ({ ...item, supply: afterSaying(change.days, item.uses ?? [], day) }));
     case 'count':

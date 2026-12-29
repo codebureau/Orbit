@@ -93,7 +93,7 @@ test('a whole Household is the same after its backup is restored', async () => {
   await send('POST', `/routines/${routine}/done`, { id: randomUUID(), on: '2026-03-02', ago: 0 });
   const [photo, bytes] = [randomUUID(), Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3])];
   const data = bytes.toString('base64');
-  await send('PUT', `/items/${tea}/photo`, { id: photo, data, ago: 0 });
+  await send('PUT', `/items/${tea}/photo`, { id: photo, data, was: null, ago: 0 });
   const before = await send('GET', '/items');
 
   const name = takeBackup(dir, at(0))?.name ?? '';

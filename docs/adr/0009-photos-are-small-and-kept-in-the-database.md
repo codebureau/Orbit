@@ -20,6 +20,7 @@ disagree with the first. At this size that isn't worth it.
 - The original is not kept. Orbit is not a place to store photos.
 - A photo never changes: a new one has a new id. So a phone fetches each once and keeps it, and shows it
   with no connection. One added with no connection waits on the phone like any other change.
+  About 15 can wait at once. After that Orbit says there is no room, so nothing else recorded is lost.
 - One replaced or taken away is kept for a week, so that can be undone, and then forgotten. Backups made
   before then still hold it.
 - An Item that is removed, or a One-off that is done, keeps its photo in case it comes back.

@@ -1,24 +1,65 @@
-import { type ChangeEvent, useRef, useState } from 'react';
+import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { shrink } from './photos.ts';
 import { Sheet } from './Sheet.tsx';
 import type { Step } from './Steps.tsx';
 
-/** Small, beside a name. A tap shows all of it. Nothing at all if this phone hasn't got it. */
-export function Photo({ name, src, onSee }: { name: string; src: string; onSee: () => void }) {
+const AGAIN_MS = 5000;
+
+/** What a picture needs so that, if it can't be loaded now, it is tried until it can. */
+function useTrying() {
   const [missing, setMissing] = useState(false);
-  if (missing) return null;
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (!missing) return;
+    const again = () => setTries((count) => count + 1);
+    const timer = setInterval(again, AGAIN_MS);
+    addEventListener('online', again);
+    return () => {
+      clearInterval(timer);
+      removeEventListener('online', again);
+    };
+  }, [missing]);
+  const image = {
+    hidden: missing,
+    onLoad: () => setMissing(false),
+    onError: () => setMissing(true),
+  };
+  return { missing, tries, image };
+}
+
+/** Small, beside a name. A tap shows all of it. Nothing at all while this phone hasn't got it. */
+export function Photo({ name, src, onSee }: { name: string; src: string; onSee: () => void }) {
+  const { missing, tries, image } = useTrying();
   return (
-    <button className="photo" type="button" aria-label={`Photo: ${name}`} onClick={onSee}>
-      <img src={src} alt="" onError={() => setMissing(true)} />
+    <button
+      className="photo"
+      type="button"
+      hidden={missing}
+      aria-label={`Photo: ${name}`}
+      onClick={onSee}
+    >
+      <img key={tries} src={src} alt="" {...image} />
     </button>
   );
 }
 
-function Whole({ name, src }: { name: string; src: string }) {
-  const [missing, setMissing] = useState(false);
-  if (missing) return <p>This phone hasn’t got the photo yet. It needs a connection.</p>;
+function Small({ src }: { src: string }) {
+  const { missing, tries, image } = useTrying();
   return (
-    <img className="whole" src={src} alt={`Photo: ${name}`} onError={() => setMissing(true)} />
+    <>
+      {missing && <strong>Change</strong>}
+      <img key={tries} src={src} alt="Change" {...image} />
+    </>
+  );
+}
+
+function Whole({ name, src }: { name: string; src: string }) {
+  const { missing, tries, image } = useTrying();
+  return (
+    <>
+      {missing && <p>This phone hasn’t got the photo yet. It needs a connection.</p>}
+      <img key={tries} className="whole" src={src} alt={`Photo: ${name}`} {...image} />
+    </>
   );
 }
 
@@ -35,7 +76,7 @@ export function PhotoSheet({
 }) {
   return (
     <Sheet title={name} onClose={onClose}>
-      <Whole name={name} src={src} />
+      <Whole key={src} name={name} src={src} />
       <button className="quiet" type="button" onClick={onChange}>
         Change the photo
       </button>
@@ -56,7 +97,7 @@ export const photoStep = (props: AskProps): Step => ({
   id: 'photo',
   fact: 'Photo',
   known: props.src ? 'Change' : 'Add',
-  picture: props.src && <img src={props.src} alt="Change" />,
+  picture: props.src && <Small key={props.src} src={props.src} />,
   ask: <PhotoAsk {...props} />,
 });
 
@@ -111,6 +152,7 @@ function PhotoAsk({ name, src, onPhoto }: AskProps) {
       <p className="problem" role="alert">
         {state === 'failed' && 'That can’t be used as a photo. Try another.'}
       </p>
+      <p role="status">{working && 'Making a small copy…'}</p>
       <div className="row">
         {hasCamera && (
           <button

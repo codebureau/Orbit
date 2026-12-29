@@ -339,11 +339,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     </>
   );
 
-  /** One this phone couldn't get is tried again once it can reach Orbit. */
   const photo = ({ id, name, photo: photoId }: Item) =>
     photoId && (
       <Photo
-        key={`${photoId}:${problem}`}
+        key={photoId}
         name={name}
         src={photoAt(household.id, photoId)}
         onSee={() => setSeeing(id)}
@@ -351,17 +350,27 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     );
 
   /** What can't be typed again can be put back, from home, which is where Undo shows. */
-  function changePhoto({ id: itemId, name, photo: before }: Item, data: string | null) {
+  function changePhoto({ id: itemId, name, photo: before = null }: Item, data: string | null) {
     const photoId = data === null ? null : crypto.randomUUID();
     if (photoId && data) keepPhoto(photoId, data);
-    const change = { kind: 'photo', itemId, photoId, ...(data && { data }) } as const;
-    if (!before) return store.do(change);
+    const change = { kind: 'photo', itemId, photoId, was: before, ...(data && { data }) } as const;
+    const kept = store.do(change);
+    if (kept && !before) return;
     setPlace(undefined);
     setOnly(undefined);
     setAbout(undefined);
-    act(change, {
+    if (!kept) {
+      return setNotice({
+        text: `No room to keep that photo of ${name}. Try again once this phone has reached Orbit.`,
+      });
+    }
+    act([], {
       text: `${data ? 'New photo' : 'No photo now'}: ${name}`,
-      undo: () => act({ kind: 'photo', itemId, photoId: before }),
+      undo: () => {
+        const now = store.view().items?.find(({ id }) => id === itemId)?.photo ?? null;
+        if (now !== photoId) return setNotice({ text: `${name} has a newer photo since` });
+        act({ kind: 'photo', itemId, photoId: before, was: photoId, undo: true });
+      },
     });
   }
 

@@ -17,28 +17,44 @@ function read(data: string): Buffer | undefined {
   return right ? bytes : undefined;
 }
 
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** When it began to arrive, which for a photo can be long before the end. */
+    beganAt: number;
+  }
+}
+
 /** The photo of an Item. The latest one anyone chose counts. */
 export function registerPhotos(
   app: FastifyInstance,
   { db, now }: { db: Db; now: () => Date },
 ): void {
   const base = '/api/households/:householdId';
-  const { answer, before, meaning } = changesTo(db, now);
+  const { answer, meaning } = changesTo(db, now);
+  app.decorateRequest('beganAt', 0);
 
-  /** Null takes it away. Without `data` it is one sent before, to undo. */
+  /**
+   * Null takes it away. Without `data` it is one sent before, to undo. Knowing the one there now is as
+   * good as being newer: times can be wrong if the connection was slow to open.
+   */
   app.put<{
     Params: { itemId: string };
-    Body: { id: string | null; data?: string; ago: number };
+    Body: { id: string | null; data?: string; was: string | null; undo?: boolean; ago: number };
   }>(
     `${base}/items/:itemId/photo`,
     {
+      onRequest: async (request) => {
+        request.beganAt = now().getTime();
+      },
       schema: {
         body: {
           type: 'object',
-          required: ['id', 'ago'],
+          required: ['id', 'was', 'ago'],
           properties: {
             id: { ...id, type: ['string', 'null'] },
             data: { type: 'string', maxLength: PHOTO_TEXT },
+            was: { ...id, type: ['string', 'null'] },
+            undo: { type: 'boolean' },
             ago,
           },
         },
@@ -46,9 +62,9 @@ export function registerPhotos(
     },
     (request, reply) => {
       const { person, household } = acting(request);
-      const { id: photoId, data } = request.body;
+      const { id: photoId, data, was, undo = false, ago: seconds } = request.body;
       const itemId = meaning(request, request.params.itemId);
-      const at = before(request.body.ago);
+      const at = new Date(request.beganAt - seconds * 1000);
       const bytes = data === undefined ? undefined : read(data);
       if (data !== undefined && !bytes) {
         return reply.code(400).send({ error: 'not_a_photo' } satisfies ApiError);
@@ -72,8 +88,18 @@ export function registerPhotos(
         db.prepare(
           `UPDATE item SET photo_id = ?, photo_set_by = ?,
              photo_set_at = max(coalesce(photo_set_at, ''), ?)
-           WHERE id = ? AND (photo_set_at IS NULL OR photo_set_at <= ?)`,
-        ).run(photoId, person.id, at.toISOString(), itemId, orJustAfter(at));
+           WHERE id = ? AND CASE WHEN ? THEN photo_id IS ?
+             ELSE photo_id = ? OR photo_set_at IS NULL OR photo_set_at <= ? END`,
+        ).run(
+          photoId,
+          person.id,
+          at.toISOString(),
+          itemId,
+          undo ? 1 : 0,
+          was,
+          was,
+          orJustAfter(at),
+        );
         db.prepare(
           `UPDATE photo SET unused_at = CASE
              WHEN id = (SELECT photo_id FROM item WHERE id = ?1) THEN NULL

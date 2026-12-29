@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { request } from 'node:http';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { Item } from '../../shared/src/api.ts';
@@ -40,12 +42,12 @@ const jpeg = (mark: number, size = 200) => {
 const put = (
   id: string | null,
   data?: Buffer | string,
-  { ago = 0, who = alex, of = litter } = {},
+  { ago = 0, who = alex, of = litter, was = null as string | null, undo = false } = {},
 ) =>
   send(
     'PUT',
     `/items/${of}/photo`,
-    { id, data: Buffer.isBuffer(data) ? data.toString('base64') : data, ago },
+    { id, data: Buffer.isBuffer(data) ? data.toString('base64') : data, was, undo, ago },
     who,
   );
 const photo = async () => (await items('GET', '/items'))[0]?.photo;
@@ -141,6 +143,55 @@ test('a late one never replaces a newer one', async () => {
   later(8 * DAY);
   forgetPhotos(db, clock);
   expect(kept()).toEqual([newer]);
+});
+
+test('one that took long to arrive counts from when it was chosen', async () => {
+  const [slow, newer] = [randomUUID(), randomUUID()];
+  const base = await app.listen({ port: 0, host: '127.0.0.1' });
+  const body = Buffer.from(
+    JSON.stringify({ id: slow, data: jpeg(1).toString('base64'), was: null, ago: 0 }),
+  );
+  const url = `${base}/api/households/${home}/items/${litter}/photo`;
+  const headers = {
+    cookie: alex,
+    'content-type': 'application/json',
+    'content-length': body.length,
+  };
+  const began = once(app.server, 'request');
+  const sending = request(url, { method: 'PUT', headers });
+  sending.write(body.subarray(0, 50));
+  await began;
+  later(30);
+  await put(newer, jpeg(2), { who: sam });
+  later(30);
+  sending.end(body.subarray(50));
+  const [reply] = await once(sending, 'response');
+  reply.resume();
+  expect(reply.statusCode).toBe(200);
+  expect(await photo()).toBe(newer);
+});
+
+test('taking away the one there now works even if it seems to have been set later', async () => {
+  const [first, second] = [randomUUID(), randomUUID()];
+  await put(first, jpeg(1));
+  await put(null, undefined, { ago: 60, was: first });
+  expect(await photo()).toBeUndefined();
+  await put(second, jpeg(2), { ago: 60 });
+  expect(await photo()).toBeUndefined();
+});
+
+test('undoing leaves a photo someone else has chosen since', async () => {
+  const [first, second, theirs] = [randomUUID(), randomUUID(), randomUUID()];
+  await put(first, jpeg(1));
+  await put(second, jpeg(2), { was: first });
+  later(5);
+  await put(theirs, jpeg(3), { who: sam, was: second });
+  later(1);
+  await put(first, undefined, { was: second, undo: true });
+  expect(await photo()).toBe(theirs);
+  await put(null, undefined, { was: theirs });
+  await put(theirs, undefined, { was: null, undo: true });
+  expect(await photo()).toBe(theirs);
 });
 
 test('only a small JPEG is accepted', async () => {

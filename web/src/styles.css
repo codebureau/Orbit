@@ -729,6 +729,13 @@ button {
   overflow-wrap: anywhere;
 }
 
+.photo[hidden],
+.whole[hidden],
+.fact img[hidden],
+.add > p:empty {
+  display: none;
+}
+
 .fact:has(img) {
   align-items: center;
 }
