@@ -120,6 +120,12 @@ async function tell(push, failed, url, options) {
       await show(push, 'It stops mattering before then.');
       return true;
     }
+    if (reply.status === 401) {
+      // Nothing on it can work any more.
+      const { title, body, tag } = push;
+      await show({ title, body, tag }, `${failed}: this device is signed out of Orbit.`);
+      return true;
+    }
     if (!reply.ok) throw new Error(`The server answered ${reply.status}`);
   } catch {
     await show(push, `${failed}: Orbit can't be reached.`);

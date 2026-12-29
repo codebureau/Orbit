@@ -42,7 +42,11 @@ export interface DeviceCode {
 
 /** Who is in a Household, and who has been invited but hasn't joined yet. */
 export interface People {
-  people: (Person & { canInvite: boolean })[];
+  people: (Person & {
+    canInvite: boolean;
+    /** False if they used an invitation, but their phone never heard that it worked. */
+    opened: boolean;
+  })[];
   invited: { id: string; name: string; expiresAt: string }[];
 }
 

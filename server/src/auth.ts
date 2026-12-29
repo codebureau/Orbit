@@ -145,6 +145,18 @@ export function registerAuth(
     if (!request.household) return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
   });
 
+  // What was sent may have taken a while to arrive, and they may have been removed since it began.
+  app.addHook('preHandler', async (request, reply) => {
+    const { person, household, deviceToken } = request;
+    if (!person || request.routeOptions.config.public) return;
+    if (!signedIn(db, deviceToken)) {
+      return reply.code(401).send({ error: 'signed_out' } satisfies ApiError);
+    }
+    if (household && !householdsOf(db, person.id).some(({ id }) => id === household.id)) {
+      return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
+    }
+  });
+
   /** Checks a typed code, unless there have been too many wrong ones. Sends the reply if it fails. */
   function tryCode<T>(reply: FastifyReply, check: () => T | undefined): T | undefined {
     const waitSeconds = guesses.wait(now());

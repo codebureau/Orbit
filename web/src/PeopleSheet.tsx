@@ -5,6 +5,7 @@ import {
   cancelInvitation,
   explain,
   listPeople,
+  Refused,
   removePerson,
   setCanInvite,
 } from './api.ts';
@@ -25,6 +26,9 @@ const YES_NO = [
   { value: 'no', label: 'No' },
 ] as const;
 
+const isSignedOut = (error: unknown) =>
+  error instanceof Refused && error.reason.error === 'signed_out';
+
 /** Who is in the Household, inviting someone, and leaving. */
 export function PeopleSheet({ person, household, onLeft, onClose }: Props) {
   const [known, setKnown] = useState<People>();
@@ -44,9 +48,10 @@ export function PeopleSheet({ person, household, onLeft, onClose }: Props) {
       setKnown(await listPeople({ personId, householdId }));
       setProblem('');
     } catch (error) {
+      if (isSignedOut(error)) onLeft();
       setProblem(explain(error));
     }
-  }, [personId, householdId]);
+  }, [personId, householdId, onLeft]);
   useEffect(() => {
     look();
   }, [look]);
@@ -64,6 +69,8 @@ export function PeopleSheet({ person, household, onLeft, onClose }: Props) {
     try {
       await work();
     } catch (error) {
+      // They have left, though the answer to that was lost, or someone removed them.
+      if (isSignedOut(error)) onLeft();
       setProblem(explain(error));
     }
     setBusy(false);
@@ -106,7 +113,13 @@ export function PeopleSheet({ person, household, onLeft, onClose }: Props) {
               <div>
                 <strong>{one.name}</strong>
                 <p>
-                  {[self && 'You', one.canInvite && 'Can invite people'].filter(Boolean).join('. ')}
+                  {[
+                    self && 'You',
+                    one.canInvite && 'Can invite people',
+                    !one.opened && 'Hasn’t opened Orbit yet',
+                  ]
+                    .filter(Boolean)
+                    .join('. ')}
                 </p>
               </div>
               {(self || you?.canInvite) && (
@@ -127,6 +140,11 @@ export function PeopleSheet({ person, household, onLeft, onClose }: Props) {
             </div>
             {opened && (
               <>
+                {!self && !one.opened && (
+                  <button className="chip" type="button" onClick={() => setInviting(one.name)}>
+                    New code
+                  </button>
+                )}
                 {you?.canInvite && (
                   <Choices
                     label="Can invite and remove people"

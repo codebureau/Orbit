@@ -48,6 +48,8 @@ export class Store {
   /** The phone could not keep the latest, so its copy is older than this one. */
   #unkept = false;
   readonly #asking: Asking;
+  /** Nobody is looking any more, perhaps because they are signed out, so nothing may be kept. */
+  #stopped = false;
   #running?: Promise<void>;
 
   constructor(person: Person, household: Household) {
@@ -67,6 +69,7 @@ export class Store {
 
   /** Keeps the phone and server in step until the returned function is called. */
   start(): () => void {
+    this.#stopped = false;
     const sync = () => this.sync();
     const seen = () => document.visibilityState === 'visible' && this.sync();
     const retry = setInterval(() => this.#problem && this.sync(), RETRY_MS);
@@ -79,6 +82,7 @@ export class Store {
     document.addEventListener('visibilitychange', seen);
     this.sync();
     return () => {
+      this.#stopped = true;
       clearInterval(retry);
       unwatch();
       removeEventListener('online', sync);
@@ -177,7 +181,7 @@ export class Store {
   #write(saved: Saved): void {
     this.#saved = saved;
     // If it can't be kept, the older copy is still better than none if the app is closed.
-    this.#unkept = !save(this.#key, saved);
+    if (!this.#stopped) this.#unkept = !save(this.#key, saved);
     this.#tell();
   }
 

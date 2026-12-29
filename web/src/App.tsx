@@ -9,7 +9,7 @@ import { PersonSheet } from './PersonSheet.tsx';
 import { keepPush } from './push.ts';
 import { SettingsSheet } from './SettingsSheet.tsx';
 import { Sheet } from './Sheet.tsx';
-import { forgetEverything, load as loadSaved, save } from './saved.ts';
+import { forgetEverything, forgetOthers, load as loadSaved, save } from './saved.ts';
 import { dropShared } from './shared.ts';
 import { Welcome } from './Welcome.tsx';
 
@@ -29,6 +29,7 @@ export function App() {
   const [chosen, setChosen] = useState<string>();
   const [sheet, setSheet] = useState<'person' | 'settings' | 'people'>();
   const [code, setCode] = useState(invitationCode);
+  const [unsent, setUnsent] = useState(0);
 
   // Kept on the phone so Orbit opens at once, and with no connection.
   const refresh = useCallback(async (joined = false) => {
@@ -39,6 +40,7 @@ export function App() {
     if (joined && latest.state === 'signed_in') {
       forgetInvitation();
       setCode(undefined);
+      setUnsent(forgetOthers(latest.person.id));
     }
     setSession(latest);
   }, []);
@@ -145,11 +147,20 @@ export function App() {
           onClose={() => setSheet('person')}
         />
       )}
+      {unsent > 0 && (
+        <Sheet title="Not everything was sent" onClose={() => setUnsent(0)}>
+          <p>
+            {unsent === 1 ? 'One thing' : `${unsent} things`} recorded on this phone, before you
+            signed in, never reached Orbit. If that was you, record {unsent === 1 ? 'it' : 'them'}{' '}
+            again.
+          </p>
+        </Sheet>
+      )}
       {code && (
         <Sheet title="Already signed in" onClose={doneWithCode}>
           <p>
-            This device is {session.person.name}’s. Open the invitation on the phone of whoever it
-            is for.
+            This device is signed in as {session.person.name}. If the invitation is for someone
+            else, open it on their phone.
           </p>
         </Sheet>
       )}
