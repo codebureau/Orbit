@@ -12,6 +12,13 @@ const now = ({ portions = [] }: Pick<Routine, 'portions'>): Portion[] =>
 export const usedBy = (itemId: string, routines: Routine[]): Routine[] =>
   routines.filter((routine) => now(routine).some((one) => one.itemId === itemId));
 
+/** What only this Routine uses, so belongs with it. Something several use belongs to none of them. */
+export const onlyFor = (routine: Routine, items: Item[], routines: Routine[]): Item[] =>
+  items.filter(({ id }) => {
+    const [first, ...others] = usedBy(id, routines);
+    return first?.id === routine.id && others.length === 0;
+  });
+
 /** Whether it is set up enough to come round. */
 export const comesRound = ({ parts }: Pick<Routine, 'parts'>) => parts.some(({ until }) => !until);
 

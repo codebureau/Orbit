@@ -5,7 +5,7 @@ import type { Change, SaidOrder } from '../../shared/src/changes.ts';
 import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
-import { orbit } from '../../shared/src/orbit.ts';
+import { orbit, type Planet } from '../../shared/src/orbit.ts';
 import { comesRound, usedBy } from '../../shared/src/pairs.ts';
 import { type SaidFact, suppliers } from '../../shared/src/past.ts';
 import {
@@ -19,6 +19,7 @@ import {
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { deliveryWords, leadChanges } from '../../shared/src/suggest.ts';
 import { attention, isOneOff, isWhenever } from '../../shared/src/supply.ts';
+import { type Type, typeOf } from '../../shared/src/types.ts';
 import { AddSheet } from './AddSheet.tsx';
 import { UNREACHABLE } from './api.ts';
 import { Backup } from './Backup.tsx';
@@ -48,6 +49,7 @@ import { ScanSheet } from './Scan.tsx';
 import { load, save } from './saved.ts';
 import { takeShared } from './shared.ts';
 import { Store, type View } from './store.ts';
+import { Types } from './Types.tsx';
 import { ignoreSecondTap } from './taps.ts';
 import { Way } from './Way.tsx';
 
@@ -103,6 +105,9 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   );
   /** In the Orbit view, what has its card showing. */
   const [picked, setPicked] = useState<string>();
+  /** Types not shown in the Orbit view, and in Everything. Never kept, so nothing stays hidden. */
+  const [hidden, setHidden] = useState<Type[]>([]);
+  const [unlisted, setUnlisted] = useState<Type[]>([]);
   /** The last Item someone here said had arrived. */
   const [cameLast, setCameLast] = useState<string>();
   /** The Item whose sheet is open. */
@@ -656,6 +661,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   }
   function closeList() {
     setListing(false);
+    setUnlisted([]);
     setPlace(undefined);
   }
 
@@ -693,10 +699,22 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const count = (items?.length ?? 0) + routines.length;
   const anything = count > 0;
   const circling = view === 'orbit' && items && anything;
-  const sky = circling ? orbit({ items, routines }, clock, picked) : { planets: [], more: 0 };
-  const chosen = [...(items ?? []), ...routines].find(({ id }) => id === picked) ?? sky.planets[0];
+  const showing = (thing: Item | Routine) => !hidden.includes(typeOf(thing));
+  const sky = circling
+    ? orbit({ items: items.filter(showing), routines: routines.filter(showing) }, clock, picked)
+    : { planets: [], more: 0, resting: 0 };
+  const isPicked = ({ id, moons }: Planet) => [{ id }, ...moons].some((one) => one.id === picked);
+  const chosen = sky.planets.find(isPicked) ?? sky.planets[0];
   // Kept even if something more urgent turns up, so a card never changes under someone's thumb.
-  if (circling && chosen && chosen.id !== picked) setPicked(chosen.id);
+  if (circling && chosen && !isPicked(chosen)) setPicked(chosen.id);
+  const together = chosen ? [chosen.id, ...chosen.moons.map(({ id }) => id)] : [];
+  const unseen = (types: Type[]) => {
+    const of = (all: (Item | Routine)[]) => all.filter((one) => types.includes(typeOf(one))).length;
+    return {
+      count: of([...(items ?? []), ...routines]),
+      needing: of([...soon, ...due.map(({ routine }) => routine)]),
+    };
+  };
 
   function cardFor(item: Item) {
     const needs = needing.find(({ id }) => id === item.id);
@@ -809,7 +827,16 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
 
   const allItems = (
     <div className="all-items">
-      <Way hint={count === 1 ? 'One thing' : `${count} things`} onGo={() => setListing(true)}>
+      <Way
+        hint={
+          sky.resting > 0
+            ? `${sky.resting} more ${sky.resting === 1 ? 'needs' : 'need'} nothing now`
+            : count === 1
+              ? 'One thing'
+              : `${count} things`
+        }
+        onGo={() => setListing(true)}
+      >
         Everything
       </Way>
     </div>
@@ -838,6 +865,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             {quiet ? 'All quiet' : needsYou(needed)}
           </h1>
           {connection}
+          <Types hidden={hidden} onHide={setHidden} {...unseen(hidden)} />
           <OrbitView
             planets={sky.planets}
             clock={clock}
@@ -847,8 +875,9 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
               setOpen(undefined);
             }}
           />
-          {chosen && cardOf(chosen.id)}
-          {oneAsk((items ?? []).filter(({ id }) => id === chosen?.id))}
+          {together.map(cardOf)}
+          {quiet && !chosen && <p>Nothing needs you right now.</p>}
+          {oneAsk(items.filter(({ id }) => together.includes(id)))}
           {sky.more > 0 && <p>And {sky.more} more in Everything.</p>}
           {allItems}
         </div>
@@ -923,6 +952,9 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             setAboutRoutine(routine);
           }}
           at={place?.id}
+          hidden={unlisted}
+          onHide={setUnlisted}
+          unseen={unseen(unlisted)}
           compact={compact}
           onCompact={changeCompact}
           onHistory={() => {

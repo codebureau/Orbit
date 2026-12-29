@@ -171,8 +171,11 @@ a task.
   what's happening in a plain sentence: "Cat litter: order by Wednesday".
 - **What needs attention comes first.** The home screen is not a menu, and a calm screen is a good one.
 - **Two ways to see home.** Cards are the everyday view: what needs you, what's on its way, what's
-  coming up. Orbit shows everything circling home, closer as it becomes urgent. Both offer the same
-  actions.
+  coming up. Orbit shows what needs someone, is On its way or comes round within a week circling home,
+  closer as it becomes urgent. What needs nothing is left out and counted. Both offer the same actions.
+- **What belongs together is shown together.** An Item that only one Routine uses is its moon in Orbit,
+  and is under it in Everything. Picking either shows both.
+- **Each type can be shown or hidden,** in Orbit and in Everything: to buy, Service, done once and repeats.
 - **One thumb, one tap.** The likely next action is on the card. Detail opens in place or slides up
   from the bottom, rather than going to another page.
 - **Choices before typing.** Offer "a few days, a week, two weeks" before a date picker.

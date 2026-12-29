@@ -36,8 +36,6 @@ test('things are closer as they become urgent', () => {
       item('sixth day', low(9)),
       item('a week', low(10)),
       item('estimated soon', { supply: { on: today, left: 5, orders: 0 } }),
-      item('estimated later', { supply: { on: today, left: 60, orders: 0 } }),
-      item('unknown'),
     ),
   ).toEqual({
     overdue: 0,
@@ -46,8 +44,6 @@ test('things are closer as they become urgent', () => {
     'sixth day': 1,
     'a week': 2,
     'estimated soon': 1,
-    'estimated later': 2,
-    unknown: 2,
   });
 });
 
@@ -68,16 +64,16 @@ test('the most urgent come first, and what does not fit is counted', () => {
   // 0 to 3 days are for today, which has room for three.
   expect(planets.map((planet) => planet.name)).toEqual(['0', '1', '2', '4', '5']);
   expect(more).toBe(1);
-  const quiet = Array.from({ length: 10 }, (_, i) => item(`${i}`));
-  expect(orbit(quiet)).toMatchObject({ more: 5 });
-  const names = (keep?: string) => orbit(quiet, keep).planets.map((planet) => planet.name);
+  const far = Array.from({ length: 10 }, (_, i) => item(`${i}`, low(20)));
+  expect(orbit(far)).toMatchObject({ more: 5, resting: 0 });
+  const names = (keep?: string) => orbit(far, keep).planets.map((planet) => planet.name);
   expect(names()).toEqual(['0', '1', '2', '3', '4']);
   // Except the one someone is looking at, which never vanishes.
   expect(names('8')).toEqual(['0', '1', '2', '3', '8']);
   expect(names('1')).toEqual(names());
   const coming = item('coming', { ...ordered(null), leadDays: null });
-  expect(orbit([...quiet, coming]).planets[0]?.name).toBe('coming');
-  expect(orbit([])).toEqual({ planets: [], more: 0 });
+  expect(orbit([...far, coming]).planets.at(-1)?.name).not.toBe('coming');
+  expect(orbit([])).toEqual({ planets: [], more: 0, resting: 0 });
 });
 
 test('names stay on the screen, and an ordinary household’s never cover each other', () => {
@@ -87,7 +83,7 @@ test('names stay on the screen, and an ordinary household’s never cover each o
         const items = [
           ...Array.from({ length: near }, (_, i) => item(`near ${i}`, low(3))),
           ...Array.from({ length: week }, (_, i) => item(`week ${i}`, low(5))),
-          ...Array.from({ length: far }, (_, i) => item(`far ${i}`)),
+          ...Array.from({ length: far }, (_, i) => item(`far ${i}`, low(20))),
         ];
         const boxes = orbit(items).planets.map((planet) => around(planet, RINGS[planet.ring].dot));
         for (const [index, one] of boxes.entries()) {
@@ -115,7 +111,7 @@ test('a Routine comes closer as its day does, and is home from when it is first 
     ...changes,
   });
   const ring = (one: Routine, minutes?: number) =>
-    orbit([], undefined, [one], minutes).planets.map((planet) => planet.ring);
+    orbit([], one.id, [one], minutes).planets.map((planet) => planet.ring);
   expect(ring(routine(today))).toEqual([0]);
   expect(ring(routine(today), 10 * 60)).toEqual([2]); // Its Cut-off has passed, so the next.
   expect(ring(routine(today, { done: [today] }))).toEqual([2]);
@@ -131,4 +127,62 @@ test('a Routine comes closer as its day does, and is home from when it is first 
   ]);
   expect(mixed.planets.map(({ name }) => name)).toEqual(['2026-03-03', 'Tea', '2026-03-05']);
   expect(mixed.more).toBe(0);
+});
+
+const monthly = (name: string, startsOn: string, uses: string[] = []): Routine => ({
+  id: name,
+  name,
+  parts: [{ id: 'p', name: null, every: 4, unit: 'week', startsOn, until: null }],
+  portions: uses.map((itemId) => ({
+    id: itemId,
+    itemId,
+    name: null,
+    halves: 2,
+    from: today,
+    until: null,
+  })),
+  remind: null,
+  cutOff: null,
+  done: [],
+});
+const names = ({ planets }: ReturnType<typeof orbit>) =>
+  planets.map(({ name, moons }) => [name, ...moons.map((moon) => moon.name)]);
+
+test('what needs nothing is left out and counted, unless someone is looking at it', () => {
+  const lasting = item('lasting', { supply: { on: today, left: 60, orders: 0 } });
+  const items = [item('unknown'), lasting, item('low', low(5)), item('coming', ordered(null))];
+  const routines = [monthly('next week', '2026-03-09'), monthly('this week', '2026-03-08')];
+  const sky = orbit(items, undefined, routines);
+  expect(names(sky).flat().sort()).toEqual(['coming', 'low', 'this week']);
+  expect(sky).toMatchObject({ more: 0, resting: 3 });
+  const kept = orbit(items, 'lasting', routines);
+  expect(names(kept).flat()).toContain('lasting');
+  expect(kept.resting).toBe(2);
+});
+
+test('what only one Routine uses circles it, as close as whichever is sooner', () => {
+  const far = monthly('Cat treatment', '2026-03-20', ['tablets']);
+  const need = orbit([item('tablets', low(4))], undefined, [far]);
+  expect(names(need)).toEqual([['Cat treatment', 'tablets']]);
+  expect(need.planets[0]?.ring).toBe(1);
+  // It counts as two when it is left out, and picking either brings back both.
+  expect(orbit([item('tablets')], undefined, [far])).toMatchObject({ planets: [], resting: 2 });
+  expect(names(orbit([item('tablets')], 'tablets', [far]))).toEqual([['Cat treatment', 'tablets']]);
+  // A Routine that is sooner keeps its own place.
+  const near = monthly('Cat treatment', today, ['tablets']);
+  expect(orbit([item('tablets', low(20))], undefined, [near]).planets[0]?.ring).toBe(0);
+});
+
+test('what several Routines use, or none any more, is on its own', () => {
+  const [one, two] = [monthly('one', today, ['tablets']), monthly('two', today, ['tablets'])];
+  expect(names(orbit([item('tablets', low(4))], undefined, [one, two]))).toEqual([
+    ['one'],
+    ['two'],
+    ['tablets'],
+  ]);
+  const past = { ...one, portions: one.portions?.map((it) => ({ ...it, until: today })) };
+  expect(names(orbit([item('tablets', low(4))], undefined, [past]))).toEqual([
+    ['one'],
+    ['tablets'],
+  ]);
 });

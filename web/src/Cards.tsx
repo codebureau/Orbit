@@ -12,6 +12,7 @@ import {
 } from '../../shared/src/routines.ts';
 import { type Advice, duration, LONGEST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { oneOffBy, standing, usually } from '../../shared/src/supply.ts';
+import { type Type, typeOf } from '../../shared/src/types.ts';
 import { type Asked, Asks } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
 import { CountAsk } from './counting.tsx';
@@ -22,6 +23,7 @@ import { OnceAsk } from './OnceAsk.tsx';
 import { ByAsk } from './OneOff.tsx';
 import { factAsks } from './OrderFacts.tsx';
 import { DUE_LABEL, LASTS, LEFT_LABEL, leadQuestion, leftChoices } from './questions.ts';
+import { Cue } from './Types.tsx';
 import { Way } from './Way.tsx';
 
 /** `low` is null if nobody has noticed, and this is only an estimate. */
@@ -29,6 +31,7 @@ export type NeedingItem = Item & { advice: Advice };
 export type ComingItem = Item & { order: NonNullable<Item['order']>; waiting: Waiting };
 
 interface CardProps {
+  type: Type;
   name: string;
   headline: string;
   detail: string;
@@ -50,16 +53,20 @@ interface CardProps {
 
 /** What it is, with the way to change anything about it. */
 function Top({
+  type,
   name,
   photo,
   children,
   onEdit,
-}: Pick<CardProps, 'name' | 'photo' | 'onEdit'> & { children: ReactNode }) {
+}: Pick<CardProps, 'type' | 'name' | 'photo' | 'onEdit'> & { children: ReactNode }) {
   return (
     <header>
       {photo}
       <div className="named">
-        <h3>{children}</h3>
+        <div className="what">
+          <h3>{children}</h3>
+          <Cue type={type} />
+        </div>
         <button
           className="icon"
           type="button"
@@ -81,6 +88,7 @@ function Card({
   ...props
 }: CardProps & { id: string; questions: ReactNode; actions: ReactNode }) {
   const {
+    type,
     name,
     headline,
     detail,
@@ -108,7 +116,7 @@ function Card({
       aria-label={name}
       style={{ viewTransitionName: `item-${id}` }}
     >
-      <Top name={name} photo={photo} onEdit={onEdit}>
+      <Top type={type} name={name} photo={photo} onEdit={onEdit}>
         {headline ? `${name}: ${headline}` : name}
       </Top>
       {detail && <p>{detail}</p>}
@@ -180,6 +188,7 @@ export function NeedingCard({
   return (
     <Card
       id={item.id}
+      type={typeOf(item)}
       name={item.name}
       headline={item.advice.headline}
       detail={[item.advice.detail, usually(item), lastFrom(item)].filter(Boolean).join(' ')}
@@ -334,6 +343,7 @@ export function OneOffCard({
   return (
     <Card
       id={item.id}
+      type={typeOf(item)}
       name={item.name}
       headline={advice?.headline ?? (plain ? '' : standing(item, today))}
       detail={advice?.detail ?? ''}
@@ -445,6 +455,7 @@ export function ComingCard({
   return (
     <Card
       id={item.id}
+      type={typeOf(item)}
       name={item.name}
       {...item.waiting}
       // Something bought is only waited for. A service still has to happen.
@@ -511,6 +522,7 @@ export function RoutineCard({
   return (
     <Card
       id={routine.id}
+      type="repeats"
       name={routine.name}
       note={routine.note}
       noted={Boolean(routine.note)}
@@ -547,7 +559,7 @@ export function RestingRoutineCard({
 }) {
   return (
     <section className="card" aria-label={routine.name}>
-      <Top name={routine.name} onEdit={onEdit}>
+      <Top type="repeats" name={routine.name} onEdit={onEdit}>
         {routine.name}: {routineStanding(routine, clock)}
       </Top>
       <Note name={routine.name} note={routine.note} />
@@ -566,7 +578,7 @@ interface RestingProps extends Pick<CardProps, 'photo'> {
 export function RestingCard({ item, today, photo, onReport, onEdit }: RestingProps) {
   return (
     <section className="card" aria-label={item.name}>
-      <Top name={item.name} photo={photo} onEdit={onEdit}>
+      <Top type={typeOf(item)} name={item.name} photo={photo} onEdit={onEdit}>
         {item.name}: {standing(item, today)}
       </Top>
       <Note name={item.name} note={item.note} />
