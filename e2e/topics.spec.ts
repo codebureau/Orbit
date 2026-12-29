@@ -43,6 +43,13 @@ test('a likely one is offered first, and only kept once someone says so', async 
   await pick(page, 'Pets');
   await expect(said(page)).toContainText('Pets');
   await pick(page, 'Close');
+  // One is enough to see just those.
+  await page.getByRole('button', { name: /^Everything/ }).click();
+  await sheet(page)
+    .getByRole('group', { name: 'Only what is to do with' })
+    .getByRole('button', { name: 'Pets' })
+    .click();
+  await expect(names(page)).toHaveText(['Kitten biscuits']);
 });
 
 test('someone’s own words are kept, and typed again they mean the same one', async ({ page }) => {

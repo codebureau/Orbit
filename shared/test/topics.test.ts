@@ -90,6 +90,15 @@ test('the likeliest is what was said of similar things, then what its name usual
   const none = all([]);
   expect(likelyTopic(item('Cat litter'), none)).toBe('Pets');
   expect(likelyTopic(item('Winter tyres'), none)).toBe('Car');
+  for (const [name, topic] of [
+    ['Hen feed', 'Pets'],
+    ['Rabbit hay', 'Pets'],
+    ['Toyota check', 'Car'],
+    ['Rice', 'Kitchen'],
+    ['Radiators', 'Home'],
+  ] as const) {
+    expect(likelyTopic(item(name), none)).toBe(topic);
+  }
   expect(likelyTopic(item('Batteries'), none)).toBe('Home');
   expect(likelyTopic(item('Toothbrushes'), none)).toBe('Bathroom');
   expect(likelyTopic(item('Dish soap'), none)).toBe('Kitchen'); // Its first word says most.

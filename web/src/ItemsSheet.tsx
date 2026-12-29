@@ -1,7 +1,7 @@
 import { type ComponentProps, Fragment, useEffect, useRef } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import type { Clock } from '../../shared/src/dates.ts';
-import { found, WORTH_FINDING } from '../../shared/src/find.ts';
+import { found } from '../../shared/src/find.ts';
 import { onlyFor } from '../../shared/src/pairs.ts';
 import { type Routine, routineStanding } from '../../shared/src/routines.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
@@ -93,22 +93,20 @@ export function ItemsSheet({
       aside={<CompactSwitch compact={compact} onCompact={onCompact} />}
       onClose={onClose}
     >
-      {(finding || items.length + routines.length >= WORTH_FINDING) && (
-        <div className="field finding">
-          <input
-            type="search"
-            aria-label="Find by name or note"
-            placeholder="Find by name or note"
-            autoComplete="off"
-            enterKeyHint="search"
-            maxLength={60}
-            value={words}
-            onChange={(event) => onWords(event.currentTarget.value)}
-            // The keyboard covers what was found.
-            onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
-          />
-        </div>
-      )}
+      <div className="field finding">
+        <input
+          type="search"
+          aria-label="Find by name or note"
+          placeholder="Find by name or note"
+          autoComplete="off"
+          enterKeyHint="search"
+          maxLength={60}
+          value={words}
+          onChange={(event) => onWords(event.currentTarget.value)}
+          // The keyboard covers what was found.
+          onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+        />
+      </div>
       <Types showing={showing} onShow={onShow} {...unseen} />
       <p className="found" role="status">
         {finding && foundWords(count, because.size - count)}

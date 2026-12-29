@@ -55,12 +55,14 @@ export function topicsIn(all: Everything): string[] {
 
 /** Offered before a Household has any of its own, with words that make each likely. */
 const COMMON: Record<string, string> = {
-  Pets: 'pet cat dog kitten puppy rabbit hamster fish aquarium litter',
-  Car: 'car tyre tire wiper windscreen windshield screenwash registration',
-  Garden: 'garden lawn mower plant compost hedge pond seed fern weed shed',
-  Kitchen: 'kitchen tea dish dishwasher oven fridge freezer kettle sponge',
-  Bathroom: 'bathroom soap shampoo toothpaste toothbrush shower toilet',
-  Home: 'home house window boiler bulb smoke gutter bin battery chimney heating',
+  Pets: 'pet cat dog kitten puppy rabbit hamster gerbil guinea ferret fish aquarium bird parrot budgie chicken hen duck horse pony tortoise litter kennel hutch flea tick worm wormer vet',
+  Car: 'car van motorbike tyre tire wiper windscreen windshield screenwash antifreeze registration mot audi bmw citroen dacia fiat ford honda hyundai jaguar jeep kia lexus mazda mercedes nissan peugeot polestar porsche renault skoda subaru suzuki tesla toyota vauxhall volkswagen volvo',
+  Garden:
+    'garden lawn mower plant compost hedge pond seed fern weed shed grass flower tree greenhouse patio hose fertiliser fertilizer slug',
+  Kitchen:
+    'kitchen tea coffee milk bread flour rice pasta cereal foil dish dishwasher oven hob fridge freezer kettle descaler sponge',
+  Bathroom: 'bathroom soap shampoo conditioner toothpaste toothbrush razor deodorant shower toilet',
+  Home: 'home house window boiler bulb smoke gutter bin battery chimney heating radiator carpet vacuum laundry detergent roof drain',
 };
 
 /** Its words, without the s that makes one several. */

@@ -54,9 +54,6 @@ function holdStill(buttons: HTMLElement | null, top: number) {
   scroller.scrollTop = top;
 }
 
-/** With only one in use, there is nothing to choose between. */
-const WORTH_CHOOSING = 2;
-
 interface Props extends Hiding {
   /** How many of the hidden there are, and how many of those need someone. */
   count: number;
@@ -115,7 +112,7 @@ export function Types({ showing, onShow, count, needing, topics }: Props) {
           );
         })}
       </div>
-      {(topics.length >= WORTH_CHOOSING || topic) && (
+      {topics.length > 0 && (
         <fieldset className="topics">
           <legend className="unseen">Only what is to do with</legend>
           {inOrder.map((name) => (

@@ -13,6 +13,8 @@ const pick = (page: Page, name: string) =>
 
 async function openItem(page: Page, name: string) {
   await page.getByRole('button', { name: 'Everything' }).click();
+  // However few there are.
+  await expect(sheet(page).getByRole('searchbox')).toBeVisible();
   await sheet(page).getByRole('button', { name }).click();
 }
 
