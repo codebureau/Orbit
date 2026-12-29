@@ -1,4 +1,5 @@
 import type { Item } from './api.ts';
+import { readBarcode } from './barcodes.ts';
 import { MOST_HOLDS } from './counting.ts';
 import { isDate } from './dates.ts';
 import { cleanName } from './names.ts';
@@ -20,6 +21,7 @@ export type Answers = Required<
     | 'oneOff'
     | 'by'
     | 'note'
+    | 'barcode'
   >
 >;
 export type Question = keyof Answers;
@@ -36,6 +38,7 @@ const QUESTIONS = [
   'oneOff',
   'by',
   'note',
+  'barcode',
 ];
 
 export const LONGEST_ORDER_DAYS = 730;
@@ -60,6 +63,7 @@ export function checkAnswer(question: string, value: unknown): string | number |
   if (question === 'soonAsked') return isDate(value) ? value : undefined;
   if (question === 'packs') return whole(value, 99) ? Number(value) : undefined;
   if (question === 'holds') return whole(value, MOST_HOLDS) ? Number(value) : undefined;
+  if (question === 'barcode') return readBarcode(value);
   if (question === 'note') {
     return checkNote(value);
   }

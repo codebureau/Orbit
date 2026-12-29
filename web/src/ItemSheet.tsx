@@ -21,6 +21,7 @@ import {
   PACKS,
   SOON,
 } from './questions.ts';
+import { barcodeStep } from './Scan.tsx';
 import { type Step, Steps } from './Steps.tsx';
 
 const KINDS = [
@@ -48,6 +49,8 @@ interface Props {
   /** Where to show its photo from, if it has one. */
   photo?: string;
   onPhoto: (data: string | null) => void;
+  /** The name of what already has a barcode, if anything does. */
+  whose: (barcode: string) => string | undefined;
   /** It turns out to be a Routine, so it starts again as one. */
   onRoutine: () => void;
   onHistory: () => void;
@@ -65,6 +68,7 @@ export function ItemSheet({
   onDo,
   photo,
   onPhoto,
+  whose,
   onRoutine,
   onHistory,
   onRename,
@@ -97,6 +101,19 @@ export function ItemSheet({
             },
           }),
           ...stepsFor(item, today, onRoutine, say),
+          ...(item.kind === 'service'
+            ? []
+            : [
+                barcodeStep({
+                  barcode: item.barcode,
+                  onBarcode: (value) => {
+                    const other = value && value !== item.barcode && whose(value);
+                    if (other) return `${other} already has that barcode.`;
+                    say({ kind: 'answer', question: 'barcode', value });
+                    return undefined;
+                  },
+                }),
+              ]),
         ];
       }}
       onHistory={onHistory}

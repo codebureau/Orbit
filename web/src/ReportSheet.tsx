@@ -1,15 +1,17 @@
 import type { FormEvent } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import { Sheet } from './Sheet.tsx';
+import { Way } from './Way.tsx';
 
 interface ReportProps {
   items: Item[];
   onPick: (item: Item) => void;
   onName: (name: string) => void;
+  onScan: () => void;
   onClose: () => void;
 }
 
-export function ReportSheet({ items, onPick, onName, onClose }: ReportProps) {
+export function ReportSheet({ items, onPick, onName, onScan, onClose }: ReportProps) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
@@ -36,6 +38,7 @@ export function ReportSheet({ items, onPick, onName, onClose }: ReportProps) {
           Add
         </button>
       </form>
+      <Way onGo={onScan}>Scan a barcode</Way>
     </Sheet>
   );
 }
