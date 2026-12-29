@@ -98,12 +98,17 @@ test('both halves of a pair share it', async ({ page }) => {
   await expect(sheet(page).getByRole('group', { name: ASK })).toContainText('Looks like Caravan.');
   await pick(page, 'Caravan');
   await expect(said(page)).toContainText('Caravan');
-  await page.waitForLoadState('networkidle');
-  const all = await (
-    await page.request.get(`${home}/items`, { headers: { 'orbit-answer': 'everything' } })
-  ).json();
-  expect(all.routines.find(({ id }: { id: string }) => id === routine).topic).toBe('Caravan');
-  expect(all.items.find(({ id }: { id: string }) => id === item).topic).toBe('Caravan');
+  // One is sent after the other.
+  await expect
+    .poll(async () => {
+      const all = await (
+        await page.request.get(`${home}/items`, { headers: { 'orbit-answer': 'everything' } })
+      ).json();
+      return [...all.routines, ...all.items]
+        .filter(({ id }: { id: string }) => id === routine || id === item)
+        .map(({ topic }: { topic?: string }) => topic);
+    })
+    .toEqual(['Caravan', 'Caravan']);
 });
 
 test('Everything can show just one, together with the types and with words', async ({
