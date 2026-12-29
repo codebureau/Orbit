@@ -1,7 +1,8 @@
 import { type Browser, devices, expect, type Page, type TestInfo, test } from '@playwright/test';
 
 // They invite the same Person to the same Household.
-test.describe.configure({ mode: 'default' });
+// Each uses two phones, with a pause before every tap.
+test.describe.configure({ mode: 'default', timeout: 20_000 });
 
 const sheet = (page: Page) => page.getByRole('dialog');
 const tap = async (page: Page, name: string) => {
@@ -35,6 +36,13 @@ async function invite(page: Page, name: string): Promise<string> {
   return sheet(page).locator('.code').innerText();
 }
 
+/** Joins with nothing going wrong. */
+async function joined(phone: Page, code: string) {
+  await phone.goto(`/#join=${code}`);
+  await phone.getByRole('button', { name: 'Join' }).click();
+  await expect(phone.getByRole('button', { name: 'Sam', exact: true })).toBeVisible();
+}
+
 /** Nothing is wider than the screen, with large text. */
 const tooWide = (page: Page) =>
   page.evaluate(() =>
@@ -54,10 +62,7 @@ test.afterEach(async ({ page }) => {
   for (const { id } of invited) await page.request.delete(`${base}/invitations/${id}`);
 });
 
-test('someone invited joins, sees the same things, and can be removed', async ({
-  page,
-  browser,
-}, info) => {
+test('someone invited joins, even if the first answer is lost', async ({ page, browser }, info) => {
   await page.goto('/');
   await openPeople(page, 'Alex');
   await expect(person(page, 'Alex')).toContainText('You. Can invite people');
@@ -91,6 +96,15 @@ test('someone invited joins, sees the same things, and can be removed', async ({
   await expect(phone.getByRole('button', { name: 'Sam', exact: true })).toBeVisible();
   await expect(phone.getByRole('dialog')).toHaveCount(0);
   expect(new URL(phone.url()).hash).toBe('');
+
+  await phone.context().close();
+});
+
+test('both see what either adds, until one is removed', async ({ page, browser }, info) => {
+  await page.goto('/');
+  await openPeople(page, 'Alex');
+  const phone = await otherPhone(browser, info);
+  await joined(phone, await invite(page, 'Sam'));
 
   // What Sam adds is there for Alex.
   await phone.getByRole('button', { name: 'Running low' }).click();
