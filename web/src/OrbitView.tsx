@@ -1,7 +1,9 @@
 import type { Clock } from '../../shared/src/dates.ts';
-import { type Planet, RINGS, type Ring, SKY } from '../../shared/src/orbit.ts';
+import { type Planet, RINGS, type Ring, SKY, type Thing } from '../../shared/src/orbit.ts';
 import { dueNow, routineStanding } from '../../shared/src/routines.ts';
 import { attention, standing } from '../../shared/src/supply.ts';
+import { TYPE_NAMES, typeOf } from '../../shared/src/types.ts';
+import { Glyph } from './Glyph.tsx';
 
 const NAMES: Record<Ring, string> = { 0: 'Today', 1: 'This week', 2: 'Later' };
 
@@ -14,11 +16,11 @@ interface Props {
 
 const part = (length: number, whole: number) => `${(100 * length) / whole}%`;
 
-/** Everything circling home, closer as it becomes urgent. Picking one shows its card below. */
+/** What needs someone, closer as it becomes urgent. Picking one shows its card, and its moons'. */
 export function OrbitView({ planets, clock, picked, onPick }: Props) {
   return (
     <fieldset className="sky">
-      <legend className="unseen">Everything circling home, the most urgent first</legend>
+      <legend className="unseen">What is circling home, the most urgent first</legend>
       <svg viewBox={`0 0 ${SKY.width} ${SKY.height}`} aria-hidden="true">
         {([0, 1, 2] as const).map((ring) => (
           <ellipse
@@ -44,14 +46,16 @@ export function OrbitView({ planets, clock, picked, onPick }: Props) {
         </span>
       ))}
       {planets.map((planet) => {
-        const { id, name, ring, x, y } = planet;
+        const { id, name, ring, x, y, moons } = planet;
         return (
           <button
             key={id}
             className={`circling ${look(planet, clock)}`}
             type="button"
             aria-pressed={id === picked}
-            aria-label={`${name}: ${stands(planet, clock)}`}
+            aria-label={[planet, ...moons.map((item) => ({ item }))]
+              .map((one) => says(one, clock))
+              .join('. ')}
             style={{
               left: part(x, SKY.width),
               top: part(y, SKY.height),
@@ -59,6 +63,16 @@ export function OrbitView({ planets, clock, picked, onPick }: Props) {
             }}
             onClick={() => onPick(id)}
           >
+            <i>
+              <Glyph of={typeOf(planet.item ?? planet.routine)} />
+              {moons.map((item, index) => (
+                <b
+                  key={item.id}
+                  className={look({ item }, clock)}
+                  style={{ ['--turn' as string]: `${index / moons.length}turn` }}
+                />
+              ))}
+            </i>
             <span>{name}</span>
           </button>
         );
@@ -67,10 +81,13 @@ export function OrbitView({ planets, clock, picked, onPick }: Props) {
   );
 }
 
-const stands = ({ item, routine }: Planet, clock: Clock) =>
-  item ? standing(item, clock.today) : routineStanding(routine, clock);
+/** A moon has no name on screen, so this is where a screen reader hears of it. */
+const says = ({ item, routine }: Thing, clock: Clock) =>
+  item
+    ? `${item.name}: ${standing(item, clock.today)}, ${TYPE_NAMES[typeOf(item)].toLowerCase()}`
+    : `${routine.name}: ${routineStanding(routine, clock)}, ${TYPE_NAMES.repeats.toLowerCase()}`;
 
-function look({ item, routine }: Planet, clock: Clock): string {
+function look({ item, routine }: Thing, clock: Clock): string {
   if (routine) return dueNow(routine, clock) ? 'needing' : 'resting';
   if (item.order) return 'coming';
   return attention(item, clock.today)?.soon ? 'needing' : 'resting';

@@ -40,6 +40,7 @@ export default defineConfig({
         'order-emails.spec.ts',
         'needed-by.spec.ts',
         'pairs.spec.ts',
+        'types.spec.ts',
         'notifications.spec.ts',
       ],
       dependencies: ['setup'],
@@ -159,6 +160,12 @@ export default defineConfig({
       name: 'pairs',
       testMatch: 'pairs.spec.ts',
       dependencies: ['needed-by'],
+      use: { storageState: 'test-results/.signed-in.json' },
+    },
+    {
+      name: 'types',
+      testMatch: 'types.spec.ts',
+      dependencies: ['pairs'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
     {

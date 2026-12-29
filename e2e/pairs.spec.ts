@@ -50,7 +50,7 @@ test('starting from what is bought reaches the pair', async ({ page }, info) => 
   // Each says so, and leads to the other.
   const both = await named(page, 'Fern food');
   await expect(both).toHaveCount(2);
-  await both.first().click();
+  await both.filter({ hasText: 'To buy' }).click();
   await sheet(page)
     .getByRole('button', { name: /^It is for/ })
     .click();
@@ -85,7 +85,7 @@ test('starting from what is done reaches the same pair', async ({ page }, info) 
   await pick(page, 'Close');
   const both = await named(page, 'Pond care');
   await expect(both).toHaveCount(2);
-  await both.first().click();
+  await both.filter({ hasText: 'To buy' }).click();
   await expect(sheet(page).getByRole('button', { name: /^It is for/ })).toContainText('Pond care');
   await page.waitForLoadState('networkidle');
 });

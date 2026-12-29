@@ -26,6 +26,15 @@ If two jobs look alike, a screen turns into a sea of words. Each of these has it
 
 The switch between Cards and Orbit is the one exception: a small solid mark shows which it is.
 
+## What each thing is
+
+- **The same symbol and word everywhere:** on its card, in Everything and in Orbit.
+- **Every type has a button that shows or hides it,** in Orbit and in Everything. All of them are always
+  there, so they also say what Orbit is for. A new type gets a new button.
+- One that is hidden is an empty, dashed outline, struck through. All brings everything back.
+- **Hiding a type never hides that something needs someone:** what is hidden is counted, and says so.
+  Nothing stays hidden the next time Orbit is opened.
+
 ## Cards
 
 - The likely next action is first.
@@ -50,10 +59,15 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 | Pencil | Change anything about this |
 | Arrow down | More of this, here. It turns over once open |
 | Arrow right | Goes somewhere else |
+| Trolley | Something to buy |
+| Person | A Service, which someone comes or goes to do |
+| 1 | A One-off, done once |
+| Turning arrow | A Routine, which repeats |
 
 - A small set, each with one meaning, in `web/src/Glyph.tsx`. Add one only for something common that is
   already done in several places.
-- **Alone only for the cross and the pencil.** Anywhere else a glyph goes with words. Every button has a
+- **Alone only for the cross and the pencil.** Anywhere else a glyph goes with words. In Orbit and in
+  Compact, the words are on the buttons above that show and hide each type. Every button has a
   name that a screen reader can say.
 
 ## The panel behind someone's name

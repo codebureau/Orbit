@@ -89,7 +89,7 @@ test('a reminder about one offers Done, or Booked if it has to be', () => {
 
 test('in Orbit it comes closer as its day does', () => {
   const ring = (item: Item, today: string) =>
-    orbit({ items: [item], routines: [] }, { today, minutes: 600 }).planets[0]?.ring;
+    orbit({ items: [item], routines: [] }, { today, minutes: 600 }, item.id).planets[0]?.ring;
   expect(ring(latch, '2026-03-01')).toBe(2);
   expect(ring(latch, '2026-04-06')).toBe(1);
   expect(ring(latch, '2026-04-10')).toBe(0);

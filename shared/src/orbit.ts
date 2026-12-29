@@ -1,6 +1,7 @@
 import type { Everything, Item } from './api.ts';
 import { type Clock, type DateOnly, daysFrom } from './dates.ts';
 import { expectedOn } from './onItsWay.ts';
+import { onlyFor } from './pairs.ts';
 import { dueNow, type Routine, upNext } from './routines.ts';
 import { attention, isOneOff, oneOffBy, runsOutOn } from './supply.ts';
 
@@ -25,12 +26,14 @@ const TURNS = 48;
 const PASSES = 8;
 
 /** One or the other. */
-type Thing = { item: Item; routine?: undefined } | { routine: Routine; item?: undefined };
+export type Thing = { item: Item; routine?: undefined } | { routine: Routine; item?: undefined };
 
 export type Planet = Thing & {
   id: string;
   name: string;
   ring: Ring;
+  /** What only it uses, shown circling it. */
+  moons: Item[];
   /** From the top left, in the units of SKY. */
   x: number;
   y: number;
@@ -61,30 +64,50 @@ function whereRoutine(routine: Routine, clock: Clock): { ring: Ring; day: DateOn
 }
 
 /**
- * Everything circling home, the most urgent first, placed so names don't cover each other. `keep` is
- * the one someone is looking at, which is shown however full its ring is.
+ * What needs someone, is On its way or comes round soon, the most urgent first, placed so names don't
+ * cover each other. `keep` is the one someone is looking at, which is shown whatever happens to it.
  */
 export function orbit(
   { items, routines }: Everything,
   clock: Clock,
   keep?: string,
-): { planets: Planet[]; more: number } {
+): {
+  planets: Planet[];
+  /** How many there was no room for. */
+  more: number;
+  /** How many were left out because they need nothing. */
+  resting: number;
+} {
   const { today } = clock;
-  const all = [
-    ...items.map((item) => ({
-      item,
-      id: item.id,
-      name: item.name,
-      ring: ringOf(item, today),
-      day: when(item, today) ?? (item.order ? '9998' : '9999'),
-    })),
-    ...routines.map((routine) => ({
+  const known = (item: Item) => ({
+    item,
+    id: item.id,
+    name: item.name,
+    ring: ringOf(item, today),
+    day: when(item, today) ?? (item.order ? '9998' : '9999'),
+    resting: !item.order && !attention(item, today),
+    moons: [] as Item[],
+  });
+  const pairs = routines.map((routine) => {
+    const where = whereRoutine(routine, clock);
+    const moons = onlyFor(routine, items, routines);
+    // As close as whichever half comes first.
+    const [first] = [where, ...moons.map(known)].sort(sooner);
+    return {
       routine,
       id: routine.id,
       name: routine.name,
-      ...whereRoutine(routine, clock),
-    })),
-  ].sort((a, b) => a.ring - b.ring || a.day.localeCompare(b.day));
+      ...where,
+      ...(first && { ring: first.ring, day: first.day }),
+      resting: where.ring === 2 && moons.every((item) => known(item).resting),
+      moons,
+    };
+  });
+  const paired = new Set(pairs.flatMap(({ moons }) => moons.map(({ id }) => id)));
+  const every = [...items.filter(({ id }) => !paired.has(id)).map(known), ...pairs].sort(sooner);
+  const kept = (one: { id: string; moons: Item[] }) =>
+    one.id === keep || one.moons.some(({ id }) => id === keep);
+  const all = every.filter((one) => !one.resting || kept(one));
   const planets: Planet[] = [];
   const fixed: Box[] = [
     box(SKY.width / 2, SKY.height / 2, HOME, HOME),
@@ -95,9 +118,9 @@ export function orbit(
   ];
   const taken = [...fixed];
   for (const ring of [0, 1, 2] as const) {
-    const every = all.filter((one) => one.ring === ring);
-    const here = every.slice(0, MOST[ring]);
-    const left = every.slice(MOST[ring]).find(({ id }) => id === keep);
+    const near = all.filter((one) => one.ring === ring);
+    const here = near.slice(0, MOST[ring]);
+    const left = near.slice(MOST[ring]).find(kept);
     if (left) here.splice(-1, 1, left);
     let best: { cost: number; places: Place[] } | undefined;
     for (let turn = 0; turn < TURNS && here.length > 0; turn += 1) {
@@ -113,14 +136,25 @@ export function orbit(
     for (const [index, place] of (best?.places ?? []).entries()) {
       const one = here[index];
       if (!one) continue;
-      const { day, ...thing } = one;
+      const { day, resting, ...thing } = one;
       planets.push({ ...thing, ...place });
       taken.push(around(place, RINGS[ring].dot));
     }
   }
   settle(planets, fixed);
-  return { planets, more: all.length - planets.length };
+  return {
+    planets,
+    more: things(all) - things(planets),
+    resting: things(every) - things(all),
+  };
 }
+
+const sooner = (a: { ring: Ring; day: string }, b: { ring: Ring; day: string }) =>
+  a.ring - b.ring || a.day.localeCompare(b.day);
+
+/** Counting moons too. */
+const things = (all: { moons: Item[] }[]) =>
+  all.reduce((sum, { moons }) => sum + 1 + moons.length, 0);
 
 /** Moves each planet along its own ring, away from whatever its name still covers. */
 function settle(planets: Planet[], fixed: Box[]): void {

@@ -206,11 +206,11 @@ test('in the Orbit view a Routine circles with everything else, with the same ac
   await page.goto('/');
   await page.getByRole('button', { name: 'Orbit', exact: true }).click();
   const sky = page.getByRole('group', { name: /circling home/ });
-  await sky.getByRole('button', { name: /^Bins/ }).click();
-  await expect(card(page, 'Bins').getByRole('button', { name: 'Edit' })).toBeVisible();
   const water = sky.getByRole('button', { name: /^Water plants/ });
   await water.click();
-  await expect(card(page, 'Bins')).toBeHidden();
+  // Not for more than a week, so it is only in Everything.
+  await expect(sky.getByRole('button', { name: /^Bins/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Everything .* nothing now$/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath('orbit.png'), animations: 'disabled' });
   await card(page, 'Water plants').getByRole('button', { name: 'Done' }).click();
   await expect(card(page, 'Water plants')).toContainText('due ');
