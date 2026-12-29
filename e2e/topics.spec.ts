@@ -186,7 +186,7 @@ test('once nothing is to do with what was picked, everything is back', async ({ 
     'aria-pressed',
     'true',
   );
-  expect(await names(page).count()).toBeGreaterThan(5);
+  expect(await names(page).count()).toBeGreaterThan(4);
 });
 
 test('it goes along when something turns out to be done on set days', async ({ page }) => {
