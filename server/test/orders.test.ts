@@ -29,7 +29,7 @@ beforeEach(async () => {
   alex = `orbit_device=${token}`;
   home = String(db.prepare('SELECT id FROM household').get()?.id);
   db.exec("INSERT INTO person VALUES ('sam', 'Sam', '2026-03-02')");
-  db.prepare("INSERT INTO household_person VALUES (?, 'sam')").run(home);
+  db.prepare("INSERT INTO household_person (household_id, person_id) VALUES (?, 'sam')").run(home);
   sam = `orbit_device=${redeemDeviceCode(db, createDeviceCode(db, 'sam', clock).code, clock)}`;
   [tea, low] = [randomUUID(), randomUUID()];
   await send('POST', '/items', { id: tea, name: 'Tea', lowId: low, ago: 0 });

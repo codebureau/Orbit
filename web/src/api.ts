@@ -3,6 +3,8 @@ import type {
   Device,
   DeviceCode,
   Everything,
+  Invitation,
+  People,
   PushState,
   Session,
 } from '../../shared/src/api.ts';
@@ -106,6 +108,25 @@ export const getHistory = (asking: Asking, of: string | undefined, most: number)
     undefined,
     asking.personId,
   );
+
+const people = <T>(
+  { personId, householdId }: Asking,
+  path: string,
+  method?: string,
+  body?: object,
+) => call<T>(`/api/households/${householdId}${path}`, method, body, personId);
+
+export const listPeople = (asking: Asking) => people<People>(asking, '/people');
+/** Asking again for the same name replaces the code. */
+export const invite = (asking: Asking, name: string) =>
+  people<Invitation>(asking, '/invitations', 'POST', { name });
+export const cancelInvitation = (asking: Asking, id: string) =>
+  people<People>(asking, `/invitations/${id}`, 'DELETE');
+export const setCanInvite = (asking: Asking, id: string, value: boolean) =>
+  people<People>(asking, `/people/${id}/can-invite`, 'PUT', { value });
+/** Nothing is answered to someone who has just left. */
+export const removePerson = (asking: Asking, id: string) =>
+  people<People | undefined>(asking, `/people/${id}`, 'DELETE');
 
 export const getEverything = (asking: Asking) => ask(asking, '/items');
 
@@ -275,6 +296,12 @@ export function explain(error: unknown): string {
     return 'That can’t be undone, because of what has been recorded since.';
   }
   if (reason === 'not_a_photo') return 'That can’t be used as a photo. Try another.';
+  if (reason === 'person_here')
+    return 'Someone here already has that name. Add an initial, perhaps.';
+  if (reason === 'not_allowed') return 'You can’t change who is here. Ask someone who can.';
+  if (reason === 'last_inviter') {
+    return 'Someone else has to be able to invite people first.';
+  }
   if (reason === 'no_name') return 'That needs a name.';
   return 'Something went wrong. Try again.';
 }

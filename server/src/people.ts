@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Household, Person } from '../../shared/src/api.ts';
 import { hashCode, newCode, newToken, sha256 } from './codes.ts';
 import { type Db, transaction } from './db.ts';
+import { signOut } from './devices.ts';
 
 export const CODE_MINUTES = 10;
 
@@ -33,10 +34,9 @@ export function setUp(db: Db, details: SetupDetails, now: Date): string | undefi
       details.timeZone,
       at,
     );
-    db.prepare('INSERT INTO household_person (household_id, person_id) VALUES (?, ?)').run(
-      household,
-      person,
-    );
+    db.prepare(
+      'INSERT INTO household_person (household_id, person_id, can_invite) VALUES (?, ?, 1)',
+    ).run(household, person);
     return addDevice(db, person, now);
   });
 }
@@ -70,6 +70,44 @@ export function redeemDeviceCode(db: Db, code: string, now: Date): string | unde
       .prepare('DELETE FROM device_code WHERE code_hash = ? AND expires_at > ? RETURNING person_id')
       .get(hashCode(code), now.toISOString());
     return row ? addDevice(db, String(row.person_id), now) : undefined;
+  });
+}
+
+/**
+ * Joins a Household as someone new. Returns their device's token, or undefined if the code is wrong or
+ * expired. The answer may never reach the phone, so the code works again until that Person has
+ * opened Orbit. It then replaces the device that never did, rather than adding the Person twice.
+ */
+export function acceptInvitation(db: Db, code: string, now: Date): string | undefined {
+  return transaction(db, () => {
+    const invitation = db
+      .prepare('SELECT * FROM invitation WHERE code_hash = ? AND expires_at > ?')
+      .get(hashCode(code), now.toISOString());
+    if (!invitation) return undefined;
+    if (invitation.person_id !== null) {
+      const personId = String(invitation.person_id);
+      const devices = db
+        .prepare('SELECT id, last_used_at FROM device WHERE person_id = ?')
+        .all(personId);
+      if (devices.some((device) => device.last_used_at !== null)) return undefined;
+      for (const { id } of devices) signOut(db, String(id));
+      return addDevice(db, personId, now);
+    }
+    const personId = randomUUID();
+    db.prepare('INSERT INTO person (id, name, created_at) VALUES (?, ?, ?)').run(
+      personId,
+      String(invitation.name),
+      now.toISOString(),
+    );
+    db.prepare('INSERT INTO household_person (household_id, person_id) VALUES (?, ?)').run(
+      String(invitation.household_id),
+      personId,
+    );
+    db.prepare('UPDATE invitation SET person_id = ? WHERE id = ?').run(
+      personId,
+      String(invitation.id),
+    );
+    return addDevice(db, personId, now);
   });
 }
 

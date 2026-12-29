@@ -234,7 +234,7 @@ test('a slow push service is not sent the same one again meanwhile', async () =>
 test('one Person’s reminders are not another’s', async () => {
   db.exec("INSERT INTO person VALUES ('sam', 'Sam', '2026-03-02')");
   db.exec(`INSERT INTO household VALUES ('other', 'Other House', 'Europe/London', '2026-03-02');
-    INSERT INTO household_person VALUES ('other', 'sam');`);
+    INSERT INTO household_person (household_id, person_id) VALUES ('other', 'sam');`);
   const samPhone = anotherDevice('sam');
   await turnOn('phone');
   await turnOn('sam', samPhone);
@@ -509,7 +509,7 @@ const press = ({ push } = sent.at(-1) as (typeof sent)[0], cookie = phone) =>
   });
 function addSam() {
   db.exec("INSERT INTO person VALUES ('sam', 'Sam', '2026-03-02')");
-  db.prepare("INSERT INTO household_person VALUES (?, 'sam')").run(home);
+  db.prepare("INSERT INTO household_person (household_id, person_id) VALUES (?, 'sam')").run(home);
   return anotherDevice('sam');
 }
 

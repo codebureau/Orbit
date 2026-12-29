@@ -162,7 +162,9 @@ Agreed in ADR-0010, and built a part at a time.
 **Joining**
 
 - Someone who can invite people says who it is for, what they see and what they can do. Orbit shows a code
-  to scan, which works once and soon expires. Their phone needs the VPN first, and Orbit says so.
+  to scan or send, which works once and for a day. Their phone needs the VPN first, and Orbit says so.
+- If the answer is lost as they join, the same code works again until they have opened Orbit.
+- Two people in a Household can't have the same name, because the history says who did what.
 - There are no roles. Orbit never asks how people are related, or how old anyone is.
 
 **Who sees what**

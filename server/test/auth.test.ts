@@ -159,7 +159,7 @@ test('a Person only reaches their own Households', async () => {
   db.exec(`
     INSERT INTO person VALUES ('sam', 'Sam', '2026-03-02');
     INSERT INTO household VALUES ('other', 'Other House', 'Europe/London', '2026-03-02');
-    INSERT INTO household_person VALUES ('other', 'sam');
+    INSERT INTO household_person (household_id, person_id) VALUES ('other', 'sam');
   `);
   const [own] = (await get('/api/session', alex)).json().households;
   expect((await get('/api/session', alex)).json().households).toHaveLength(1);

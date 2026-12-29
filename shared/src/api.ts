@@ -40,6 +40,20 @@ export interface DeviceCode {
   expiresAt: string;
 }
 
+/** Who is in a Household, and who has been invited but hasn't joined yet. */
+export interface People {
+  people: (Person & { canInvite: boolean })[];
+  invited: { id: string; name: string; expiresAt: string }[];
+}
+
+/** The code is only ever told to whoever asked for it. */
+export interface Invitation {
+  id: string;
+  name: string;
+  code: string;
+  expiresAt: string;
+}
+
 /** Somewhere a Person is signed in. */
 export interface Device {
   id: string;

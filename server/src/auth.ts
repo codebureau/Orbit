@@ -11,6 +11,7 @@ import { GuessLimit, hashCode, sameHash } from './codes.ts';
 import type { Db } from './db.ts';
 import { noteUse } from './devices.ts';
 import {
+  acceptInvitation,
   createDeviceCode,
   householdsOf,
   isSetUp,
@@ -226,7 +227,10 @@ export function registerAuth(
     '/api/devices',
     { config: { public: true }, schema: body({ code: text(40) }) },
     (request, reply) => {
-      const token = tryCode(reply, () => redeemDeviceCode(db, request.body.code, now()));
+      const token = tryCode(reply, () => {
+        const { code } = request.body;
+        return redeemDeviceCode(db, code, now()) ?? acceptInvitation(db, code, now());
+      });
       if (!token) return;
       saveToken(request, reply, token);
       reply.code(204).send();

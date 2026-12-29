@@ -27,7 +27,7 @@ beforeEach(async () => {
   alex = `orbit_device=${setUp(db, names, clock)}`;
   home = String(db.prepare('SELECT id FROM household').get()?.id);
   db.exec("INSERT INTO person VALUES ('sam', 'Sam', '2026-03-02')");
-  db.prepare("INSERT INTO household_person VALUES (?, 'sam')").run(home);
+  db.prepare("INSERT INTO household_person (household_id, person_id) VALUES (?, 'sam')").run(home);
   sam = `orbit_device=${redeemDeviceCode(db, createDeviceCode(db, 'sam', clock).code, clock)}`;
   [bins, waste] = [randomUUID(), randomUUID()];
   await send('POST', '/routines', { id: bins, name: 'Bins', ago: 0 });
@@ -170,7 +170,9 @@ test('nothing is made up from a request that makes no sense, or from another Hou
     expect((await send('PUT', path, payload)).statusCode, JSON.stringify(payload)).toBe(400);
   }
   db.exec("INSERT INTO household VALUES ('other', 'Example Flat', 'UTC', '2026-03-02')");
-  db.prepare("INSERT INTO household_person VALUES ('other', 'sam')").run();
+  db.prepare(
+    "INSERT INTO household_person (household_id, person_id) VALUES ('other', 'sam')",
+  ).run();
   const theirs = await app.inject({
     method: 'POST',
     url: `/api/households/other/routines/${bins}/done`,

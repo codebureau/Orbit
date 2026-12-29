@@ -38,7 +38,7 @@ beforeEach(async () => {
   alex = `orbit_device=${setUp(db, names, clock)}`;
   home = String(db.prepare('SELECT id FROM household').get()?.id);
   db.exec("INSERT INTO person VALUES ('sam', 'Sam', '2026-02-02')");
-  db.prepare("INSERT INTO household_person VALUES (?, 'sam')").run(home);
+  db.prepare("INSERT INTO household_person (household_id, person_id) VALUES (?, 'sam')").run(home);
   sam = `orbit_device=${redeemDeviceCode(db, createDeviceCode(db, 'sam', clock).code, clock)}`;
   litter = randomUUID();
   await send('POST', '/tracked', { id: litter, name: 'Cat litter', ago: 0 });
@@ -580,9 +580,9 @@ test('nothing can be read, changed or undone from another Household', async () =
   const fixed = await put(litter, { kind: 'rename', name: 'Clumping litter' });
   db.exec("INSERT INTO household VALUES ('other', 'Other House', 'Europe/London', '2026-02-02')");
   db.exec("INSERT INTO person VALUES ('pat', 'Pat', '2026-02-02')");
-  db.exec("INSERT INTO household_person VALUES ('other', 'pat')");
+  db.exec("INSERT INTO household_person (household_id, person_id) VALUES ('other', 'pat')");
   // Sam is in both.
-  db.exec("INSERT INTO household_person VALUES ('other', 'sam')");
+  db.exec("INSERT INTO household_person (household_id, person_id) VALUES ('other', 'sam')");
   const pat = `orbit_device=${redeemDeviceCode(db, createDeviceCode(db, 'pat', clock).code, clock)}`;
   const ask = async (
     house: string,

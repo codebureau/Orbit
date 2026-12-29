@@ -80,7 +80,7 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 ## The panel behind someone's name
 
 It is for who is signed in and their devices, including this one's notifications. It is not a place for
-whatever has no home. It leads to Settings.
+whatever has no home. It leads to who else is here, and to Settings.
 
 ## Settings
 

@@ -64,16 +64,21 @@ function devicesOf(db: Db, personId: string, current: string): Device[] {
     }));
 }
 
-/** Signs a device out and stops its notifications. False if it isn't this Person's. */
+/** Signs a device out and stops its notifications. The caller is already in a transaction. */
+export function signOut(db: Db, deviceId: string): void {
+  // It may have asked for a code to sign in again with. One asked for elsewhere still works.
+  for (const table of ['device_code', 'invitation', 'reminder_device', 'push_device']) {
+    db.prepare(`DELETE FROM ${table} WHERE device_id = ?`).run(deviceId);
+  }
+  db.prepare('DELETE FROM device WHERE id = ?').run(deviceId);
+}
+
+/** False if it isn't this Person's. */
 function removeDevice(db: Db, personId: string, deviceId: string): boolean {
   return transaction(db, () => {
     const own = db.prepare('SELECT 1 FROM device WHERE id = ? AND person_id = ?');
     if (!own.get(deviceId, personId)) return false;
-    // It may have asked for a code to sign in again with. One asked for elsewhere still works.
-    db.prepare('DELETE FROM device_code WHERE device_id = ?').run(deviceId);
-    db.prepare('DELETE FROM reminder_device WHERE device_id = ?').run(deviceId);
-    db.prepare('DELETE FROM push_device WHERE device_id = ?').run(deviceId);
-    db.prepare('DELETE FROM device WHERE id = ?').run(deviceId);
+    signOut(db, deviceId);
     return true;
   });
 }

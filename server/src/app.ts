@@ -9,6 +9,7 @@ import { registerDevices } from './devices.ts';
 import { registerFixes } from './fixes.ts';
 import { registerHistory } from './history.ts';
 import { registerItems } from './items.ts';
+import { registerJoining } from './joining.ts';
 import { registerOrders } from './orders.ts';
 import { registerPhotos } from './photos.ts';
 import type { Send } from './push.ts';
@@ -66,6 +67,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const { setupCode, backup, version } = options;
   registerAuth(app, { db, now, setupCode, backup, version });
   registerDevices(app, { db });
+  registerJoining(app, { db, now });
   registerItems(app, { db, now });
   registerOrders(app, { db, now });
   registerSetup(app, { db, now });

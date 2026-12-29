@@ -4,7 +4,10 @@ import { openDb } from './db.ts';
 import { CODE_MINUTES, createDeviceCode } from './people.ts';
 
 const db = openDb(readConfig(process.env).dataDir);
-const people = db.prepare('SELECT id, name FROM person ORDER BY created_at').all();
+const people = db
+  .prepare(`SELECT id, name FROM person WHERE id IN (SELECT person_id FROM household_person)
+     ORDER BY created_at`)
+  .all();
 const wanted = process.argv[2];
 const matches = wanted ? people.filter((person) => person.name === wanted) : people;
 const [person] = matches;
