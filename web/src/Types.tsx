@@ -11,19 +11,34 @@ export function Cue({ type }: { type: Type }) {
   );
 }
 
-export interface Hiding {
+/** What someone chose to see. */
+export interface Showing {
   hidden: Type[];
-  onHide: (hidden: Type[]) => void;
+  /** Only what is to do with this. */
+  topic?: string;
 }
+export const ALL: Showing = { hidden: [] };
+export const isAll = ({ hidden, topic }: Showing) => hidden.length === 0 && !topic;
+
+export interface Hiding {
+  showing: Showing;
+  onShow: (showing: Showing) => void;
+}
+
+/** With only one in use, there is nothing to choose between. */
+const WORTH_CHOOSING = 2;
 
 interface Props extends Hiding {
   /** How many of the hidden there are, and how many of those need someone. */
   count: number;
   needing: number;
+  /** What things are to do with, most used first. */
+  topics: string[];
 }
 
 /** Shows or hides each type. All of them are always here, so they also say what Orbit is for. */
-export function Types({ hidden, onHide, count, needing }: Props) {
+export function Types({ showing, onShow, count, needing, topics }: Props) {
+  const { hidden, topic } = showing;
   return (
     <fieldset className="types">
       <legend className="unseen">Show</legend>
@@ -31,8 +46,8 @@ export function Types({ hidden, onHide, count, needing }: Props) {
         <button
           className="type"
           type="button"
-          aria-pressed={hidden.length === 0}
-          onClick={() => onHide([])}
+          aria-pressed={isAll(showing)}
+          onClick={() => onShow(ALL)}
         >
           All
         </button>
@@ -44,7 +59,12 @@ export function Types({ hidden, onHide, count, needing }: Props) {
               className="type"
               type="button"
               aria-pressed={!off}
-              onClick={() => onHide(off ? hidden.filter((one) => one !== type) : [...hidden, type])}
+              onClick={() =>
+                onShow({
+                  ...showing,
+                  hidden: off ? hidden.filter((one) => one !== type) : [...hidden, type],
+                })
+              }
             >
               <Glyph of={type} />
               {TYPE_NAMES[type]}
@@ -52,6 +72,22 @@ export function Types({ hidden, onHide, count, needing }: Props) {
           );
         })}
       </div>
+      {(topics.length >= WORTH_CHOOSING || topic) && (
+        <fieldset className="topics">
+          <legend className="unseen">Only what is to do with</legend>
+          {topics.map((name) => (
+            <button
+              key={name}
+              className="chip"
+              type="button"
+              aria-pressed={name === topic}
+              onClick={() => onShow({ hidden, topic: name === topic ? undefined : name })}
+            >
+              {name}
+            </button>
+          ))}
+        </fieldset>
+      )}
       <p className="types-hidden" role="status">
         {count > 0 && `${count} hidden${whom(needing, count)}.`}
       </p>

@@ -89,6 +89,14 @@ for (const [id, value] of [
   await send('PUT', `${home}/items/${id}/answers/note`, { value, ago: 0 });
 }
 
+/** Two of them, so there is something to choose between. The rest are for trying what Orbit suggests. */
+for (const [id, value] of [
+  [litter, 'Pets'],
+  [windows, 'Home'],
+]) {
+  await send('PUT', `${home}/items/${id}/answers/topic`, { value, ago: 0 });
+}
+
 // Invented: numbers starting with 2 are never given to a real product.
 await send('PUT', `${home}/items/${litter}/answers/barcode`, { value: '2000000000015', ago: 0 });
 

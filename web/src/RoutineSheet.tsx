@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import type { Item } from '../../shared/src/api.ts';
+import type { Everything, Item } from '../../shared/src/api.ts';
 import { amount, type Portion } from '../../shared/src/counting.ts';
 import { type Clock, dayName } from '../../shared/src/dates.ts';
 import { sameName } from '../../shared/src/names.ts';
@@ -27,6 +27,7 @@ import { noteStep } from './Note.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
 import { PAIR_HINT } from './questions.ts';
 import { type Step, Steps } from './Steps.tsx';
+import { topicStep } from './Topic.tsx';
 import { Way } from './Way.tsx';
 
 type Pattern = Pick<Part, 'every' | 'unit'>;
@@ -59,7 +60,8 @@ export interface Start {
 interface Props {
   routine: Routine;
   clock: Clock;
-  items: Item[];
+  all: Everything;
+  onTopic: (topic: string) => void;
   /** The one question to ask, if not all of it. */
   only?: string;
   /** Set when it is reached from an Item it may be for. */
@@ -109,7 +111,8 @@ const other = { value: OTHER, label: 'Something else' };
 export function RoutineSheet({
   routine,
   clock,
-  items,
+  all,
+  onTopic,
   only,
   start,
   onDo,
@@ -156,7 +159,7 @@ export function RoutineSheet({
           ...steps.slice(0, rest),
           ...usingSteps({
             routine,
-            items,
+            items: all.items,
             today: clock.today,
             using,
             several,
@@ -178,6 +181,14 @@ export function RoutineSheet({
             onGoItem,
           }),
           ...steps.slice(rest),
+          topicStep({
+            thing: routine,
+            all,
+            onTopic: (topic) => {
+              answered();
+              onTopic(topic);
+            },
+          }),
         ];
       }}
       onHistory={onHistory}

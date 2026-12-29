@@ -5,7 +5,7 @@ import {
   MOST_SOON_DAYS,
   PACK_LENGTH,
 } from '../../shared/src/answers.ts';
-import type { Item } from '../../shared/src/api.ts';
+import type { Everything, Item } from '../../shared/src/api.ts';
 import { dayName, daysFrom } from '../../shared/src/dates.ts';
 import { usedBy } from '../../shared/src/pairs.ts';
 import type { Routine } from '../../shared/src/routines.ts';
@@ -31,6 +31,7 @@ import {
 } from './questions.ts';
 import { barcodeStep } from './Scan.tsx';
 import { type Step, Steps } from './Steps.tsx';
+import { topicStep } from './Topic.tsx';
 import { Way } from './Way.tsx';
 
 const KINDS = [
@@ -51,8 +52,8 @@ type Doing =
 
 interface Props {
   item: Item;
-  /** Those it could be for. */
-  routines: Routine[];
+  all: Everything;
+  onTopic: (topic: string) => void;
   today: string;
   /** The one question to ask, if not all of it. */
   only?: string;
@@ -76,7 +77,8 @@ interface Props {
 
 export function ItemSheet({
   item,
-  routines,
+  all,
+  onTopic,
   today,
   only,
   onDo,
@@ -115,7 +117,7 @@ export function ItemSheet({
               onPhoto(data);
             },
           }),
-          ...stepsFor({ item, routines, today, onRoutine, onRegular, say }),
+          ...stepsFor({ item, routines: all.routines, today, onRoutine, onRegular, say }),
           ...(item.kind === 'service'
             ? []
             : [
@@ -129,6 +131,20 @@ export function ItemSheet({
                   },
                 }),
               ]),
+          // Until it is known what it is, that comes first.
+          ...(item.kind || item.uses?.length
+            ? [
+                topicStep({
+                  thing: item,
+                  all,
+                  quiet: isOneOff(item),
+                  onTopic: (topic) => {
+                    answered();
+                    onTopic(topic);
+                  },
+                }),
+              ]
+            : []),
         ];
       }}
       onHistory={onHistory}
@@ -147,7 +163,9 @@ function stepsFor({
   onRoutine,
   onRegular,
   say,
-}: Pick<Props, 'item' | 'routines' | 'today' | 'onRoutine' | 'onRegular'> & {
+}: Pick<Props, 'item' | 'today' | 'onRoutine' | 'onRegular'> & {
+  /** Those it could be for. */
+  routines: Routine[];
   say: (...changes: Doing[]) => void;
 }): Step[] {
   const { kind, orderLasts, leadDays, pack, packs } = item;

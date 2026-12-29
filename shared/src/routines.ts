@@ -43,6 +43,8 @@ export interface Routine {
   once?: Once[];
   /** Anything else worth knowing, in someone's own words. Missing if there is nothing. */
   note?: string | null;
+  /** What it is to do with, as for an Item. */
+  topic?: string | null;
   /** When it wasn't due, because it had been removed. */
   away?: Away[];
 }

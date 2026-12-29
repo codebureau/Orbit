@@ -19,7 +19,8 @@ import {
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { deliveryWords, leadChanges } from '../../shared/src/suggest.ts';
 import { attention, isOneOff, isWhenever } from '../../shared/src/supply.ts';
-import { type Type, typeOf } from '../../shared/src/types.ts';
+import { partners, topicOf, topicsIn } from '../../shared/src/topics.ts';
+import { typeOf } from '../../shared/src/types.ts';
 import { AddSheet } from './AddSheet.tsx';
 import { UNREACHABLE } from './api.ts';
 import { Backup } from './Backup.tsx';
@@ -49,7 +50,7 @@ import { ScanSheet } from './Scan.tsx';
 import { load, save } from './saved.ts';
 import { takeShared } from './shared.ts';
 import { Store, type View } from './store.ts';
-import { Types } from './Types.tsx';
+import { ALL, isAll, type Showing, Types } from './Types.tsx';
 import { ignoreSecondTap } from './taps.ts';
 import { Way } from './Way.tsx';
 
@@ -105,9 +106,9 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   );
   /** In the Orbit view, what has its card showing. */
   const [picked, setPicked] = useState<string>();
-  /** Types not shown in the Orbit view, and in Everything. Never kept, so nothing stays hidden. */
-  const [hidden, setHidden] = useState<Type[]>([]);
-  const [unlisted, setUnlisted] = useState<Type[]>([]);
+  /** What to see in the Orbit view, and in Everything. Never kept, so nothing stays hidden. */
+  const [circlingOf, setCirclingOf] = useState(ALL);
+  const [listingOf, setListingOf] = useState(ALL);
   /** What Everything is being looked through for. */
   const [words, setWords] = useState('');
   /** The last Item someone here said had arrived. */
@@ -652,7 +653,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   /** Going through many of them, each leads back to the list. */
   function leaveList(id?: string) {
     setListing(false);
-    setPlace(compact || unlisted.length > 0 || words ? { id } : undefined);
+    setPlace(compact || !isAll(listingOf) || words ? { id } : undefined);
   }
   function closeAbout() {
     setOnly(undefined);
@@ -662,7 +663,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     if (place) setListing(true);
   }
   function openList() {
-    setUnlisted([]);
+    setListingOf(ALL);
     setWords('');
     setListing(true);
   }
@@ -705,7 +706,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const count = (items?.length ?? 0) + routines.length;
   const anything = count > 0;
   const circling = view === 'orbit' && items && anything;
-  const showing = (thing: Item | Routine) => !hidden.includes(typeOf(thing));
+  const all = { items: items ?? [], routines };
+  const isShown = (thing: Item | Routine, { hidden, topic }: Showing) =>
+    !hidden.includes(typeOf(thing)) && (!topic || sameName(topicOf(thing, all) ?? '', topic));
+  const showing = (thing: Item | Routine) => isShown(thing, circlingOf);
   const sky = circling
     ? orbit({ items: items.filter(showing), routines: routines.filter(showing) }, clock, picked)
     : { planets: [], more: 0, resting: 0 };
@@ -714,9 +718,11 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   // Kept even if something more urgent turns up, so a card never changes under someone's thumb.
   if (circling && chosen && !isPicked(chosen)) setPicked(chosen.id);
   const together = chosen ? [chosen.id, ...chosen.moons.map(({ id }) => id)] : [];
-  const unseen = (types: Type[]) => {
-    const of = (all: (Item | Routine)[]) => all.filter((one) => types.includes(typeOf(one))).length;
+  const topics = topicsIn(all);
+  const unseen = (chosen: Showing) => {
+    const of = (some: (Item | Routine)[]) => some.filter((one) => !isShown(one, chosen)).length;
     return {
+      topics,
       count: of([...(items ?? []), ...routines]),
       needing: of([...soon, ...due.map(({ routine }) => routine)]),
     };
@@ -758,6 +764,14 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   if (aboutRoutine && !shownRoutine) {
     setAboutRoutine(undefined);
     setPlace(undefined);
+  }
+
+  /** Of both halves of a pair, so it stays said if they are ever parted. */
+  function sayTopic(thing: Item | Routine, topic: string) {
+    for (const one of [thing, ...partners(thing, all)]) {
+      if ('parts' in one) store.do({ kind: 'topic', routineId: one.id, value: topic });
+      else store.do({ kind: 'answer', itemId: one.id, question: 'topic', value: topic });
+    }
   }
 
   /** Only now is there anything to keep. */
@@ -871,7 +885,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             {quiet ? 'All quiet' : needsYou(needed)}
           </h1>
           {connection}
-          <Types hidden={hidden} onHide={setHidden} {...unseen(hidden)} />
+          <Types showing={circlingOf} onShow={setCirclingOf} {...unseen(circlingOf)} />
           <OrbitView
             planets={sky.planets}
             clock={clock}
@@ -958,9 +972,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             setAboutRoutine(routine);
           }}
           at={place?.id}
-          hidden={unlisted}
-          onHide={setUnlisted}
-          unseen={unseen(unlisted)}
+          showing={listingOf}
+          onShow={setListingOf}
+          isShown={(thing) => isShown(thing, listingOf)}
+          unseen={unseen(listingOf)}
           words={words}
           onWords={setWords}
           compact={compact}
@@ -977,7 +992,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           // Not its own id, which changes if someone else had just added it. What is typed stays.
           key={about?.id}
           item={shown}
-          routines={routines}
+          all={all}
+          onTopic={(topic) => sayTopic(shown, topic)}
           onRegular={(routine) => regular(shown, routine)}
           today={today}
           only={only}
@@ -989,7 +1005,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             const routineId = crypto.randomUUID();
             store.do({ kind: 'remove', itemId: shown.id });
             store.do({ kind: 'addRoutine', routineId, name: shown.name });
-            if (shown.note) store.do({ kind: 'note', routineId, value: shown.note, ifNone: true });
+            for (const kind of ['note', 'topic'] as const) {
+              const value = shown[kind];
+              if (value) store.do({ kind, routineId, value, ifNone: true });
+            }
             setAbout(undefined);
             setAboutRoutine({ id: routineId, name: shown.name });
           }}
@@ -1031,7 +1050,11 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           key={aboutRoutine?.id}
           routine={shownRoutine}
           clock={clock}
-          items={items ?? []}
+          all={all}
+          onTopic={(topic) => {
+            keepRoutine(shownRoutine);
+            sayTopic(shownRoutine, topic);
+          }}
           only={only}
           start={aboutRoutine?.start}
           onDo={(change) => {

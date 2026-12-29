@@ -141,7 +141,12 @@ function sendRoutineChange(send: Sending, change: RoutineChange, ago: number) {
     case 'cutOff':
       return send('PUT', `${routine}/cut-off`, { value: change.value, ago });
     case 'note':
-      return send('PUT', `${routine}/note`, { value: change.value, ifNone: change.ifNone, ago });
+    case 'topic':
+      return send('PUT', `${routine}/${change.kind}`, {
+        value: change.value,
+        ifNone: change.ifNone,
+        ago,
+      });
     case 'once': {
       const { on, ...instead } = change.once;
       return send('PUT', `${routine}/once/${on}`, { ...instead, ago });

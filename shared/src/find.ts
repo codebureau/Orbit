@@ -21,8 +21,8 @@ const plain = (text: string) =>
     .join('');
 
 /** What is kept about it in words, likeliest first. */
-function kept(thing: Item | Routine): string[] {
-  const note = (thing.note ?? '').split('\n');
+function kept(thing: Item | Routine, topic = ''): string[] {
+  const note = [...(thing.note ?? '').split('\n'), topic];
   const now = <T extends { until: string | null }>(all: T[] = []) => all.filter((it) => !it.until);
   if ('parts' in thing) {
     const parts = now(thing.parts).map(({ name }) => name);
@@ -41,12 +41,16 @@ const listed = (names: (string | null)[]) =>
  * Whether every one of `words` is in what is kept about it, however it is typed. If its name alone
  * doesn't say why, `because` is the line that does.
  */
-export function found(thing: Item | Routine, words: string): { because?: string } | undefined {
+export function found(
+  thing: Item | Routine,
+  words: string,
+  topic?: string,
+): { because?: string } | undefined {
   const wanted = plain(words).split(/\s+/).filter(Boolean);
   const name = plain(thing.name);
   const missing = wanted.filter((word) => !name.includes(word));
   if (missing.length === 0) return {};
-  const lines = kept(thing).map((line) => line.trim());
+  const lines = kept(thing, topic).map((line) => line.trim());
   const all = lines.map(plain);
   if (!missing.every((word) => all.some((line) => line.includes(word)))) return undefined;
   // The one that says most of it.

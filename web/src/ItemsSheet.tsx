@@ -6,6 +6,7 @@ import { onlyFor } from '../../shared/src/pairs.ts';
 import { type Routine, routineStanding } from '../../shared/src/routines.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
 import { standing } from '../../shared/src/supply.ts';
+import { topicOf } from '../../shared/src/topics.ts';
 import { typeOf } from '../../shared/src/types.ts';
 import { type Compactness, CompactSwitch } from './Compact.tsx';
 import { Sheet } from './Sheet.tsx';
@@ -20,7 +21,8 @@ interface Props extends Compactness, Hiding {
   words: string;
   onWords: (words: string) => void;
   /** How many of the hidden there are, and how many of those need someone. */
-  unseen: { count: number; needing: number };
+  unseen: { count: number; needing: number; topics: string[] };
+  isShown: (thing: Item | Routine) => boolean;
   /** The one last opened from here. */
   at?: string;
   onPick: (item: Item) => void;
@@ -36,8 +38,9 @@ export function ItemsSheet({
   clock,
   onPick,
   onPickRoutine,
-  hidden,
-  onHide,
+  showing,
+  onShow,
+  isShown,
   unseen,
   words,
   onWords,
@@ -55,10 +58,10 @@ export function ItemsSheet({
 
   const because = new Map<string, string | undefined>();
   for (const thing of [...items, ...routines]) {
-    const match = found(thing, words);
+    const match = found(thing, words, topicOf(thing, { items, routines }));
     if (match) because.set(thing.id, match.because);
   }
-  const shows = (thing: Item | Routine) => because.has(thing.id) && !hidden.includes(typeOf(thing));
+  const shows = (thing: Item | Routine) => because.has(thing.id) && isShown(thing);
   const seen = routines.filter(shows);
   const bought = items.filter(shows);
   const finding = words.trim() !== '';
@@ -103,7 +106,7 @@ export function ItemsSheet({
           />
         </div>
       )}
-      <Types hidden={hidden} onHide={onHide} {...unseen} />
+      <Types showing={showing} onShow={onShow} {...unseen} />
       <p className="found" role="status">
         {finding && foundWords(count, because.size - count)}
       </p>

@@ -109,6 +109,8 @@ export interface Item {
   by?: string | null;
   /** Anything else worth knowing, in someone's own words. Missing if there is nothing. */
   note?: string | null;
+  /** What it is to do with, such as Pets. '' if someone said nothing in particular; missing until someone says. */
+  topic?: string | null;
   /** The number under the barcode of what is usually bought. Missing if nobody has scanned it. */
   barcode?: string | null;
   /** The id of a photo of it. Missing if there is none. */

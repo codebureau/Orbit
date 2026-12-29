@@ -228,6 +228,12 @@ test('the phone works out the same as the server', async () => {
     value: 'Side gate',
     ago: 0,
   });
+  await both({ kind: 'topic', value: '' }, 'PUT', `/routines/${bins}/topic`, { value: '', ago: 0 });
+  await both({ kind: 'topic', value: 'Home', ifNone: true }, 'PUT', `/routines/${bins}/topic`, {
+    value: 'Home',
+    ifNone: true,
+    ago: 0,
+  });
   later(11);
   const doneId = randomUUID();
   await both({ kind: 'done', doneId, on: '2026-03-12' }, 'POST', `/routines/${bins}/done`, {
@@ -262,6 +268,27 @@ test('a note can be changed and taken away, and a late one doesn’t replace a n
   for (const wrong of ['x'.repeat(501), 5]) {
     expect((await note(wrong)).statusCode).toBe(400);
   }
+});
+
+test('what it is to do with is kept, even as nothing in particular, and a late one doesn’t replace it', async () => {
+  const topic = (value: unknown, ago = 0) => send('PUT', `/routines/${bins}/topic`, { value, ago });
+  const now = async () => (await topic('Late', 60)).json().routines[0].topic;
+  expect((await after('GET', '/items')).topic).toBeUndefined();
+  await topic(' garden ');
+  expect(await now()).toBe('Garden');
+  later(1);
+  await topic('');
+  expect(await now()).toBe('');
+  later(1);
+  await topic(null);
+  expect(await now()).toBeUndefined();
+  for (const wrong of ['x'.repeat(21), ' ', 5]) {
+    expect((await topic(wrong)).statusCode).toBe(400);
+  }
+  // Someone else's note, set at another time, is not touched.
+  await send('PUT', `/routines/${bins}/note`, { value: 'Lids shut', ago: 0 }, sam);
+  await topic('Home');
+  expect(await after('GET', '/items')).toMatchObject({ note: 'Lids shut', topic: 'Home' });
 });
 
 test('one occurrence can be moved or swapped, and a late change doesn’t replace a newer one', async () => {

@@ -24,6 +24,10 @@ _Avoid_: Task, chore, product, asset
 Something worth knowing about an Item or Routine that no question covers, in a Person's own words. Orbit shows it when the thing is needed, and never acts on it.
 _Avoid_: Comment, description, memo
 
+**Topic**:
+What an Item or Routine is to do with, such as Pets or the Car, in the Household's own words. Each has at most one, a linked Item and Routine share it, and Orbit may suggest one but never records it.
+_Avoid_: Category, tag, group, label, area
+
 **Photo**:
 A small picture of an Item, to recognise it by. An Item has at most one, and Orbit never reads anything from it.
 _Avoid_: Image, attachment, picture
