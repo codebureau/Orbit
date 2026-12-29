@@ -168,6 +168,15 @@ test('Orbit can too, and nothing is wider than a small screen', async ({ page },
   );
 });
 
+test('picked while everything is hidden, it is what shows', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Everything/ }).click();
+  await pick(page, 'All');
+  await expect(names(page)).toHaveCount(0);
+  await pick(page, 'Pets');
+  await expect(names(page)).toHaveText(['Kitten biscuits']);
+});
+
 test('once nothing is to do with what was picked, everything is back', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /^Everything/ }).click();
