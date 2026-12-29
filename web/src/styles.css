@@ -661,6 +661,11 @@ button {
   -webkit-line-clamp: 2;
 }
 
+/* With nothing to undo it says why something went, all of which matters. */
+.notice .whole {
+  -webkit-line-clamp: 8;
+}
+
 .notice button {
   flex: none;
   text-decoration: underline;

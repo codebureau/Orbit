@@ -38,7 +38,7 @@ import { Choices } from './Choices.tsx';
 import { HistorySheet } from './HistorySheet.tsx';
 import { ItemSheet } from './ItemSheet.tsx';
 import { ItemsSheet } from './ItemsSheet.tsx';
-import { LookSheet } from './LookSheet.tsx';
+import { type Left, LeftAsk, LookSheet } from './LookSheet.tsx';
 import { MayChange } from './mayChange.ts';
 import { OneAsk } from './OneAsk.tsx';
 import { Loading, Orbit } from './Orbit.tsx';
@@ -214,6 +214,15 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   /** Only a rename, because the rest say so by what they show. */
   const refusedAbout = (id: string) =>
     refused && 'fixId' in refused.change && refused.change.about === id ? refused.text : undefined;
+
+  /** They could change things when they tried, and can't now. */
+  const stoppedAbout = (id: string) => {
+    if (!refused) return undefined;
+    const { change } = refused;
+    const about =
+      'fixId' in change ? change.about : 'itemId' in change ? change.itemId : change.routineId;
+    return about === id ? refused.text : undefined;
+  };
 
   /** Answers with what is wrong with the name, if anything. */
   function rename(about: string, others: { id: string; name: string }[], given: string) {
@@ -751,6 +760,12 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     };
   };
 
+  /** Its card is only what it is, so how much is left is asked below. */
+  const isResting = (item: Item) =>
+    !isOneOff(item) && ![...needing, ...coming].some(({ id }) => id === item.id);
+  const sayLeft = ({ id: itemId, name }: Item, change: Left) =>
+    act({ ...change, itemId }, { text: `Saved: ${name}` });
+
   function cardFor(item: Item) {
     const needs = needing.find(({ id }) => id === item.id);
     if (needs) return card(needs);
@@ -961,7 +976,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
         <div role="status">
           {notice && (
             <div className="notice">
-              <p>{instead ?? notice.text}</p>
+              <p className={notice.undo ? undefined : 'whole'}>{instead ?? notice.text}</p>
               {notice.undo && !instead && (
                 <button type="button" onClick={notice.undo}>
                   Undo
@@ -1016,6 +1031,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       {shown && !mayChange && (
         <LookSheet
           name={shown.name}
+          problem={stoppedAbout(shown.id)}
           note={shown.order && shown.kind !== 'service' ? shown.note : undefined}
           onHistory={() => {
             setAbout(undefined);
@@ -1024,11 +1040,15 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           onClose={closeAbout}
         >
           {cardFor(shown)}
+          {isResting(shown) && shown.kind !== 'service' && (
+            <LeftAsk item={shown} onSay={(change) => sayLeft(shown, change)} />
+          )}
         </LookSheet>
       )}
       {shownRoutine && !mayChange && (
         <LookSheet
           name={shownRoutine.name}
+          problem={stoppedAbout(shownRoutine.id)}
           onHistory={() => {
             setAboutRoutine(undefined);
             setHistory({ of: shownRoutine });

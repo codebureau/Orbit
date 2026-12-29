@@ -263,6 +263,117 @@ test('they can’t take back what someone else said', async () => {
   expect(await item('Cat litter')).toMatchObject({ low: null, order: null });
 });
 
+test('a Got it of theirs can’t be used to take back an order or an arrival', async () => {
+  const itemId = await added('Tea');
+  await low(itemId, alex);
+  const theirs = await ordered(itemId, alex);
+  const got = (orderId: string) => call('DELETE', `/orders/${orderId}/got`, sam, { ago: 0 });
+  const arrived = (orderId: string, by: string) =>
+    call('PUT', `/orders/${orderId}/arrived`, by, { daysAgo: 0, ago: 0 });
+  const record = (orderId: string) =>
+    db.prepare('SELECT * FROM item_order WHERE id = ?').get(orderId);
+  await arrived(theirs, sam);
+  const before = record(theirs);
+  expect((await got(theirs)).statusCode).toBe(403);
+  expect(record(theirs)).toEqual(before);
+
+  later();
+  const mine = await ordered(itemId, sam);
+  await arrived(mine, alex);
+  expect((await got(mine)).json()).toEqual({ error: 'added_since' });
+  expect(record(mine)).toMatchObject({ undone_at: null, given_up: 0 });
+
+  later();
+  const own = uuid();
+  const sent = { id: own, since: '2026-03-01', orders: 9, ago: 0 };
+  await call('POST', `/items/${itemId}/got`, sam, { ...sent, knew: [theirs, mine] });
+  expect((await got(own)).statusCode).toBe(200);
+  expect(record(own)?.undone_at).not.toBeNull();
+  // Sent again because the answer was lost.
+  expect((await got(own)).statusCode).toBe(200);
+});
+
+test('what someone else has added to is not taken back with it', async () => {
+  const itemId = await added('Tea');
+  const undoLow = (lowId: string) => call('DELETE', `/running-low/${lowId}`, sam);
+  const undoOrder = (orderId: string) =>
+    call('DELETE', `/orders/${orderId}`, sam, { everyone: false, ago: 0 });
+  const since = [400, { error: 'added_since' }];
+  const said = async (reply: ReturnType<typeof undoLow>) => {
+    const { statusCode, json } = await reply;
+    return [statusCode, json()];
+  };
+  const lowId = await low(itemId, sam);
+  await call('PUT', `/running-low/${lowId}/lasts`, alex, { days: 7, ago: 0 });
+  expect(await said(undoLow(lowId))).toEqual(since);
+  const expected = await ordered(itemId, sam);
+  await call('PUT', `/orders/${expected}/expected`, alex, { on: '2026-03-05', ago: 0 });
+  expect(await said(undoOrder(expected))).toEqual(since);
+  expect((await fix(sam, expected, { kind: 'notSo', what: 'order' })).statusCode).toBe(403);
+  await call('PUT', `/orders/${expected}/arrived`, alex, { daysAgo: 0, ago: 0 });
+
+  later();
+  const priced = await ordered(itemId, sam);
+  await call('PUT', `/orders/${priced}/facts/price`, alex, { value: 4, ago: 0 });
+  expect(await said(undoOrder(priced))).toEqual(since);
+  // Once that is taken back too, only theirs is left.
+  await call('PUT', `/orders/${priced}/facts/price`, alex, { value: null, ago: 0 });
+  expect((await undoOrder(priced)).statusCode).toBe(200);
+});
+
+test('whoever undoes a report, someone else’s Got it stands', async () => {
+  const itemId = await added('Tea');
+  for (const able of [false, true]) {
+    await setChange('Sam', able);
+    const lowId = await low(itemId, sam);
+    await call('PUT', `/running-low/${lowId}/got-it`, alex, { ago: 0 });
+    const reply = await call('DELETE', `/running-low/${lowId}`, sam);
+    expect(reply.json()).toEqual({ error: 'added_since' });
+    const row = db.prepare('SELECT undone_at, got_at FROM running_low WHERE id = ?').get(lowId);
+    expect(row).toMatchObject({ undone_at: null, got_at: expect.any(String) });
+    later();
+  }
+});
+
+test('undoing the report that added something leaves it, once they can’t change things', async () => {
+  await setChange('Sam', true);
+  const [id, lowId] = [uuid(), uuid()];
+  const add = (sent: object) => call('POST', '/items', sam, { name: 'Tea', ago: 0, ...sent });
+  await add({ id, lowId });
+  await setChange('Sam', false);
+  for (const _ of ['once', 'again']) {
+    expect((await call('DELETE', `/running-low/${lowId}`, sam)).statusCode).toBe(200);
+    expect(await item('Tea')).toMatchObject({ id, low: null });
+  }
+});
+
+test('their “not done” says nothing of a Done someone else sends late', async () => {
+  const routineId = uuid();
+  await call('POST', '/routines', alex, { id: routineId, name: 'Bins', ago: 0 });
+  const on = '2026-03-02';
+  const did = (by: string, ago: number) =>
+    call('POST', `/routines/${routineId}/done`, by, { id: uuid(), on, ago });
+  const standing = () =>
+    db
+      .prepare(
+        `SELECT person.name FROM routine_done JOIN person ON person.id = done_by
+         WHERE undone_at IS NULL`,
+      )
+      .all()
+      .map(({ name }) => name);
+  await did(sam, 0);
+  await fix(sam, routineId, { kind: 'notDone', on });
+  await did(alex, 600);
+  // Their own late one is still the one they took back.
+  await did(sam, 600);
+  expect(standing()).toEqual(['Alex']);
+  // Someone who can change things does speak for everyone.
+  later();
+  await fix(alex, routineId, { kind: 'notDone', on });
+  await did(sam, 300);
+  expect(standing()).toEqual([]);
+});
+
 test('having said the same as someone else, they take back only their own', async () => {
   const itemId = await added('Cat litter');
   const theirs = await low(itemId, alex);
@@ -316,8 +427,14 @@ test('a day two People did is not one of theirs to take back', async () => {
   await call('POST', '/routines', alex, { id: routineId, name: 'Bins', ago: 0 });
   const did = (by: string) =>
     call('POST', `/routines/${routineId}/done`, by, { id: uuid(), on: '2026-03-02', ago: 0 });
+  const yours = async () =>
+    (await call('GET', '/history', sam))
+      .json()
+      .happened.map((one: { yours: string[] }) => one.yours);
   await did(sam);
+  expect(await yours()).toEqual([['it']]);
   await did(alex);
+  expect(await yours()).toEqual([[]]);
   const never: Fix = { kind: 'notDone', on: '2026-03-02' };
   expect((await fix(sam, routineId, never)).statusCode).toBe(403);
   await fix(alex, routineId, never);

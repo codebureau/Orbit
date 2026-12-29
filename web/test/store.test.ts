@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Item } from '../../shared/src/api.ts';
-import { Store } from '../src/store.ts';
+import { droppedWords, Store } from '../src/store.ts';
 
 const alex = { id: 'alex', name: 'Alex' };
 const sam = { id: 'sam', name: 'Sam' };
@@ -320,4 +320,43 @@ test('a photo that is slow to send is not called a lost connection', async () =>
   expect(store.view().problem).toBeUndefined();
   await vi.advanceTimersByTimeAsync(15_000);
   expect(store.view().problem).toBe('unreachable');
+});
+
+test('when several are refused, one message names them all, with the real reason', async () => {
+  const store = new Store(alex, home);
+  await store.sync();
+  lose();
+  const said: string[] = [];
+  store.onRefused = (message) => said.push(message);
+  for (const [itemId, name] of [
+    ['wedge', 'Door wedge'],
+    ['wire', 'Fuse wire'],
+  ] as const) {
+    store.do({ kind: 'add', itemId, name, lowId: `low-${itemId}` });
+    store.do({ kind: 'ordered', itemId, orderId: `order-${itemId}` });
+  }
+  store.do(report);
+  await store.sync();
+  answer = (method, path) => {
+    if (method === 'GET' || path.includes('/items/tea/')) return fine();
+    return path.endsWith('/items')
+      ? { status: 403, body: { error: 'cannot_change' } }
+      : { status: 404, body: { error: 'not_found' } };
+  };
+  await store.sync();
+  expect(said.at(-1)).toBe(
+    'Door wedge and Fuse wire: You can use this, but not change it. Ask someone who can.',
+  );
+  expect(store.view()).toMatchObject({ waiting: [], problem: undefined });
+});
+
+test('a long list of what was refused is cut short', () => {
+  const names = (count: number) =>
+    droppedWords(new Map([['No.', new Set(['A', 'B', 'C', 'D', 'E'].slice(0, count))]]));
+  expect([1, 2, 3, 5].map(names)).toEqual([
+    'A: No.',
+    'A and B: No.',
+    'A, B and C: No.',
+    'A, B, C and 2 more: No.',
+  ]);
 });

@@ -4,10 +4,19 @@ import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { LONGEST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { acting, body, text, USE } from './auth.ts';
-import { afterLast, ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
+import {
+  afterLast,
+  ago,
+  changesTo,
+  id,
+  NOT_REPORTED_SINCE,
+  orJustAfter,
+  refuse,
+} from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { wouldClash } from './finished.ts';
 import { itemsOf } from './itemsOf.ts';
+import { isAddedTo } from './own.ts';
 
 const days = (minimum: number) => ({ type: 'integer', minimum, maximum: 365 });
 
@@ -253,7 +262,7 @@ export function registerItems(
   /**
    * Undoes a report, unless someone else has reported the same thing: theirs stands. If it also
    * added the Item, and nobody has reported, ordered or set it up since, that goes too. Someone who
-   * can't change things can take back only their own.
+   * can't change things can take back only their own, and the Item stays.
    */
   app.delete<{ Params: { lowId: string } }>(
     `${base}/running-low/:lowId`,
@@ -268,12 +277,12 @@ export function registerItems(
           .prepare('SELECT 1 FROM same_as WHERE real_id = ? AND household_id = ? AND withdrawn = 0')
           .get(...own);
         if (mine || shared) return true;
-        if (!household.canChange) {
-          const low = db
-            .prepare(`SELECT reported_by FROM running_low WHERE ${OWN_LOW}`)
-            .get(...own);
-          if (low && low.reported_by !== person.id) return undefined;
-        }
+        const low = db.prepare(`SELECT * FROM running_low WHERE ${OWN_LOW}`).get(...own);
+        if (low && !household.canChange && low.reported_by !== person.id) return 'cannot_change';
+        // Someone has dealt with it since, and that stands.
+        const dealtWith = low && low.got_by !== null && low.got_by !== person.id;
+        const added = low && !household.canChange && isAddedTo(db, person.id, 'low', low);
+        if (low?.undone_at === null && (dealtWith || added)) return 'added_since';
         const row = db
           .prepare(
             `UPDATE running_low
@@ -281,7 +290,7 @@ export function registerItems(
            WHERE ${OWN_LOW} RETURNING item_id, added_item`,
           )
           .get(at, person.id, ...own);
-        if (row?.added_item) {
+        if (row?.added_item && household.canChange) {
           db.prepare(
             `UPDATE item SET removed_at = ?1, removed_by = ?2
            WHERE id = ?3 AND removed_at IS NULL AND NOT EXISTS
@@ -297,9 +306,7 @@ export function registerItems(
         }
         return row !== undefined;
       });
-      if (found === undefined) {
-        return reply.code(403).send({ error: 'cannot_change' } satisfies ApiError);
-      }
+      if (typeof found === 'string') return refuse(reply, found);
       return answer(request, reply, found);
     },
   );

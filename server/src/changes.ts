@@ -42,6 +42,10 @@ export function afterLast(db: Db, itemId: string, at: Date): string {
   return row?.last ? new Date(Date.parse(String(row.last)) + 1).toISOString() : at.toISOString();
 }
 
+/** `cannot_change`: it is someone else's. `added_since`: someone else has since said more about it. */
+export const refuse = (reply: FastifyReply, error: 'cannot_change' | 'added_since') =>
+  reply.code(error === 'cannot_change' ? 403 : 400).send({ error } satisfies ApiError);
+
 export function changesTo(db: Db, now: () => Date) {
   /** A phone still running an app from before Routines understands only a list of Items. */
   const answerFor = (request: FastifyRequest): Item[] | Everything => {

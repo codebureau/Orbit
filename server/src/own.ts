@@ -3,6 +3,21 @@ import type { Db } from './db.ts';
 
 type Row = Record<string, unknown>;
 
+/** Whether someone else has said something more about it, which would go with it. */
+export function isAddedTo(db: Db, personId: string, what: 'low' | 'order', row: Row): boolean {
+  const byOther = (column: string) => row[column] !== null && row[column] !== personId;
+  if (what === 'low') return byOther('got_by') || byOther('lasts_set_by');
+  const fact = db
+    .prepare('SELECT 1 FROM order_fact WHERE order_id = ? AND value IS NOT NULL AND set_by <> ?')
+    .get(String(row.id), personId);
+  return byOther('arrived_by') || byOther('expected_set_by') || fact !== undefined;
+}
+
+/** Whether someone else had done the same thing, and still says so. */
+export const isJoint = (db: Db, recordId: string): boolean =>
+  db.prepare('SELECT 1 FROM same_as WHERE real_id = ? AND withdrawn = 0').get(recordId) !==
+  undefined;
+
 /**
  * Which parts of a record this Person made themselves. Someone who can use things but not change them
  * can put right only those. `it` is the whole of it: nobody else has said or added to it.
@@ -14,16 +29,15 @@ export function yoursOf(
   row: Row,
 ): Yours[] {
   const by = (column: string) => row[column] === personId;
-  const nobodyElse = (column: string) => row[column] === null || by(column);
-  const alone = () =>
-    !db.prepare('SELECT 1 FROM same_as WHERE real_id = ? AND withdrawn = 0').get(String(row.id));
+  const alone = (kind: 'low' | 'order') =>
+    !isJoint(db, String(row.id)) && !isAddedTo(db, personId, kind, row);
   switch (what) {
     case 'low':
-      return by('reported_by') && nobodyElse('got_by') && alone() ? ['it'] : [];
+      return by('reported_by') && alone('low') ? ['it'] : [];
     case 'left':
       return by('said_by') ? ['it'] : [];
     case 'order': {
-      const whole = by('ordered_by') && nobodyElse('arrived_by') && alone();
+      const whole = by('ordered_by') && alone('order');
       return [
         ...(whole ? (['it'] as const) : []),
         ...(by('ordered_by') ? (['ordered'] as const) : []),

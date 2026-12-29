@@ -43,7 +43,10 @@ const NOTHING_SINCE = `NOT EXISTS (SELECT 1 FROM supply_check
 
 class Refusal extends Error {}
 
-/** A Done sent late counts only once nobody still says, since then, that it wasn't. */
+/**
+ * A Done sent late counts only once nobody still says, since then, that it wasn't. Someone who can't
+ * change things says so only of their own.
+ */
 export function settleDone(
   db: Db,
   done: { id: string; routineId: string; on: DateOnly; at: Date },
@@ -52,9 +55,13 @@ export function settleDone(
   for (const { id: fixId, edits, fixed_at } of db
     .prepare(
       `SELECT id, edits, fixed_at FROM fix WHERE about = ? AND kind = ? AND undone_at IS NULL
-         AND fixed_at > ? ORDER BY rowid`,
+         AND fixed_at > ? AND (
+           fixed_by = (SELECT done_by FROM routine_done WHERE id = ?)
+           OR NOT EXISTS (SELECT 1 FROM household_person
+             WHERE household_id = fix.household_id AND person_id = fixed_by AND can_change = 0)
+         ) ORDER BY rowid`,
     )
-    .all(done.routineId, keyOf({ kind: 'notDone', on: done.on }), orJustAfter(done.at))) {
+    .all(done.routineId, keyOf({ kind: 'notDone', on: done.on }), orJustAfter(done.at), done.id)) {
     const now = { undone_at: String(fixed_at) };
     const edit: Edit = { table: 'routine_done', id: done.id, was: { undone_at: was }, now };
     db.prepare('UPDATE fix SET edits = ? WHERE id = ?').run(

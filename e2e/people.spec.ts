@@ -411,3 +411,50 @@ test('a change made just before it was stopped is refused, and holds nothing up'
   await expect.poll(low).not.toBeNull();
   await page.request.put(`${base}/items/${itemId}/removed`, { data: { ago: 0 } });
 });
+
+test('all that was refused is named, with an open panel saying so too', async ({
+  page,
+  browser,
+}, info) => {
+  const { phone, base, itemId } = await withSam(page, browser, info, 'Moth balls', false);
+  const limit = async (value: boolean) => {
+    const { people } = await (await page.request.get(`${base}/people`)).json();
+    const { id } = people.find(({ name }: { name: string }) => name === 'Sam');
+    await page.request.put(`${base}/people/${id}/can-change`, { data: { value } });
+  };
+  await phone.context().setOffline(true);
+  for (const name of ['Door wedge', 'Fuse wire']) {
+    await phone.getByRole('button', { name: 'Running low', exact: true }).click();
+    await sheet(phone).getByLabel('Something else').fill(name);
+    await tap(phone, 'Add');
+    await phone.waitForTimeout(450);
+    await phone.getByRole('button', { name: `Ordered: ${name}`, exact: true }).click();
+    await phone.waitForTimeout(450);
+  }
+  await limit(false);
+  await phone.context().setOffline(false);
+  await expect(
+    phone.getByText('Door wedge and Fuse wire: You can use this, but not change it.'),
+  ).toBeVisible();
+  await phone.screenshot({ path: info.outputPath('refused.png'), animations: 'disabled' });
+
+  // Taken away while they were changing something.
+  await limit(true);
+  await phone.reload();
+  await phone.getByRole('button', { name: /^Everything/ }).click();
+  await phone.waitForTimeout(450);
+  await sheet(phone)
+    .getByRole('button', { name: /^Moth balls/ })
+    .click();
+  await phone.waitForTimeout(450);
+  await sheet(phone)
+    .getByRole('button', { name: /^Called/ })
+    .click();
+  await sheet(phone).getByRole('textbox').first().fill('Mothballs');
+  await limit(false);
+  await sheet(phone).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(sheet(phone).getByRole('alert')).toContainText('but not change it');
+  await expect(sheet(phone).getByRole('button', { name: /Running low/ })).toBeVisible();
+  await phone.screenshot({ path: info.outputPath('stopped.png'), animations: 'disabled' });
+  await page.request.put(`${base}/items/${itemId}/removed`, { data: { ago: 0 } });
+});

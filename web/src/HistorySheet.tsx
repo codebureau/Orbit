@@ -148,7 +148,12 @@ export function HistorySheet({
         const toggle = () => setOpen(open === key ? undefined : key);
         return (
           <section className={compact ? 'happened compact' : 'happened'} key={key}>
-            {compact ? (
+            {compact && !detail && !canChange(one, mayChange) ? (
+              <div className="entry">
+                <strong>{title}</strong>
+                <span>{day}</span>
+              </div>
+            ) : compact ? (
               <button className="entry" type="button" aria-expanded={open === key} onClick={toggle}>
                 <strong>{title}</strong>
                 <span>{day}</span>

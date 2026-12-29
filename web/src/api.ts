@@ -280,6 +280,7 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
   }
 }
 
+export const CANNOT_CHANGE = 'You can use this, but not change it. Ask someone who can.';
 export const UNREACHABLE = "Can't reach Orbit. Check your connection and try again.";
 
 export function explain(error: unknown): string {
@@ -301,9 +302,8 @@ export function explain(error: unknown): string {
   if (reason === 'person_here')
     return 'Someone here already has that name. Add an initial, perhaps.';
   if (reason === 'not_allowed') return 'You can’t change who is here. Ask someone who can.';
-  if (reason === 'cannot_change') {
-    return 'You can use this, but not change it. Ask someone who can.';
-  }
+  if (reason === 'cannot_change') return CANNOT_CHANGE;
+  if (reason === 'added_since') return 'Someone else has added to that since, so it stays.';
   if (reason === 'last_inviter') {
     return 'Someone else has to be able to invite people first.';
   }
