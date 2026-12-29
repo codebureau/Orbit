@@ -181,6 +181,9 @@ a task.
   first, from what was said of similar things, what its name usually means and where it is from, and
   records it only when someone says so. A linked pair shares it. Once two are in use, Orbit and
   Everything can show just one, and still say if anything not shown needs someone.
+- **What is already there can be sorted a few at a time.** Everything offers those that look alike, such as
+  “3 things look like Pets”. Any can be taken out before saying yes, and it can be undone. A pair is asked
+  about as one, and No is remembered on that phone. It only ever takes one line until someone opens it.
 - **Anything can be found by what someone remembers of it:** its name, its Note, what is bought, where it
   is from, who it is for, or its Topic. If the name doesn't say why it was found, the line that does is shown. It is
   looked for on the phone, so it works offline. It appears once there is enough to look through.

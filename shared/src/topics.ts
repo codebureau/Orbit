@@ -3,6 +3,7 @@ import { cleanName, sameName } from './names.ts';
 import { onlyFor, usedBy } from './pairs.ts';
 import type { Routine } from './routines.ts';
 import { sentence } from './runningLow.ts';
+import { isOneOff } from './supply.ts';
 
 // What a thing is to do with, such as Pets or the Car. Each has at most one.
 
@@ -128,4 +129,39 @@ export function topicChoices(thing: Thing, all: Everything): string[] {
     if (!every.some((one) => sameName(one, name))) every.push(name);
   }
   return every.slice(0, Math.max(MOST_OFFERED, 1 + topicsIn(all).length));
+}
+
+/** Fewer than this is quicker to say of the thing itself. */
+const FEWEST_ALIKE = 2;
+/** More than this at once is a list to read, not a question. */
+const MOST_ALIKE = 6;
+
+/** Someone said this isn't what it is to do with, so it isn't asked again. */
+export const notAbout = (need: Thing[], topic: string) =>
+  `${need[0]?.id} ${cleanName(topic).toLowerCase()}`;
+
+/**
+ * Those nobody has said it of that look alike, most first, to be asked about together. Each is all that
+ * is one need. Only ever offered. One-offs are left out, as they will be gone.
+ */
+export function alike(
+  all: Everything,
+  declined: readonly string[],
+): { topic: string; needs: Thing[][] } | undefined {
+  const groups: { topic: string; needs: Thing[][] }[] = [];
+  const seen = new Set<string>();
+  for (const thing of [...all.routines, ...all.items]) {
+    if (seen.has(thing.id)) continue;
+    const need = sharing(thing, all);
+    for (const { id } of need) seen.add(id);
+    if (topicOf(thing, all) !== undefined || (!isRoutine(thing) && isOneOff(thing))) continue;
+    const topic = need.map((one) => likelyTopic(one, all)).find((likely) => likely);
+    if (!topic || declined.includes(notAbout(need, topic))) continue;
+    const known = groups.find((one) => sameName(one.topic, topic));
+    if (known) known.needs.push(need);
+    else groups.push({ topic, needs: [need] });
+  }
+  const [most] = groups.sort((a, b) => b.needs.length - a.needs.length);
+  if (!most || most.needs.length < FEWEST_ALIKE) return undefined;
+  return { ...most, needs: most.needs.slice(0, MOST_ALIKE) };
 }

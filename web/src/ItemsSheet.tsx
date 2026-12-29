@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef } from 'react';
+import { type ComponentProps, Fragment, useEffect, useRef } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import type { Clock } from '../../shared/src/dates.ts';
 import { found, WORTH_FINDING } from '../../shared/src/find.ts';
@@ -10,7 +10,8 @@ import { topicOf } from '../../shared/src/topics.ts';
 import { typeOf } from '../../shared/src/types.ts';
 import { type Compactness, CompactSwitch } from './Compact.tsx';
 import { Sheet } from './Sheet.tsx';
-import { Cue, type Hiding, Types } from './Types.tsx';
+import { Sort } from './Sort.tsx';
+import { Cue, type Hiding, isAll, Types } from './Types.tsx';
 import { Way } from './Way.tsx';
 
 interface Props extends Compactness, Hiding {
@@ -23,6 +24,7 @@ interface Props extends Compactness, Hiding {
   /** How many of the hidden there are, and how many of those need someone. */
   unseen: { count: number; needing: number; topics: string[] };
   isShown: (thing: Item | Routine) => boolean;
+  onTopic: ComponentProps<typeof Sort>['onTopic'];
   /** The one last opened from here. */
   at?: string;
   onPick: (item: Item) => void;
@@ -41,6 +43,7 @@ export function ItemsSheet({
   showing,
   onShow,
   isShown,
+  onTopic,
   unseen,
   words,
   onWords,
@@ -110,6 +113,8 @@ export function ItemsSheet({
       <p className="found" role="status">
         {finding && foundWords(count, because.size - count)}
       </p>
+      {/* Not while someone is looking for something. */}
+      {!finding && isAll(showing) && <Sort all={{ items, routines }} onTopic={onTopic} />}
       <div className={compact ? 'things compact' : 'things'} ref={list}>
         {bought.filter(({ id }) => !paired.has(id)).map((item) => row(item))}
         {pairs.map(({ routine, uses }) => (

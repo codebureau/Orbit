@@ -3,8 +3,10 @@ import type { Everything, Item } from '../src/api.ts';
 import { found } from '../src/find.ts';
 import type { Routine } from '../src/routines.ts';
 import {
+  alike,
   checkTopic,
   likelyTopic,
+  notAbout,
   sharing,
   topicChoices,
   topicOf,
@@ -132,4 +134,44 @@ test('the likeliest is offered first, then those in use, and never one twice', (
 test('it can be found by what it is to do with', () => {
   expect(found(item('Biscuits'), 'pets', 'Pets')).toEqual({ because: 'Pets' });
   expect(found(item('Biscuits'), 'pets')).toBeUndefined();
+});
+
+const asks = (things: Everything, declined: string[] = []) => {
+  const offer = alike(things, declined);
+  return (
+    offer && [offer.topic, ...offer.needs.map((need) => need.map(({ name }) => name).join('+'))]
+  );
+};
+
+test('those that look alike are asked about together, a pair as one', () => {
+  const [litter, tablets, bulbs] = [item('Cat litter'), item('Tablets'), item('Light bulbs')];
+  const treats = routine('Cat treatment', undefined, ['Tablets']);
+  const things = all([litter, tablets, bulbs], [treats]);
+  expect(asks(things)).toEqual(['Pets', 'Cat treatment+Tablets', 'Cat litter']);
+  // Its other half says enough.
+  const wipes = all([litter, item('Cat wipes')], [routine('Monthly', undefined, ['Cat wipes'])]);
+  expect(asks(wipes)).toEqual(['Pets', 'Monthly+Cat wipes', 'Cat litter']);
+  // One alone is quicker to say of the thing itself.
+  expect(asks(all([litter, bulbs]))).toBeUndefined();
+  // Not once anyone has said, even that it is nothing in particular.
+  for (const said of ['Pets', 'Car', '']) {
+    expect(asks(all([litter, item('Cat bed', said)]))).toBeUndefined();
+  }
+});
+
+test('One-offs are not asked about, and no more than a few are at once', () => {
+  const once = item('Cat flap', undefined, { kind: 'service', oneOff: 1 });
+  expect(asks(all([item('Cat litter'), once]))).toBeUndefined();
+  const many = Array.from({ length: 9 }, (_, n) => item(`Cat toy ${n}`));
+  expect(asks(all([item('Tyres'), item('Car wax'), ...many]))).toHaveLength(7);
+});
+
+test('no is about that one only, and not asked again', () => {
+  const things = all([item('Cat litter'), item('Cat bed'), item('Dog lead'), item('Tyres')]);
+  const no = notAbout([item('Cat bed')], 'Pets');
+  expect(asks(things, [no])).toEqual(['Pets', 'Cat litter', 'Dog lead']);
+  expect(asks(things, [no, notAbout([item('Dog lead')], 'pets')])).toBeUndefined();
+  // It may still be to do with something else.
+  const study = all([item('Cat bed'), item('Cat book'), item('Cat map', 'Study')]);
+  expect(asks(study, [no])).toEqual(['Study', 'Cat bed', 'Cat book']);
 });

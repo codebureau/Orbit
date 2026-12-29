@@ -779,7 +779,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   }
 
   /** Of both halves of a pair, so none is left saying something else if they are parted later. */
-  function sayTopic(thing: Item | Routine, topic: string) {
+  function sayTopic(thing: Item | Routine, topic: string | null) {
     for (const one of sharing(thing, all)) {
       if ('parts' in one) store.do({ kind: 'topic', routineId: one.id, value: topic });
       else store.do({ kind: 'answer', itemId: one.id, question: 'topic', value: topic });
@@ -987,6 +987,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           showing={listingNow}
           onShow={setListingOf}
           isShown={(thing) => isShown(thing, listingNow)}
+          onTopic={sayTopic}
           unseen={unseen(listingNow)}
           words={words}
           onWords={setWords}

@@ -34,6 +34,8 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 - One that is hidden is an empty, dashed outline, struck through. All brings everything back.
 - Topics are a row of their own below, once there are two. Picking one shows only that, and picking it again
   shows the rest.
+- Something said of several things at once lists each by name, all chosen. One taken out is dashed and struck
+  through, like a hidden type.
 - **Hiding a type never hides that something needs someone:** what is hidden is counted, and says so.
   Nothing stays hidden the next time Orbit is opened.
 
