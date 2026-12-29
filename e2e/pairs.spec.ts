@@ -168,17 +168,22 @@ test('two made apart with the same name are offered to each other, and no is kep
     page.getByRole('group', { name: new RegExp(`^${name} is here twice`) });
   // One thing is asked at a time, and what other tests left comes first.
   const asked = page.locator('.asking');
+  const either = page.getByRole('group', { name: /^(Vase tabs|Lawn feed) is here twice/ });
   await expect(asked).toBeVisible();
-  for (let left = 10; left > 0 && !(await offer('Vase tabs').isVisible()); left -= 1) {
+  for (let left = 10; left > 0 && !(await either.isVisible()); left -= 1) {
     await asked.getByRole('button').last().click();
     await page.waitForTimeout(450);
   }
-  await expect(offer('Vase tabs')).toBeVisible();
+  await expect(either).toBeVisible();
   await page.screenshot({ path: info.outputPath('offer.png'), animations: 'disabled' });
-  await offer('Vase tabs').getByRole('button', { name: 'No' }).click();
-  await expect(offer('Lawn feed')).toBeVisible();
+  // Which of the two is first depends on what has been sent by now.
+  const [no, yes] = (await offer('Vase tabs').isVisible())
+    ? ['Vase tabs', 'Lawn feed']
+    : ['Lawn feed', 'Vase tabs'];
+  await offer(no).getByRole('button', { name: 'No' }).click();
+  await expect(offer(yes)).toBeVisible();
   await page.waitForTimeout(450);
-  await offer('Lawn feed').getByRole('button', { name: 'Yes' }).click();
+  await offer(yes).getByRole('button', { name: 'Yes' }).click();
   await say(page, 'What is one of them called?', 'tab');
   await pick(page, 'Just one amount');
   await pick(page, '1 tab');
