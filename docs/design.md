@@ -33,12 +33,14 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
   there, so they also say what Orbit is for. A new type gets a new button.
 - One that is hidden is an empty, dashed outline, struck through. All brings everything back, or
   hides it all, so two taps show just one.
-- Topics are a row of their own below, once there are two. Picking one shows only that, and picking it again
+- Topics are a row of their own below, from the first one. Picking one shows only that, and picking it again
   shows the rest.
 - Something said of several things at once lists each by name, all chosen. One taken out is dashed and struck
   through, like a hidden type.
 - **Hiding a type never hides that something needs someone:** what is hidden is counted, and says so.
   Nothing stays hidden the next time Orbit is opened.
+
+**What someone can do is always there.** Something that comes and goes with how much there is looks broken.
 
 ## Cards
 

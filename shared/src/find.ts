@@ -3,8 +3,6 @@ import { fromWords } from './past.ts';
 import type { Routine } from './routines.ts';
 import { sentence } from './runningLow.ts';
 
-/** With fewer than this, looking is as quick. */
-export const WORTH_FINDING = 8;
 /** Room for about two lines on a small phone. */
 const MOST_SHOWN = 80;
 /** How much of what comes before the word is kept, so it makes sense. */
