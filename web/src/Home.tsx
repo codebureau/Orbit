@@ -6,7 +6,7 @@ import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
 import { orbit } from '../../shared/src/orbit.ts';
-import { suppliers } from '../../shared/src/past.ts';
+import { type SaidFact, suppliers } from '../../shared/src/past.ts';
 import {
   adviseRoutine,
   dueNow,
@@ -37,12 +37,14 @@ import { ItemsSheet } from './ItemsSheet.tsx';
 import { OneAsk } from './OneAsk.tsx';
 import { Loading, Orbit } from './Orbit.tsx';
 import { OrbitView } from './OrbitView.tsx';
+import { type Checked, OrderSheet } from './OrderSheet.tsx';
 import { Photo, PhotoSheet } from './Photo.tsx';
 import { fetchAhead, keepPhoto, photoAt } from './photos.ts';
 import { ReportSheet } from './ReportSheet.tsx';
 import { RoutineSheet } from './RoutineSheet.tsx';
 import { ScanSheet } from './Scan.tsx';
 import { load, save } from './saved.ts';
+import { takeShared } from './shared.ts';
 import { Store, type View } from './store.ts';
 import { ignoreSecondTap } from './taps.ts';
 import { Way } from './Way.tsx';
@@ -86,6 +88,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const [open, setOpen] = useState<string>();
   const [reporting, setReporting] = useState(false);
   const [adding, setAdding] = useState(false);
+  /** An order email being checked. Empty until its words are pasted. */
+  const [email, setEmail] = useState<{ text?: string }>();
   /** What a barcode is being scanned for. */
   const [scanning, setScanning] = useState<'low' | 'add'>();
   const [listing, setListing] = useState(false);
@@ -124,6 +128,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     store.onSignedOut = onSignedOut;
     return store.start();
   }, [store, onSignedOut]);
+
+  useEffect(() => {
+    takeShared().then((text) => text && setEmail({ text }));
+  }, []);
 
   // It was about the sheet that was open then.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when another opens or this closes
@@ -437,6 +445,48 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       },
       '',
     );
+  }
+
+  /** What someone has checked from an order email. It adds to an order already On its way. */
+  function orderedBy({ items: all, supplier, price, orderedOn, expectedOn }: Checked) {
+    const back: Doing[] = [];
+    const said = all.flatMap(({ id: itemId, order }): Doing[] => {
+      const orderId = order?.id ?? crypto.randomUUID();
+      const facts: SaidFact[] = [
+        ...(supplier ? [{ what: 'supplier' as const, value: supplier }] : []),
+        ...(typeof price === 'number' ? [{ what: 'price' as const, value: price }] : []),
+      ];
+      const dated = !order && orderedOn && orderedOn < today;
+      if (!order) back.push({ kind: 'undoOrdered', itemId, orderId, everyone: false });
+      else {
+        for (const { what, value } of facts) {
+          const was = order[what] ?? null;
+          back.push({ kind: 'fact', itemId, orderId, what, value: was, was: value } as Doing);
+        }
+        if (expectedOn) back.push({ kind: 'expected', itemId, orderId, on: order.expectedOn });
+      }
+      return [
+        ...(order ? [] : [{ kind: 'ordered' as const, itemId, orderId }]),
+        ...(dated
+          ? [
+              {
+                kind: 'fix' as const,
+                fixId: crypto.randomUUID(),
+                about: orderId,
+                fix: { kind: 'dates' as const, orderedOn },
+              },
+            ]
+          : []),
+        ...facts.map((fact) => ({ kind: 'fact' as const, itemId, orderId, ...fact })),
+        ...(expectedOn ? [{ kind: 'expected' as const, itemId, orderId, on: expectedOn }] : []),
+      ];
+    });
+    setEmail(undefined);
+    const services = all.every(({ kind }) => kind === 'service');
+    const did = all.every(({ order }) => order) ? 'Saved' : services ? 'Booked' : 'Ordered';
+    const names = all.map(({ name }) => name);
+    const list = [names.slice(0, -1).join(', '), names.at(-1)].filter(Boolean).join(' and ');
+    act(said, { text: `${did}: ${list}`, undo: () => act(back) }, '');
   }
 
   const comingCard = (item: ComingItem) => (
@@ -929,7 +979,22 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             setAdding(false);
             setScanning('add');
           }}
+          onEmail={() => {
+            setAdding(false);
+            setEmail({});
+          }}
           onClose={() => setAdding(false)}
+        />
+      )}
+      {email && items && (
+        <OrderSheet
+          shared={email.text}
+          items={items}
+          suppliers={suppliers({ id: '' }, items)}
+          today={today}
+          timeZone={household.timeZone}
+          onOrdered={orderedBy}
+          onClose={() => setEmail(undefined)}
         />
       )}
       {scanning && (

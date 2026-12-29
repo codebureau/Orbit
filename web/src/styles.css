@@ -461,6 +461,12 @@ button {
   object-fit: cover;
 }
 
+/* What an email says, so it can be told from what Orbit says. */
+.sheet .said {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
 /* All of it, however tall. */
 .whole {
   display: block;
@@ -611,6 +617,8 @@ button {
 .notice p {
   color: inherit;
   flex: 1 1 9rem;
+  /* So there is room for Undo beside a short one too. */
+  min-width: min(9rem, 60vw);
   display: -webkit-box;
   overflow: hidden;
   margin: 0.75rem 1rem 0.75rem 0;

@@ -106,6 +106,17 @@ built around that moment.
 - It can be typed instead, and works with no connection. What the camera sees is never kept or sent.
 - Orbit never asks an outside service what a Barcode is, because that would tell it what a Household buys.
 
+### Order emails
+
+- A Person hands Orbit the words of an order email, by sharing them from another app or pasting them.
+  Orbit never reads a mailbox.
+- It suggests which Items the order is for, who from, the cost, the day it was Ordered and the day it should
+  come. Nothing is recorded until the Person has seen it, and each can be changed first.
+- What it can't tell for certain is left out. A weekday alone isn't a date, because the email may be old.
+- The cost is all of the order, so it is left out if that covers several Items.
+- For an Item already On its way, it adds to that order rather than making another.
+- The email is read on the phone. It is never kept, sent to the server or put in a log.
+
 ### Notifications
 
 - **Daily summary** at 8am by default; nothing is sent when there is nothing to say.
@@ -171,7 +182,7 @@ a task.
 
 ## Later
 
-Order documents, invitations, permissions, private Items and assigning things to a Person.
+PDFs from suppliers, invitations, permissions, private Items and assigning things to a Person.
 
 ## Not planned
 

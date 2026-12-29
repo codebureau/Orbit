@@ -15,6 +15,10 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
+  if (request.method === 'POST' && url.origin === location.origin && url.pathname === '/share') {
+    event.respondWith(shared(request));
+    return;
+  }
   if (request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname === '/health') return;
   if (request.mode === 'navigate') event.respondWith(page(event));
@@ -126,6 +130,21 @@ async function tell(push, failed, url, options) {
 async function open() {
   const [tab] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   return tab ? tab.focus() : self.clients.openWindow('/');
+}
+
+/**
+ * What another app shared, such as the words of an order email. It is left where only the app on this
+ * phone can read it, and never reaches the server or its log.
+ */
+async function shared(request) {
+  try {
+    const form = await request.formData();
+    const text = ['title', 'text', 'url'].map((name) => form.get(name) ?? '').join('\n');
+    await (await caches.open('orbit-shared')).put('/shared', new Response(text));
+    return Response.redirect('/?shared', 303);
+  } catch {
+    return Response.redirect('/', 303);
+  }
 }
 
 /** The newest page if the server answers soon, otherwise the copy. */
