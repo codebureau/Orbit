@@ -872,6 +872,48 @@ button {
   color: var(--ink-soft);
 }
 
+/* Saying of several at once what they are to do with. */
+.sort {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.sort:not(:has(button)) {
+  display: none;
+}
+
+.sort > .chip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  text-align: start;
+}
+
+.sorted {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sorted:empty {
+  display: none;
+}
+
+/* The one thing in here to answer, among what is only listed. */
+.sort .card {
+  background: var(--paper);
+}
+
+.sort .row .chip[aria-pressed="false"] {
+  border: 1.5px dashed var(--ring);
+  background: none;
+  color: var(--ink-soft);
+  text-decoration: line-through;
+}
+
 /* Why it was found, when its name doesn't say. */
 .fact .because {
   flex-basis: 100%;
