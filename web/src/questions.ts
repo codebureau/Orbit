@@ -1,5 +1,5 @@
 import type { Item } from '../../shared/src/api.ts';
-import { duration, sentence } from '../../shared/src/runningLow.ts';
+import { duration, LASTS_DAYS, sentence } from '../../shared/src/runningLow.ts';
 import { SOON_CHOICES } from '../../shared/src/suggest.ts';
 
 // Questions asked in more than one place.
@@ -38,6 +38,11 @@ export const leftChoices = (orderLasts: number) => [
 const lengths = (days: number[]) =>
   days.map((value) => ({ value, label: sentence(duration(value)) }));
 export const ORDER_LASTS = lengths([14, 30, 60, 90]);
+/** Roughly, from the day someone noticed. */
+export const LASTS = LASTS_DAYS.map((value) => ({
+  value,
+  label: value === 3 ? 'A few days' : sentence(duration(value)),
+}));
 export const SOON = lengths(SOON_CHOICES);
 export const EVERY = lengths([30, 90, 180, 365]);
 export const PACKS = [1, 2, 3, 4, 6].map((value) => ({ value, label: String(value) }));

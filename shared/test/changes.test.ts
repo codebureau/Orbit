@@ -181,3 +181,13 @@ test('putting something right shows at once, and leaves everything else alone', 
   expect(fix('tea', { kind: 'rename', name: ' Green  tea ' })?.name).toBe('Green tea');
   expect(fix('tea', { kind: 'rename', name: ' ' })?.name).toBe('Tea');
 });
+
+test('a day given for one report is not how long it usually lasts', () => {
+  const lasts = (days: number): Change => ({ ...base, kind: 'lasts', lowId: 'low', days });
+  expect(after([tea], report, lasts(14))).toMatchObject([
+    { usualDays: 14, low: { lastsDays: 14 } },
+  ]);
+  expect(after([tea], report, lasts(31))).toMatchObject([
+    { usualDays: tea.usualDays, low: { lastsDays: 31 } },
+  ]);
+});

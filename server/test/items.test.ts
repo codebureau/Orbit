@@ -437,3 +437,15 @@ test('nothing in another Household can be seen or changed', async () => {
   }
   expect(everything()).toEqual(before);
 });
+
+test('the day it is needed by is kept, and is not the usual timing next time', async () => {
+  const item = await add('Cat treatment');
+  const low = only(await report(item)).low?.id;
+  await send('PUT', `/running-low/${low}/lasts`, { days: 14, ago: 0 });
+  await send('PUT', `/running-low/${low}/lasts`, { days: 31, ago: 0 });
+  const again = await send('PUT', `/running-low/${low}/lasts`, { days: 31, ago: 0 });
+  expect(only(again).low?.lastsDays).toBe(31);
+  await send('PUT', `/running-low/${low}/got-it`, { ago: 0 });
+  clock = new Date('2026-04-10T01:00:00Z');
+  expect(only(await report(item)).low?.lastsDays).toBe(7);
+});

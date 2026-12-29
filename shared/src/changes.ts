@@ -6,7 +6,7 @@ import { cleanName, sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
 import { type Facts, MOST_PAST, type Past, type SaidFact } from './past.ts';
 import type { Once, Part, Remind, Routine } from './routines.ts';
-import { FIRST_LASTS_DAYS } from './runningLow.ts';
+import { FIRST_LASTS_DAYS, saidADay } from './runningLow.ts';
 import { afterCounting, afterGetting, afterSaying, arrivedAbout, isOneOff } from './supply.ts';
 
 interface Kept {
@@ -333,7 +333,12 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
     case 'lasts':
       return edit((item) =>
         item.low?.id === change.lowId
-          ? { ...item, usualDays: change.days, low: { ...item.low, lastsDays: change.days } }
+          ? {
+              ...item,
+              // A day given once says nothing about how long it usually lasts.
+              ...(!saidADay({ lastsDays: change.days }) && { usualDays: change.days }),
+              low: { ...item.low, lastsDays: change.days },
+            }
           : item,
       );
     case 'gotIt':

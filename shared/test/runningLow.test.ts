@@ -41,7 +41,7 @@ test('days are named the way people say them', () => {
 });
 
 // Monday 2 March 2026, cat litter, 3-day Lead time.
-const low = { noticedOn: '2026-03-02', lastsDays: 6 };
+const low = { noticedOn: '2026-03-01', lastsDays: 7 };
 
 test('says when to order and when it runs out', () => {
   expect(advise(low, 3, '2026-03-02')).toEqual({
@@ -61,7 +61,9 @@ test('says plainly when an order can no longer arrive in time', () => {
   expect(advise(low, 7, '2026-03-07').detail).toMatch(/^Probably runs out tomorrow\./);
   expect(late.detail).toBe('Runs out about Sunday. Buy it locally, or order today.');
   // Too late from the moment it was noticed.
-  expect(advise({ ...low, lastsDays: 3 }, 7, '2026-03-02').headline).toBe(late.headline);
+  expect(advise({ noticedOn: '2026-03-02', lastsDays: 3 }, 7, '2026-03-02').headline).toBe(
+    late.headline,
+  );
 });
 
 test('never claims it has run out, only that it probably has', () => {
@@ -105,4 +107,31 @@ test('a length of time is said the way people say it', () => {
     '12 weeks',
     'a year',
   ]);
+});
+
+test('a day someone gave is said as that day, and ordering follows from it', () => {
+  // The last tablet was given on Friday 20 February, and the next is due on 20 March.
+  const given = { noticedOn: '2026-02-20', lastsDays: 28 };
+  expect(advise(given, 3, '2026-02-20')).toEqual({
+    neededBy: '2026-03-20',
+    actBy: '2026-03-17',
+    soon: false,
+    headline: 'order by Tue 17 Mar',
+    detail: 'Needed by Fri 20 Mar. Usually takes about 3 days to arrive.',
+  });
+  // With a month's notice it is brought up that same day.
+  expect(advise(given, 3, '2026-02-20', false, 30).soon).toBe(true);
+  expect(advise(given, null, '2026-02-20').headline).toBe('needed by Fri 20 Mar');
+  expect(advise(given, 3, '2026-03-18')).toMatchObject({
+    headline: 'too late to arrive in time',
+    detail: 'Needed by Friday. Buy it locally, or order today.',
+  });
+  expect(advise(given, 3, '2026-03-22')).toMatchObject({
+    headline: 'was needed by Fri 20 Mar',
+    detail: 'Buy it locally, or order today.',
+  });
+  expect(advise(given, 0, '2026-03-22').detail).toBe('Buy it today.');
+  // Nobody gave the day of an estimate.
+  expect(advise(given, 3, '2026-03-22', true).headline).toBe('may have run out');
+  expect(advise(given, 3, '2026-02-20', true).detail).toContain('Estimated to run out');
 });

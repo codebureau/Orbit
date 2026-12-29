@@ -1,5 +1,10 @@
 import { type FormEvent, useState } from 'react';
-import { type Answers, LONGEST_ORDER_DAYS, PACK_LENGTH } from '../../shared/src/answers.ts';
+import {
+  type Answers,
+  LONGEST_ORDER_DAYS,
+  MOST_SOON_DAYS,
+  PACK_LENGTH,
+} from '../../shared/src/answers.ts';
 import type { Item } from '../../shared/src/api.ts';
 import { dayName, daysFrom } from '../../shared/src/dates.ts';
 import { duration, sentence } from '../../shared/src/runningLow.ts';
@@ -298,9 +303,10 @@ function stepsFor(
       fact: 'Orbit brings it up',
       known: `${sentence(duration(soonDays(item)))} ahead`,
       ask: (
-        <Choices
+        <HowLong
           label="How long before it needs ordering should Orbit bring it up?"
           options={SOON}
+          most={MOST_SOON_DAYS}
           chosen={soonDays(item)}
           onChoose={(value) =>
             say(
@@ -350,9 +356,11 @@ interface AnswerProps<T> {
 interface HowLongProps extends AnswerProps<number> {
   label: string;
   options: { value: number; label: string }[];
+  /** The longest that can be said, in days. */
+  most?: number;
 }
 
-function HowLong({ label, options, chosen, onChoose }: HowLongProps) {
+function HowLong({ label, options, most = LONGEST_ORDER_DAYS, chosen, onChoose }: HowLongProps) {
   const [other, setOther] = useState(false);
   const [unit, setUnit] = useState(7);
 
@@ -382,7 +390,7 @@ function HowLong({ label, options, chosen, onChoose }: HowLongProps) {
           inputMode="numeric"
           required
           min={1}
-          max={Math.floor(LONGEST_ORDER_DAYS / unit)}
+          max={Math.floor(most / unit)}
           // biome-ignore lint/a11y/noAutofocus: it replaces the button just tapped to ask for it
           autoFocus
         />

@@ -1,6 +1,6 @@
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
-import { type Clock, dayName, daysFrom } from '../../shared/src/dates.ts';
+import { addDays, type Clock, dayName, daysFrom } from '../../shared/src/dates.ts';
 import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
 import { lastFrom, type SaidFact } from '../../shared/src/past.ts';
 import {
@@ -10,7 +10,12 @@ import {
   type Routine,
   routineStanding,
 } from '../../shared/src/routines.ts';
-import { type Advice, duration } from '../../shared/src/runningLow.ts';
+import {
+  type Advice,
+  duration,
+  LONGEST_LASTS_DAYS,
+  saidADay,
+} from '../../shared/src/runningLow.ts';
 import { oneOffBy, standing, usually } from '../../shared/src/supply.ts';
 import { type Asked, Asks } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
@@ -21,13 +26,8 @@ import { Note } from './Note.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
 import { ByAsk } from './OneOff.tsx';
 import { factAsks } from './OrderFacts.tsx';
-import { DUE_LABEL, LEFT_LABEL, leadQuestion, leftChoices } from './questions.ts';
-
-const LASTS = [
-  { value: 3, label: 'A few days' },
-  { value: 7, label: 'A week' },
-  { value: 14, label: 'Two weeks' },
-];
+import { DUE_LABEL, LASTS, LEFT_LABEL, leadQuestion, leftChoices } from './questions.ts';
+import { Way } from './Way.tsx';
 
 /** `low` is null if nobody has noticed, and this is only an estimate. */
 export type NeedingItem = Item & { advice: Advice };
@@ -155,6 +155,8 @@ interface NeedingProps extends Common {
   item: NeedingItem;
   today: string;
   onLasts: (days: number) => void;
+  /** It is needed again and again, so a Routine can say when. */
+  onRegular: () => void;
   /** What there is will last this long, so the estimate was wrong. */
   onLeft: (days: number) => void;
   /** The same, for something a Routine uses. */
@@ -167,6 +169,7 @@ export function NeedingCard({
   item,
   today,
   onLasts,
+  onRegular,
   onLeft,
   onCount,
   onLead,
@@ -191,16 +194,12 @@ export function NeedingCard({
       questions={
         <>
           {open && item.low && (
-            <Choices
-              label={
-                service
-                  ? 'How long can it wait from when you noticed?'
-                  : 'How long will it last from when you noticed?'
-              }
-              options={LASTS}
-              chosen={item.low.lastsDays}
-              onChoose={onLasts}
-            />
+            <LastsAsk low={item.low} service={service} today={today} onLasts={onLasts} />
+          )}
+          {open && item.low && saidADay(item.low) && !service && !item.uses?.length && (
+            <Way hint="Orbit can work out each day" onGo={onRegular}>
+              Is it for something regular?
+            </Way>
           )}
           {open && !item.low && service && (
             <DayAsk
@@ -245,6 +244,56 @@ export function NeedingCard({
           </button>
         </>
       }
+    />
+  );
+}
+
+const A_DAY = 0;
+
+/** Roughly how long it will last, or the very day it is needed. */
+function LastsAsk({
+  low,
+  service,
+  today,
+  onLasts,
+}: Pick<NeedingProps, 'today' | 'onLasts'> & {
+  low: NonNullable<Item['low']>;
+  service: boolean;
+}) {
+  const [asking, setAsking] = useState(false);
+  const { noticedOn, lastsDays } = low;
+  const day = saidADay(low) ? addDays(noticedOn, lastsDays) : undefined;
+  if (asking) {
+    const first = addDays(noticedOn, 1);
+    return (
+      <DayAsk
+        label="Which day is it needed by?"
+        from={today > first ? today : first}
+        to={addDays(noticedOn, LONGEST_LASTS_DAYS)}
+        chosen={day}
+        onChoose={(on) => {
+          setAsking(false);
+          onLasts(daysFrom(noticedOn, on));
+        }}
+      />
+    );
+  }
+  return (
+    <Choices
+      label={
+        service
+          ? 'How long can it wait from when you noticed?'
+          : 'How long will it last from when you noticed?'
+      }
+      options={[
+        ...LASTS,
+        {
+          value: A_DAY,
+          label: day ? `Needed by ${dayName(day, today)}` : 'Needed by a certain day',
+        },
+      ]}
+      chosen={day ? A_DAY : lastsDays}
+      onChoose={(days) => (days === A_DAY ? setAsking(true) : onLasts(days))}
     />
   );
 }

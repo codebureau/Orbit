@@ -10,7 +10,7 @@ import {
 import { addDays, type DateOnly, todayIn } from '../../shared/src/dates.ts';
 import { type Facts, MOST_PAST, type Past } from '../../shared/src/past.ts';
 import type { Away } from '../../shared/src/routines.ts';
-import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
+import { FIRST_LASTS_DAYS, LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { arrivedAbout, type SupplyEvent, supplyFrom } from '../../shared/src/supply.ts';
 import type { Db } from './db.ts';
 import { FINISHED } from './finished.ts';
@@ -70,7 +70,7 @@ export function itemsOf(
          low.id AS low_id, low.noticed_on, low.lasts_days,
          item_order.id AS order_id, item_order.ordered_on, item_order.expected_on,
          (SELECT lasts_days FROM running_low
-          WHERE item_id = item.id AND undone_at IS NULL
+          WHERE item_id = item.id AND undone_at IS NULL AND lasts_days IN (${LASTS_DAYS})
           ORDER BY reported_at DESC, rowid DESC LIMIT 1) AS usual_days,
          (SELECT json_group_object(question, value) FROM item_answer
           WHERE item_id = item.id) AS answers

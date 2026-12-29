@@ -71,6 +71,9 @@ export function Steps({
     steps.find(({ id }) => id === changing) ??
     steps.find(({ id, known }) => !known && !skipped.includes(id));
 
+  /** Still to be asked, so nobody has to go through the rest to find one. */
+  const rest = steps.filter(({ id, known }) => id !== step?.id && !known && !skipped.includes(id));
+
   // The button just used has gone, so carry on from the next question, or the top when done.
   const at = step?.id;
   const was = useRef(at);
@@ -110,6 +113,18 @@ export function Steps({
             {changing ? 'Leave it as it is' : 'Skip'}
           </button>
         </div>
+      )}
+      {!only && rest.length > 0 && (
+        <fieldset className="choices">
+          <legend>You can also say</legend>
+          <div className="row">
+            {rest.map(({ id, fact }) => (
+              <button key={id} className="chip" type="button" onClick={() => setChanging(id)}>
+                {fact}
+              </button>
+            ))}
+          </div>
+        </fieldset>
       )}
       {steps
         .filter(({ id, known }) => !only && id !== at && (known || skipped.includes(id)))

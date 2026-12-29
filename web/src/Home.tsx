@@ -109,7 +109,9 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const [only, setOnly] = useState<'note' | 'photo'>();
   /** The Item whose photo is showing. */
   const [seeing, setSeeing] = useState<string>();
-  const [aboutRoutine, setAboutRoutine] = useState<Pick<Routine, 'id' | 'name'>>();
+  const [aboutRoutine, setAboutRoutine] = useState<
+    Pick<Routine, 'id' | 'name'> & { start?: { itemId: string; on: string } }
+  >();
   /** What has happened, to one Item or Routine or to everything. */
   const [history, setHistory] = useState<{ of?: { id: string; name: string } }>();
   const [notice, setNotice] = useState<Notice>();
@@ -513,6 +515,14 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     );
   }
 
+  /** Sets up the Routine that uses it, or carries on with the one of the same name. */
+  function regular({ id: itemId, name, advice }: NeedingItem) {
+    const known = routines.find((one) => sameName(one.name, name));
+    const routineId = known?.id ?? crypto.randomUUID();
+    if (!known) store.do({ kind: 'addRoutine', routineId, name });
+    setAboutRoutine({ id: routineId, name, start: { itemId, on: advice.neededBy } });
+  }
+
   const comingCard = (item: ComingItem) => (
     <ComingCard
       key={item.id}
@@ -604,6 +614,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
         onLasts={(days) =>
           item.low && act({ kind: 'lasts', itemId: item.id, lowId: item.low.id, days })
         }
+        onRegular={() => regular(item)}
         onLeft={(days) =>
           act({ kind: 'left', itemId: item.id, checkId: crypto.randomUUID(), days })
         }
@@ -951,6 +962,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           clock={clock}
           items={items ?? []}
           only={only}
+          start={aboutRoutine?.start}
           onDo={(change) => store.do({ ...change, routineId: shownRoutine.id })}
           onItem={(itemId, change) => store.do({ ...change, itemId })}
           onNewItem={newItem}

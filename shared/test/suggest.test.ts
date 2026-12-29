@@ -91,7 +91,7 @@ test('it is offered earlier after two of the last three came too late, though no
         [3, 'ranOut'],
         [3, 'ranOut'],
       ],
-      { soon: 21 },
+      { soon: 30 },
     ),
   ).toBeUndefined();
 });

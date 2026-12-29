@@ -3,6 +3,16 @@ import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
 /** Used the first time an Item is Running low. After that, what the Person said last time. */
 export const FIRST_LASTS_DAYS = 7;
 
+/** What is offered for how long it will last: a few days, a week, two weeks. */
+export const LASTS_DAYS = [3, 7, 14];
+
+/** The longest from noticing to the day it is Needed by. */
+export const LONGEST_LASTS_DAYS = 365;
+
+/** A Person gave the day it is Needed by, rather than about how long it will last. */
+export const saidADay = ({ lastsDays }: Pick<RunningLow, 'lastsDays'>) =>
+  !LASTS_DAYS.includes(lastsDays);
+
 /** How long before its Act by date something is brought up, unless someone has said otherwise. */
 export const SOON_DAYS = 7;
 
@@ -42,13 +52,14 @@ export function advise(
   const estimated = estimate !== false;
   const why = typeof estimate === 'string' ? estimate : undefined;
   const neededBy = addDays(low.noticedOn, low.lastsDays);
+  const byDay = !estimated && saidADay(low) ? `needed by ${dayName(neededBy, today)}` : undefined;
   const actBy = leadDays === null ? undefined : addDays(neededBy, -leadDays);
   const soon = daysFrom(today, actBy ?? neededBy) < soonDays;
   const runsOut =
     why ??
     (estimated
       ? `Estimated to run out ${about(neededBy, today)}.`
-      : `${sentence(willRunOut(neededBy, today))}.`);
+      : `${sentence(byDay ?? willRunOut(neededBy, today))}.`);
   const say = (headline: string, detail: string): Advice => ({
     neededBy,
     actBy,
@@ -59,6 +70,8 @@ export function advise(
   });
 
   if (daysFrom(today, neededBy) < 0) {
+    if (byDay)
+      return say(`was ${byDay}`, `Buy it ${leadDays === 0 ? 'today' : 'locally, or order today'}.`);
     const headline = estimated ? 'may have run out' : 'probably run out';
     const expected =
       why ?? `${estimated ? 'Estimated' : 'Expected'} to run out ${dayName(neededBy, today)}.`;
@@ -68,7 +81,7 @@ export function advise(
   if (leadDays === null || actBy === undefined) {
     return estimated
       ? say(`may run out ${about(neededBy, today)}`, why ?? 'That is an estimate.')
-      : say(willRunOut(neededBy, today), '');
+      : say(byDay ?? willRunOut(neededBy, today), '');
   }
   if (leadDays === 0) return say(`buy ${by(actBy, today)}`, runsOut);
   if (daysFrom(today, actBy) < 0) {
