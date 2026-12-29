@@ -111,6 +111,61 @@ test('each type can be hidden, which never hides that something needs someone', 
   await expect(show(page, 'All')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('All hides everything too, so one more tap shows just one', async ({ page }) => {
+  await open(page);
+  await show(page, 'All').click();
+  await expect(sky(page).getByRole('button')).toHaveCount(0);
+  await expect(page.getByText(/^\d+ hidden, and .* needs? you\.$/)).toBeVisible();
+  await page.waitForTimeout(450);
+  await show(page, 'Repeats').click();
+  await expect(
+    sky(page)
+      .getByRole('button', { name: /repeats/ })
+      .first(),
+  ).toBeVisible();
+  await expect(sky(page).getByRole('button', { name: /to buy/ })).toHaveCount(0);
+  await page.waitForTimeout(450);
+  await show(page, 'All').click();
+  await expect(
+    sky(page)
+      .getByRole('button', { name: /to buy/ })
+      .first(),
+  ).toBeVisible();
+});
+
+for (const where of ['Orbit', 'Everything']) {
+  test(`the buttons stay where they are in ${where}, even scrolled`, async ({ page }) => {
+    await open(page);
+    if (where === 'Everything') {
+      await page.getByRole('button', { name: /^Everything/ }).click();
+      await page.waitForTimeout(450); // Once it has slid up.
+    }
+    const within = (where === 'Orbit' ? page : sheet(page)).getByRole('group', {
+      name: 'Show',
+      exact: true,
+    });
+    const places = () =>
+      within.getByRole('button').evaluateAll((all) =>
+        all.map((one) => {
+          const { left, top } = one.getBoundingClientRect();
+          return [Math.round(left), Math.round(top)];
+        }),
+      );
+    const still = await places();
+    await page.setViewportSize({ width: 320, height: 520 });
+    await page.mouse.move(160, 400);
+    await page.mouse.wheel(0, 60);
+    await page.waitForTimeout(200);
+    const before = await places();
+    expect(before).not.toEqual(still);
+    for (const name of ['All', 'Once', 'Once', 'All', 'To buy', 'Repeats', 'All']) {
+      await within.getByRole('button', { name, exact: true }).click();
+      expect(await places()).toEqual(before);
+      await page.waitForTimeout(450);
+    }
+  });
+}
+
 test('Everything puts what a Routine uses under it, and can hide types too', async ({
   page,
 }, info) => {

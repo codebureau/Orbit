@@ -31,7 +31,8 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 - **The same symbol and word everywhere:** on its card, in Everything and in Orbit.
 - **Every type has a button that shows or hides it,** in Orbit and in Everything. All of them are always
   there, so they also say what Orbit is for. A new type gets a new button.
-- One that is hidden is an empty, dashed outline, struck through. All brings everything back.
+- One that is hidden is an empty, dashed outline, struck through. All brings everything back, or
+  hides it all, so two taps show just one.
 - Topics are a row of their own below, once there are two. Picking one shows only that, and picking it again
   shows the rest.
 - Something said of several things at once lists each by name, all chosen. One taken out is dashed and struck
@@ -84,5 +85,7 @@ anything here that belongs in it moves there.
 
 - Light and dark, 320 px wide, and text at twice the size.
 - A thumb needs 44 px, even where what it taps looks smaller.
+- **A button never moves because of what was tapped.** What says something new has its room kept, choosing
+  one doesn't make it wider, and what is below getting shorter doesn't pull the buttons down.
 - Nothing is said by colour alone.
 - Movement explains where something went, and respects reduced-motion settings.

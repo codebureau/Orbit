@@ -96,7 +96,7 @@ test('a few are said at once, less any taken out, and can be undone', async ({ p
     ).toBeLessThanOrEqual(0);
   }
   await page.waitForTimeout(450);
-  await pick(page, 'Yes, the rest');
+  await pick(page, 'Yes');
   await expect(sheet(page).getByText('3 things are now to do with Music.')).toBeVisible();
   await page.screenshot({ path: info.outputPath('done.png'), animations: 'disabled' });
   const said = { care: 'Music', oil: 'Music', strings: 'Music', stand: 'Music' };

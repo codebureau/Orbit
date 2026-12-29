@@ -47,33 +47,6 @@ export function Sort({ all, onTopic }: Props) {
 
   return (
     <div className="sort">
-      <div className="sorted" role="status">
-        {done && (
-          <>
-            <span>
-              {done.needs.length === 1 ? '1 thing is' : `${done.needs.length} things are`} now to do
-              with {done.topic}.
-            </span>
-            <button
-              className="chip"
-              type="button"
-              onClick={() => {
-                const now = [...all.items, ...all.routines];
-                for (const [was] of done.needs) {
-                  const one = now.find(({ id }) => id === was?.id);
-                  // Unless someone has said something else since.
-                  if (one && sameName(topicOf(one, all) ?? '', done.topic)) onTopic(one, null);
-                }
-                setDone(undefined);
-                setOpen(false);
-                setAsked(undefined);
-              }}
-            >
-              Undo
-            </button>
-          </>
-        )}
-      </div>
       {offer && !open && (
         <button className="chip" type="button" aria-expanded={false} onClick={() => setOpen(true)}>
           {offer.needs.length} things look like {offer.topic}
@@ -109,17 +82,15 @@ export function Sort({ all, onTopic }: Props) {
             </div>
           </fieldset>
           <div className="row">
-            {asked.out.length < needs.length && (
-              <button
-                className="primary"
-                type="button"
-                onClick={() => answer(needs.filter(([one]) => one && !asked.out.includes(one.id)))}
-              >
-                {asked.out.length > 0 ? 'Yes, the rest' : 'Yes'}
-              </button>
-            )}
+            <button
+              className="primary"
+              type="button"
+              onClick={() => answer(needs.filter(([one]) => one && !asked.out.includes(one.id)))}
+            >
+              Yes
+            </button>
             <button className="chip" type="button" onClick={() => answer([])}>
-              {asked.out.length > 0 ? 'None of them' : 'No'}
+              No
             </button>
             <button
               className="quiet"
@@ -134,6 +105,34 @@ export function Sort({ all, onTopic }: Props) {
           </div>
         </div>
       )}
+      {/* Below, so the next question is where the last one was. */}
+      <div className="sorted" role="status">
+        {done && (
+          <>
+            <span>
+              {done.needs.length === 1 ? '1 thing is' : `${done.needs.length} things are`} now to do
+              with {done.topic}.
+            </span>
+            <button
+              className="chip"
+              type="button"
+              onClick={() => {
+                const now = [...all.items, ...all.routines];
+                for (const [was] of done.needs) {
+                  const one = now.find(({ id }) => id === was?.id);
+                  // Unless someone has said something else since.
+                  if (one && sameName(topicOf(one, all) ?? '', done.topic)) onTopic(one, null);
+                }
+                setDone(undefined);
+                setOpen(false);
+                setAsked(undefined);
+              }}
+            >
+              Undo
+            </button>
+          </>
+        )}
+      </div>
     </div>
   );
 }
