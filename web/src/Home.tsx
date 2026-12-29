@@ -108,6 +108,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   /** Types not shown in the Orbit view, and in Everything. Never kept, so nothing stays hidden. */
   const [hidden, setHidden] = useState<Type[]>([]);
   const [unlisted, setUnlisted] = useState<Type[]>([]);
+  /** What Everything is being looked through for. */
+  const [words, setWords] = useState('');
   /** The last Item someone here said had arrived. */
   const [cameLast, setCameLast] = useState<string>();
   /** The Item whose sheet is open. */
@@ -650,7 +652,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   /** Going through many of them, each leads back to the list. */
   function leaveList(id?: string) {
     setListing(false);
-    setPlace(compact || unlisted.length > 0 ? { id } : undefined);
+    setPlace(compact || unlisted.length > 0 || words ? { id } : undefined);
   }
   function closeAbout() {
     setOnly(undefined);
@@ -661,6 +663,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   }
   function openList() {
     setUnlisted([]);
+    setWords('');
     setListing(true);
   }
   function closeList() {
@@ -958,6 +961,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           hidden={unlisted}
           onHide={setUnlisted}
           unseen={unseen(unlisted)}
+          words={words}
+          onWords={setWords}
           compact={compact}
           onCompact={changeCompact}
           onHistory={() => {

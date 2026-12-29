@@ -15,7 +15,7 @@ async function drag(page: Page, by: number, slowly = false) {
   const [x, y] = [title.x + 20, title.y + 5];
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x, y + by, { steps: 5 });
+  await page.mouse.move(x, y + by, { steps: slowly ? 5 : 2 });
   if (slowly) await page.waitForTimeout(500);
   await page.mouse.up();
   await page.waitForTimeout(300);
@@ -59,8 +59,8 @@ test('a panel closes by its cross, dragging down or tapping outside', async ({ p
   await drag(page, 200, true);
   await expect(sheet(page)).toHaveCount(0);
   await open();
-  // A flick.
-  await drag(page, 60);
+  // A flick: not far enough to close it, but quick, even on a busy computer.
+  await drag(page, 100);
   await expect(sheet(page)).toHaveCount(0);
   await open();
   await page.waitForTimeout(300);

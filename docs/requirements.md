@@ -176,6 +176,9 @@ a task.
 - **What belongs together is shown together.** An Item that only one Routine uses is its moon in Orbit,
   and is under it in Everything. Picking either shows both.
 - **Each type can be shown or hidden,** in Orbit and in Everything: to buy, Service, done once and repeats.
+- **Anything can be found by what someone remembers of it:** its name, its Note, what is bought, where it
+  is from, or who it is for. If the name doesn't say why it was found, the line that does is shown. It is
+  looked for on the phone, so it works offline. It appears once there is enough to look through.
 - **One thumb, one tap.** The likely next action is on the card. Detail opens in place or slides up
   from the bottom, rather than going to another page.
 - **Choices before typing.** Offer "a few days, a week, two weeks" before a date picker.
