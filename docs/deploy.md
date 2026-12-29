@@ -74,8 +74,8 @@ with them, and only the port Orbit is on.
 1. In Tailscale's admin console, open **Access controls**. **A rule whose `src` is `*` includes people you
    share with, so it lets them reach everything on the server.** In each one, change `"*"` to
    `"autogroup:member", "autogroup:tagged"`, which is only your own devices.
-2. Add a rule for them, with the port in the address `deploy\deploy https` printed, or 443 if it has none:
-   `{ "src": ["autogroup:shared"], "dst": ["*"], "ip": ["tcp:443"] }`
+2. Add a rule for them, with the port in the address `deploy\deploy https` printed:
+   `{ "src": ["autogroup:shared"], "dst": ["*"], "ip": ["tcp:8460"] }`
 3. Save, and check that your own phone still opens Orbit.
 4. On the **Machines** page, choose **Share** for the server and send them the link. They install Tailscale,
    make an account and accept.
