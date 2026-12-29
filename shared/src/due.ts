@@ -10,7 +10,7 @@ export function adviseDue(
   low: RunningLow,
   leadDays: number | null,
   today: DateOnly,
-  oneOff = false,
+  oneOff = Boolean(low.neededOn),
 ): Advice {
   const neededBy = addDays(low.noticedOn, low.lastsDays);
   const actBy = leadDays === null ? undefined : addDays(neededBy, -leadDays);

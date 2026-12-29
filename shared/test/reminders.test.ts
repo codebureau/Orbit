@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Item } from '../src/api.ts';
-import { addDays, instantOf } from '../src/dates.ts';
+import { instantOf } from '../src/dates.ts';
 import { askArrived } from '../src/onItsWay.ts';
 import { dueNow, nudge, ownReminders, routinesInSummary, summary } from '../src/reminders.ts';
 import type { Routine } from '../src/routines.ts';
@@ -43,10 +43,7 @@ const item = (name: string, lastsDays: number | null, leadDays: number | null = 
   pack: null,
   packs: null,
   supply: null,
-  low:
-    lastsDays === null
-      ? null
-      : { id: `low ${name}`, noticedOn: addDays(today, lastsDays - 7), lastsDays: 7 },
+  low: lastsDays === null ? null : { id: `low ${name}`, noticedOn: today, lastsDays },
   order: null,
 });
 

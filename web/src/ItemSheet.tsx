@@ -255,6 +255,7 @@ function stepsFor(
   const lasts: Step = {
     id: 'orderLasts',
     fact: 'An order lasts about',
+    about: 'How long an order lasts',
     known: known(orderLasts, duration),
     ask: (
       <HowLong
@@ -289,6 +290,7 @@ function stepsFor(
     {
       id: 'lead',
       fact: leadDays === 0 ? 'You buy it' : 'It arrives in about',
+      about: 'How long it takes to arrive',
       known: known(leadDays, (days) => (days === 0 ? 'locally' : duration(days))),
       ask: (
         <Choices
@@ -320,6 +322,7 @@ function stepsFor(
     {
       id: 'pack',
       fact: 'You buy',
+      about: 'What you usually buy',
       known: pack ?? undefined,
       ask: (
         <Pack

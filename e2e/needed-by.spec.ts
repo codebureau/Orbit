@@ -28,7 +28,7 @@ test('something can be needed by a certain day, with a month’s notice', async 
   await expect(sheet(page).getByRole('group', { name: 'You can also say' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('also.png'), animations: 'disabled' });
   await fits(page);
-  await pick(page, 'It arrives in about');
+  await pick(page, 'How long it takes to arrive');
   await pick(page, 'A few days');
   await wait(page);
   await sheet(page)
@@ -60,9 +60,12 @@ test('something can be needed by a certain day, with a month’s notice', async 
   const feed = card(page, 'Plant feed');
   await wait(page);
   await feed.getByRole('button', { name: 'Needed by a certain day' }).click();
-  await feed.getByLabel('Which day is it needed by?').fill(day(31));
+  await expect(feed.getByLabel('Which day is it needed by?')).toBeFocused();
+  await feed.getByLabel('Which day is it needed by?').fill(day(14));
   await feed.getByRole('button', { name: 'Save' }).click();
+  // Two weeks away, and still a day.
   await expect(feed).toContainText(/Order by/i);
+  await expect(feed).toContainText('Needed by');
   await expect(feed.getByRole('button', { name: /^Needed by / })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -72,6 +75,12 @@ test('something can be needed by a certain day, with a month’s notice', async 
   await page.waitForLoadState('networkidle');
   await page.reload();
   await expect(feed).toContainText('Needed by');
+  // At large text, nothing in the card is cut off.
+  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+  await feed.getByRole('button', { name: 'Change: Plant feed' }).click();
+  await expect(feed.getByRole('button', { name: /^Is it for something regular/ })).toBeVisible();
+  const [inside, across] = await feed.evaluate((it) => [it.scrollWidth, it.clientWidth]);
+  expect(inside).toBeLessThanOrEqual(across ?? 0);
 });
 
 test('from there, a Routine that uses it can say each day', async ({ page }, info) => {
@@ -82,10 +91,25 @@ test('from there, a Routine that uses it can say each day', async ({ page }, inf
   await pick(page, 'Always the same');
   await pick(page, 'Every month');
   // The day already given is offered.
-  await expect(sheet(page).getByLabel('When is it next?')).toHaveValue(day(31));
+  await expect(sheet(page).getByLabel('When is it next?')).toHaveValue(day(14));
   await pick(page, 'Save');
-  await expect(sheet(page).getByRole('button', { name: /^It uses/ })).toContainText('Plant feed');
+  await expect(sheet(page).getByRole('button', { name: /^It uses/ })).toContainText(
+    'Plant feed, once you say how much',
+  );
   await page.screenshot({ path: info.outputPath('routine.png'), animations: 'disabled' });
   await fits(page);
   await page.waitForLoadState('networkidle');
+});
+
+test('one already set up is asked whether it uses it, not taken to', async ({ page }) => {
+  await page.goto('/');
+  const feed = card(page, 'Plant feed').filter({ hasText: 'order by' });
+  await feed.getByRole('button', { name: 'Change: Plant feed' }).click();
+  await feed.getByRole('button', { name: /^Is it for something regular/ }).click();
+  await expect(
+    sheet(page).getByRole('group', { name: 'Does it use up something you buy?' }),
+  ).toBeVisible();
+  await pick(page, 'Plant feed');
+  await expect(sheet(page).getByRole('button', { name: /^It uses/ })).toContainText('once you say');
+  await pick(page, 'Close');
 });

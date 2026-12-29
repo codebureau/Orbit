@@ -6,6 +6,8 @@ import { Way } from './Way.tsx';
 export interface Step {
   id: string;
   fact: string;
+  /** What it is about, where `fact` needs an answer after it to make sense. */
+  about?: string;
   known?: string;
   /** Shows what is known, instead of words. */
   picture?: ReactNode;
@@ -18,6 +20,8 @@ interface Props {
   plan: string;
   /** Only this one, from somewhere it can be seen. Answering it, or leaving it, goes back there. */
   only?: string;
+  /** The one to begin with. The rest follow as usual. */
+  first?: string;
   /** `answered` is to be called with each answer, so the next question can follow. */
   steps: (answered: () => void) => Step[];
   onHistory: () => void;
@@ -37,6 +41,7 @@ export function Steps({
   title,
   plan,
   only,
+  first,
   steps: stepsFor,
   onHistory,
   onRename,
@@ -45,7 +50,7 @@ export function Steps({
   onClose,
 }: Props) {
   const [skipped, setSkipped] = useState<string[]>([]);
-  const [changing, setChanging] = useState(only);
+  const [changing, setChanging] = useState(only ?? first);
   const top = useRef<HTMLParagraphElement>(null);
   const question = useRef<HTMLDivElement>(null);
 
@@ -118,9 +123,9 @@ export function Steps({
         <fieldset className="choices">
           <legend>You can also say</legend>
           <div className="row">
-            {rest.map(({ id, fact }) => (
+            {rest.map(({ id, fact, about = fact }) => (
               <button key={id} className="chip" type="button" onClick={() => setChanging(id)}>
-                {fact}
+                {about}
               </button>
             ))}
           </div>

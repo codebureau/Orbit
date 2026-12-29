@@ -183,11 +183,17 @@ test('putting something right shows at once, and leaves everything else alone', 
 });
 
 test('a day given for one report is not how long it usually lasts', () => {
-  const lasts = (days: number): Change => ({ ...base, kind: 'lasts', lowId: 'low', days });
-  expect(after([tea], report, lasts(14))).toMatchObject([
-    { usualDays: 14, low: { lastsDays: 14 } },
-  ]);
-  expect(after([tea], report, lasts(31))).toMatchObject([
-    { usualDays: tea.usualDays, low: { lastsDays: 31 } },
-  ]);
+  const lasts = (days: number, on?: string): Change => ({
+    ...base,
+    kind: 'lasts',
+    lowId: 'low',
+    days,
+    ...(on && { on }),
+  });
+  const [given] = after([tea], report, lasts(3), lasts(14, '2026-03-16'));
+  expect(given).toMatchObject({ usualDays: 3, low: { lastsDays: 14, neededOn: '2026-03-16' } });
+  // About how long takes its place.
+  const [about] = after([tea], report, lasts(14, '2026-03-16'), lasts(7));
+  expect(about).toMatchObject({ usualDays: 7, low: { lastsDays: 7 } });
+  expect(about?.low).not.toHaveProperty('neededOn');
 });

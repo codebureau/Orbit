@@ -10,12 +10,7 @@ import {
   type Routine,
   routineStanding,
 } from '../../shared/src/routines.ts';
-import {
-  type Advice,
-  duration,
-  LONGEST_LASTS_DAYS,
-  saidADay,
-} from '../../shared/src/runningLow.ts';
+import { type Advice, duration, LONGEST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { oneOffBy, standing, usually } from '../../shared/src/supply.ts';
 import { type Asked, Asks } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
@@ -154,7 +149,7 @@ type Common = Pick<CardProps, 'photo' | 'open' | 'unsent' | 'onToggle' | 'onEdit
 interface NeedingProps extends Common {
   item: NeedingItem;
   today: string;
-  onLasts: (days: number) => void;
+  onLasts: (days: number, on?: string) => void;
   /** It is needed again and again, so a Routine can say when. */
   onRegular: () => void;
   /** What there is will last this long, so the estimate was wrong. */
@@ -196,7 +191,7 @@ export function NeedingCard({
           {open && item.low && (
             <LastsAsk low={item.low} service={service} today={today} onLasts={onLasts} />
           )}
-          {open && item.low && saidADay(item.low) && !service && !item.uses?.length && (
+          {open && item.low?.neededOn && !service && !item.uses?.length && (
             <Way hint="Orbit can work out each day" onGo={onRegular}>
               Is it for something regular?
             </Way>
@@ -261,19 +256,18 @@ function LastsAsk({
   service: boolean;
 }) {
   const [asking, setAsking] = useState(false);
-  const { noticedOn, lastsDays } = low;
-  const day = saidADay(low) ? addDays(noticedOn, lastsDays) : undefined;
+  const { noticedOn, lastsDays, neededOn: day } = low;
   if (asking) {
-    const first = addDays(noticedOn, 1);
     return (
       <DayAsk
         label="Which day is it needed by?"
-        from={today > first ? today : first}
-        to={addDays(noticedOn, LONGEST_LASTS_DAYS)}
+        from={today}
+        to={addDays(today, LONGEST_LASTS_DAYS)}
+        focus
         chosen={day}
         onChoose={(on) => {
           setAsking(false);
-          onLasts(daysFrom(noticedOn, on));
+          onLasts(Math.max(0, daysFrom(noticedOn, on)), on);
         }}
       />
     );

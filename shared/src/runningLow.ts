@@ -9,10 +9,6 @@ export const LASTS_DAYS = [3, 7, 14];
 /** The longest from noticing to the day it is Needed by. */
 export const LONGEST_LASTS_DAYS = 365;
 
-/** A Person gave the day it is Needed by, rather than about how long it will last. */
-export const saidADay = ({ lastsDays }: Pick<RunningLow, 'lastsDays'>) =>
-  !LASTS_DAYS.includes(lastsDays);
-
 /** How long before its Act by date something is brought up, unless someone has said otherwise. */
 export const SOON_DAYS = 7;
 
@@ -20,6 +16,8 @@ export interface RunningLow {
   noticedOn: DateOnly;
   /** How long the Person expects it to last from the day they noticed. */
   lastsDays: number;
+  /** The very day it is Needed by, if they gave one. `lastsDays` is then how long until it. */
+  neededOn?: DateOnly;
 }
 
 export interface Advice {
@@ -52,7 +50,7 @@ export function advise(
   const estimated = estimate !== false;
   const why = typeof estimate === 'string' ? estimate : undefined;
   const neededBy = addDays(low.noticedOn, low.lastsDays);
-  const byDay = !estimated && saidADay(low) ? `needed by ${dayName(neededBy, today)}` : undefined;
+  const byDay = !estimated && low.neededOn ? `needed by ${dayName(neededBy, today)}` : undefined;
   const actBy = leadDays === null ? undefined : addDays(neededBy, -leadDays);
   const soon = daysFrom(today, actBy ?? neededBy) < soonDays;
   const runsOut =

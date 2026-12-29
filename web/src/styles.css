@@ -333,6 +333,7 @@ button {
   border-radius: 1.25rem;
   font-weight: 600;
   text-align: start;
+  overflow-wrap: anywhere;
 }
 
 .way span {

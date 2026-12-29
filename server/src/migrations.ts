@@ -375,4 +375,8 @@ export const migrations: readonly string[] = [
   ALTER TABLE item ADD COLUMN photo_set_by TEXT REFERENCES person (id);
   CREATE INDEX item_photo ON item (photo_id);
   `,
+  // 21: the day someone said it is needed by. lasts_days is still how long it usually lasts.
+  `
+  ALTER TABLE running_low ADD COLUMN needed_on TEXT;
+  `,
 ];

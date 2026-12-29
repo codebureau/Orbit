@@ -39,14 +39,24 @@ type Doing =
   | { kind: 'removePortion'; portionId: string };
 type NewPortion = Omit<Portion, 'from' | 'until'>;
 
+/** What is known from the Item someone came from. */
+export interface Start {
+  /** The day that is needed by. */
+  on: string;
+  /** What it uses, for one only now being set up. */
+  itemId?: string;
+  /** The question to begin with, for one already set up. */
+  ask?: string;
+}
+
 interface Props {
   routine: Routine;
   clock: Clock;
   items: Item[];
   /** The one question to ask, if not all of it. */
   only?: string;
-  /** What someone said about the Item it is being set up for. */
-  start?: { itemId: string; on: string };
+  /** Set when it is reached from an Item it may be for. */
+  start?: Start;
   onDo: (change: Doing) => void;
   onItem: (itemId: string, change: Counting) => void;
   /** Something to buy that Orbit doesn't know yet. Answers with its id. */
@@ -116,6 +126,7 @@ export function RoutineSheet({
       title={routine.name}
       plan={routinePlan(routine, clock)}
       only={only}
+      first={start?.ask}
       steps={(answered) => {
         const say = (change: Doing) => {
           answered();
@@ -269,6 +280,7 @@ function stepsFor(
     {
       id: 'remind',
       fact: 'Orbit reminds you',
+      about: 'When Orbit reminds you',
       known: remind ? remindName(remind) : undefined,
       ask: (
         <RemindAsk chosen={remind} onChoose={(value) => say({ kind: 'remind', remind: value })} />
@@ -277,6 +289,7 @@ function stepsFor(
     {
       id: 'cutOff',
       fact: 'It stops mattering',
+      about: 'When it stops mattering',
       known: cutOff === null ? undefined : cutOffName(cutOff),
       ask: <CutOffAsk chosen={cutOff} onChoose={(value) => say({ kind: 'cutOff', value })} />,
     },
@@ -317,8 +330,9 @@ function usingSteps(props: Using): Step[] {
     {
       id: 'uses',
       fact: 'It uses',
+      about: 'What it uses up',
       known:
-        item?.name ??
+        (item && (portions.length > 0 ? item.name : `${item.name}, once you say how much`)) ??
         (props.using === null ? 'Nothing you buy' : asked ? 'Nothing yet' : undefined),
       ask: (
         <UsesAsk
