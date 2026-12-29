@@ -1,0 +1,184 @@
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import type { ApiError, Invitation, People } from '../../shared/src/api.ts';
+import { sameName } from '../../shared/src/names.ts';
+import { acting, body, text } from './auth.ts';
+import { hashCode, newCode } from './codes.ts';
+import { type Db, transaction } from './db.ts';
+import { signOut } from './devices.ts';
+
+/** Long enough to send to someone who isn't here. */
+export const INVITATION_HOURS = 24;
+
+function peopleOf(db: Db, householdId: string, now: Date): People {
+  const people = db
+    .prepare(
+      `SELECT person.id, name, can_invite, EXISTS (SELECT 1 FROM device
+         WHERE person_id = person.id AND last_used_at IS NOT NULL) AS opened FROM household_person JOIN person ON person.id = person_id
+       WHERE household_id = ? ORDER BY person.created_at, name`,
+    )
+    .all(householdId);
+  const invitations = db
+    .prepare(
+      `SELECT id, name, expires_at FROM invitation
+       WHERE household_id = ? AND person_id IS NULL AND expires_at > ? ORDER BY expires_at, id`,
+    )
+    .all(householdId, now.toISOString());
+  return {
+    people: people.map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      canInvite: row.can_invite === 1,
+      opened: row.opened === 1,
+    })),
+    invited: invitations.map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      expiresAt: String(row.expires_at),
+    })),
+  };
+}
+
+function canInvite(db: Db, householdId: string, personId: string): boolean {
+  const row = db
+    .prepare('SELECT can_invite FROM household_person WHERE household_id = ? AND person_id = ?')
+    .get(householdId, personId);
+  return row?.can_invite === 1;
+}
+
+/** Whether anyone else could still invite people, so a Household is never left without. */
+function someoneElseCan(db: Db, householdId: string, personId: string): boolean {
+  const other = db.prepare(
+    'SELECT 1 FROM household_person WHERE household_id = ? AND person_id <> ? AND can_invite = 1',
+  );
+  return other.get(householdId, personId) !== undefined;
+}
+
+/** Someone who may no longer invite people can't have an invitation still waiting. */
+function cancelInvitationsBy(db: Db, householdId: string, personId: string): void {
+  db.prepare('DELETE FROM invitation WHERE household_id = ? AND made_by = ?').run(
+    householdId,
+    personId,
+  );
+}
+
+/** What they recorded stays, with their name. Their devices are signed out unless they have another Household. */
+function leave(db: Db, householdId: string, personId: string): void {
+  cancelInvitationsBy(db, householdId, personId);
+  db.prepare('DELETE FROM invitation WHERE household_id = ? AND person_id = ?').run(
+    householdId,
+    personId,
+  );
+  db.prepare(
+    `DELETE FROM reminder_device WHERE reminder_id IN
+       (SELECT id FROM reminder WHERE household_id = ? AND person_id = ?)`,
+  ).run(householdId, personId);
+  db.prepare('DELETE FROM household_person WHERE household_id = ? AND person_id = ?').run(
+    householdId,
+    personId,
+  );
+  if (db.prepare('SELECT 1 FROM household_person WHERE person_id = ?').get(personId)) return;
+  db.prepare('DELETE FROM device_code WHERE person_id = ?').run(personId);
+  for (const { id } of db.prepare('SELECT id FROM device WHERE person_id = ?').all(personId)) {
+    signOut(db, String(id));
+  }
+}
+
+/** Who is in a Household, inviting someone, and leaving (ADR-0010). */
+export function registerJoining(
+  app: FastifyInstance,
+  { db, now }: { db: Db; now: () => Date },
+): void {
+  const base = '/api/households/:householdId';
+  const refusal = (error: string): ApiError => ({ error });
+
+  app.get(`${base}/people`, async (request) => peopleOf(db, acting(request).household.id, now()));
+
+  app.post<{ Body: { name: string } }>(
+    `${base}/invitations`,
+    { schema: body({ name: text(60) }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      if (!canInvite(db, household.id, person.id)) {
+        return reply.code(403).send(refusal('not_allowed'));
+      }
+      const name = request.body.name.trim();
+      const { people, invited } = peopleOf(db, household.id, now());
+      const here = people.find((one) => sameName(one.name, name));
+      // Their phone never heard that it had joined, so they start again.
+      const again = here && !here.opened && here.id !== person.id;
+      if (here && !again) {
+        return reply.code(409).send(refusal('person_here'));
+      }
+      const [id, code] = [randomUUID(), newCode()];
+      const expiresAt = new Date(now().getTime() + INVITATION_HOURS * 3_600_000).toISOString();
+      transaction(db, () => {
+        if (again) leave(db, household.id, here.id);
+        db.prepare('DELETE FROM invitation WHERE expires_at <= ?').run(now().toISOString());
+        // Asking again for the same Person replaces the code they were given.
+        for (const earlier of invited.filter((one) => sameName(one.name, name))) {
+          db.prepare('DELETE FROM invitation WHERE id = ?').run(earlier.id);
+        }
+        db.prepare(
+          `INSERT INTO invitation (id, household_id, name, code_hash, expires_at, made_by, device_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).run(id, household.id, name, hashCode(code), expiresAt, person.id, request.deviceId);
+      });
+      return reply.send({ id, name, code, expiresAt } satisfies Invitation);
+    },
+  );
+
+  app.delete<{ Params: { invitationId: string } }>(
+    `${base}/invitations/:invitationId`,
+    (request, reply) => {
+      const { person, household } = acting(request);
+      if (!canInvite(db, household.id, person.id)) {
+        return reply.code(403).send(refusal('not_allowed'));
+      }
+      // One that has been used is a Person now, and is removed as one.
+      db.prepare(
+        'DELETE FROM invitation WHERE id = ? AND household_id = ? AND person_id IS NULL',
+      ).run(request.params.invitationId, household.id);
+      return reply.send(peopleOf(db, household.id, now()));
+    },
+  );
+
+  app.put<{ Params: { personId: string }; Body: { value: boolean } }>(
+    `${base}/people/:personId/can-invite`,
+    { schema: body({ value: { type: 'boolean' } }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const { personId } = request.params;
+      const { value } = request.body;
+      if (!canInvite(db, household.id, person.id)) {
+        return reply.code(403).send(refusal('not_allowed'));
+      }
+      if (!value && !someoneElseCan(db, household.id, personId)) {
+        return reply.code(409).send(refusal('last_inviter'));
+      }
+      transaction(db, () => {
+        db.prepare(
+          'UPDATE household_person SET can_invite = ? WHERE household_id = ? AND person_id = ?',
+        ).run(value ? 1 : 0, household.id, personId);
+        if (!value) cancelInvitationsBy(db, household.id, personId);
+      });
+      return reply.send(peopleOf(db, household.id, now()));
+    },
+  );
+
+  /** Leaving, or being removed by someone who can invite people. Doing it twice is the same as once. */
+  app.delete<{ Params: { personId: string } }>(`${base}/people/:personId`, (request, reply) => {
+    const { person, household } = acting(request);
+    const { personId } = request.params;
+    const self = personId === person.id;
+    if (!self && !canInvite(db, household.id, person.id)) {
+      return reply.code(403).send(refusal('not_allowed'));
+    }
+    if (!someoneElseCan(db, household.id, personId)) {
+      return reply.code(409).send(refusal('last_inviter'));
+    }
+    transaction(db, () => leave(db, household.id, personId));
+    if (self) return reply.code(204).send();
+    return reply.send(peopleOf(db, household.id, now()));
+  });
+}

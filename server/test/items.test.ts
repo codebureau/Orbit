@@ -191,7 +191,7 @@ test('the first person to act is the one remembered, and closed reports stay as 
   expect((await lasts(0)).statusCode).toBe(400);
 
   db.exec("INSERT INTO person VALUES ('sam', 'Sam', '2026-03-02')");
-  db.prepare("INSERT INTO household_person VALUES (?, 'sam')").run(home);
+  db.prepare("INSERT INTO household_person (household_id, person_id) VALUES (?, 'sam')").run(home);
   const alex = cookie;
   const { code } = createDeviceCode(db, 'sam', clock);
   const sam = `orbit_device=${redeemDeviceCode(db, code, clock)}`;
@@ -246,7 +246,7 @@ test('something sent late counts from when it was done, not when it arrived', as
 /** Sam, in the same Household. Answers with a function that runs something as Sam. */
 function addSam() {
   db.exec("INSERT INTO person VALUES ('sam', 'Sam', '2026-03-02')");
-  db.prepare("INSERT INTO household_person VALUES (?, 'sam')").run(home);
+  db.prepare("INSERT INTO household_person (household_id, person_id) VALUES (?, 'sam')").run(home);
   const { code } = createDeviceCode(db, 'sam', clock);
   const sam = `orbit_device=${redeemDeviceCode(db, code, clock)}`;
   return async <T>(work: () => Promise<T>): Promise<T> => {
@@ -392,7 +392,7 @@ test('nothing in another Household can be seen or changed', async () => {
   db.exec(`
     INSERT INTO person VALUES ('sam', 'Sam', '2026-03-02');
     INSERT INTO household VALUES ('other', 'Other House', 'Europe/London', '2026-03-02');
-    INSERT INTO household_person VALUES ('other', 'sam');
+    INSERT INTO household_person (household_id, person_id) VALUES ('other', 'sam');
     INSERT INTO item (id, household_id, name, created_at, created_by)
       VALUES ('${theirItem}', 'other', 'Tea', '2026-03-02', 'sam');
     INSERT INTO running_low

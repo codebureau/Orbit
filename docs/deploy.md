@@ -66,6 +66,24 @@ If Tailscale says access is denied, run `sudo tailscale set --operator=$USER` on
 Any other HTTPS front end works too, if it passes on the original `Host` and sets
 `X-Forwarded-Proto: https`.
 
+## Let someone else in
+
+They need to reach the server before an invitation from Orbit can work. On Tailscale, share only the server
+with them, and only the port Orbit is on.
+
+1. In Tailscale's admin console, open **Access controls**. **A rule whose `src` is `*` includes people you
+   share with, so it lets them reach everything on the server.** In each one, change `"*"` to
+   `"autogroup:member", "autogroup:tagged"`, which is only your own devices.
+2. Add a rule for them, with the port in the address `deploy\deploy https` printed:
+   `{ "src": ["autogroup:shared"], "dst": ["*"], "ip": ["tcp:8460"] }`
+3. Save, and check that your own phone still opens Orbit.
+4. On the **Machines** page, choose **Share** for the server and send them the link. They install Tailscale,
+   make an account and accept.
+5. In Orbit, tap your name, **People in** your home, then **Invite someone**.
+
+To check the limit, have them open another app on the server from their phone. It shouldn't load. Removing
+someone in Orbit doesn't stop sharing the server: do that from the same **Share** menu.
+
 ## Go back
 
 `deploy\deploy v0.1.0` puts the older release back and keeps the data.

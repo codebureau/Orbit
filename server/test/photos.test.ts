@@ -65,7 +65,7 @@ beforeEach(async () => {
   alex = `orbit_device=${setUp(db, names, clock)}`;
   home = String(db.prepare('SELECT id FROM household').get()?.id);
   db.exec("INSERT INTO person VALUES ('sam', 'Sam', '2026-03-02')");
-  db.prepare("INSERT INTO household_person VALUES (?, 'sam')").run(home);
+  db.prepare("INSERT INTO household_person (household_id, person_id) VALUES (?, 'sam')").run(home);
   sam = `orbit_device=${redeemDeviceCode(db, createDeviceCode(db, 'sam', clock).code, clock)}`;
   litter = randomUUID();
   await items('POST', '/tracked', { id: litter, name: 'Cat litter', ago: 0 });
@@ -216,7 +216,7 @@ test('one belongs to its own Item and Household', async () => {
   db.exec(
     "INSERT INTO household VALUES ('other', 'Other House', 'Australia/Sydney', '2026-03-02')",
   );
-  db.exec("INSERT INTO household_person VALUES ('other', 'sam')");
+  db.exec("INSERT INTO household_person (household_id, person_id) VALUES ('other', 'sam')");
   const ask = (house: string, cookie?: string) =>
     app.inject({
       url: `/api/households/${house}/photos/${id}`,

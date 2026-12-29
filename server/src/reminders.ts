@@ -397,6 +397,7 @@ export function remindLater(
     const row = db
       .prepare(
         `SELECT reminder.*, time_zone FROM reminder JOIN household ON household.id = household_id
+         JOIN household_person USING (household_id, person_id)
          WHERE reminder.id = ? AND person_id = ?`,
       )
       .get(reminderId, personId);

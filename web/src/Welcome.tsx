@@ -4,11 +4,14 @@ import { Orbit } from './Orbit.tsx';
 
 interface Props {
   isNew: boolean;
+  /** From an invitation someone opened. */
+  code?: string;
   onDone: () => Promise<void>;
 }
 
 /** The first thing a device shows: set up Orbit if nobody has, otherwise sign this device in. */
-export function Welcome({ isNew, onDone }: Props) {
+export function Welcome({ isNew, code: given, onDone }: Props) {
+  const invited = given !== undefined && !isNew;
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -30,6 +33,8 @@ export function Welcome({ isNew, onDone }: Props) {
       setProblem('This device didn’t stay signed in. Allow cookies for Orbit, then try again.');
     } catch (error) {
       setProblem(explain(error));
+      // An earlier try may have worked, with only the answer lost. Then this screen goes.
+      if (!isNew) await onDone().catch(() => undefined);
     }
     setBusy(false);
   }
@@ -38,11 +43,15 @@ export function Welcome({ isNew, onDone }: Props) {
     <main className="home">
       <form className="welcome" onSubmit={submit}>
         <Orbit />
-        <h1>{isNew ? 'Welcome to Orbit' : 'Sign in this device'}</h1>
+        <h1>
+          {isNew ? 'Welcome to Orbit' : invited ? 'You’re invited to Orbit' : 'Sign in this device'}
+        </h1>
         <p>
           {isNew
             ? 'A few words and it’s yours. The setup code is in the server’s log.'
-            : 'On a device that already has Orbit, tap your name, then “Add a device”.'}
+            : invited
+              ? 'It keeps track of what a home needs, together. Once you’re in, tap your name to get notifications on this phone.'
+              : 'On a device that already has Orbit, tap your name, then “Add a device”. If you were invited, use the code you were given.'}
         </p>
         {isNew && (
           <>
@@ -54,13 +63,14 @@ export function Welcome({ isNew, onDone }: Props) {
           label={isNew ? 'Setup code' : 'Code'}
           name="code"
           code
+          given={given}
           autoComplete="one-time-code"
         />
         <p className="problem" role="alert">
           {problem}
         </p>
         <button className="primary" type="submit" disabled={busy}>
-          {isNew ? 'Start' : 'Sign in'}
+          {isNew ? 'Start' : invited ? 'Join' : 'Sign in'}
         </button>
       </form>
     </main>
@@ -71,6 +81,7 @@ function Field(props: {
   label: ReactNode;
   name: string;
   code?: boolean;
+  given?: string;
   autoComplete?: string;
 }): ReactNode {
   return (
@@ -79,6 +90,7 @@ function Field(props: {
       <input
         name={props.name}
         required
+        defaultValue={props.given}
         maxLength={props.code ? 40 : 60}
         className={props.code ? 'code' : undefined}
         autoComplete={props.autoComplete ?? 'off'}

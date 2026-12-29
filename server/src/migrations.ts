@@ -385,4 +385,21 @@ export const migrations: readonly string[] = [
   ALTER TABLE routine ADD COLUMN topic_set_at TEXT;
   ALTER TABLE routine ADD COLUMN topic_set_by TEXT REFERENCES person (id);
   `,
+  // 23: inviting people. Until now everyone here was the one who set Orbit up.
+  `
+  ALTER TABLE household_person ADD COLUMN can_invite INTEGER NOT NULL DEFAULT 0;
+  UPDATE household_person SET can_invite = 1;
+  CREATE TABLE invitation (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL REFERENCES household (id),
+    name TEXT NOT NULL,
+    code_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    made_by TEXT NOT NULL REFERENCES person (id),
+    -- Removing the device it was made on cancels it.
+    device_id TEXT NOT NULL REFERENCES device (id),
+    -- Who it became, once used.
+    person_id TEXT REFERENCES person (id)
+  ) STRICT;
+  `,
 ];

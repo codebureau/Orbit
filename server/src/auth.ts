@@ -11,6 +11,7 @@ import { GuessLimit, hashCode, sameHash } from './codes.ts';
 import type { Db } from './db.ts';
 import { noteUse } from './devices.ts';
 import {
+  acceptInvitation,
   createDeviceCode,
   householdsOf,
   isSetUp,
@@ -144,6 +145,18 @@ export function registerAuth(
     if (!request.household) return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
   });
 
+  // What was sent may have taken a while to arrive, and they may have been removed since it began.
+  app.addHook('preHandler', async (request, reply) => {
+    const { person, household, deviceToken } = request;
+    if (!person || request.routeOptions.config.public) return;
+    if (!signedIn(db, deviceToken)) {
+      return reply.code(401).send({ error: 'signed_out' } satisfies ApiError);
+    }
+    if (household && !householdsOf(db, person.id).some(({ id }) => id === household.id)) {
+      return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
+    }
+  });
+
   /** Checks a typed code, unless there have been too many wrong ones. Sends the reply if it fails. */
   function tryCode<T>(reply: FastifyReply, check: () => T | undefined): T | undefined {
     const waitSeconds = guesses.wait(now());
@@ -226,7 +239,10 @@ export function registerAuth(
     '/api/devices',
     { config: { public: true }, schema: body({ code: text(40) }) },
     (request, reply) => {
-      const token = tryCode(reply, () => redeemDeviceCode(db, request.body.code, now()));
+      const token = tryCode(reply, () => {
+        const { code } = request.body;
+        return redeemDeviceCode(db, code, now()) ?? acceptInvitation(db, code, now());
+      });
       if (!token) return;
       saveToken(request, reply, token);
       reply.code(204).send();

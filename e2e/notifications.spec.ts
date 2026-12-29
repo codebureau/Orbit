@@ -267,6 +267,13 @@ test('Remind me later tells the server, and comes straight back if it cannot', a
   });
 });
 
+test('on a device that has been signed out, it says so and offers nothing', async ({ page }) => {
+  const { press, shown } = await theWorker(page);
+  await press('ordered', 401);
+  await expect.poll(async () => (await shown())[0]?.actions).toEqual([]);
+  expect((await shown())[0]?.body).toContain('this device is signed out of Orbit');
+});
+
 test('Ordered tells the server, and a second try sends the same order', async ({ page }) => {
   const { press, did, shown, body } = await theWorker(page);
   const asked = 'POST /api/orders-here';
