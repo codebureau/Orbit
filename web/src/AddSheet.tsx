@@ -5,11 +5,12 @@ import { Way } from './Way.tsx';
 interface Props {
   onName: (name: string) => void;
   onScan: () => void;
+  onEmail: () => void;
   onClose: () => void;
 }
 
 /** Something new that isn't Running low. What kind of thing it is gets asked next. */
-export function AddSheet({ onName, onScan, onClose }: Props) {
+export function AddSheet({ onName, onScan, onEmail, onClose }: Props) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
@@ -20,6 +21,7 @@ export function AddSheet({ onName, onScan, onClose }: Props) {
     <Sheet title="Add something" onClose={onClose}>
       {/* Above, because the phone's keyboard may cover what is below. */}
       <Way onGo={onScan}>Scan a barcode</Way>
+      <Way onGo={onEmail}>From an order email</Way>
       <form className="add" onSubmit={submit}>
         <label className="field">
           Something to keep track of

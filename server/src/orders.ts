@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { ApiError, Household, Person } from '../../shared/src/api.ts';
+import type { SaidOrder } from '../../shared/src/changes.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { arrivalDay, dealsWith } from '../../shared/src/onItsWay.ts';
 import { checkFact, MOST_PAST } from '../../shared/src/past.ts';
@@ -102,13 +103,34 @@ export function registerOrders(
   }
 
   /** Unless it already is On its way, or an order made after this one has since arrived. */
-  app.post<{ Params: { itemId: string }; Body: { id: string; ago: number } }>(
+  app.post<{
+    Params: { itemId: string };
+    Body: { id: string; said?: Record<keyof SaidOrder, unknown>; ago: number };
+  }>(
     `${base}/items/:itemId/orders`,
-    { schema: body({ id, ago }) },
+    {
+      schema: {
+        body: { ...body({ id, ago }).body, properties: { id, said: { type: 'object' }, ago } },
+      },
+    },
     (request, reply) => {
       const { person, household } = acting(request);
       const at = before(request.body.ago);
       const given = request.body.id;
+      const today = todayIn(household.timeZone, at);
+      const { orderedOn = today, expectedOn, supplier, price } = request.body.said ?? {};
+      const fits = isDate(orderedOn) && orderedOn <= today;
+      const comes =
+        expectedOn === undefined || (isDate(expectedOn) && expectedOn >= String(orderedOn));
+      if (!fits || !comes) {
+        return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
+      }
+      const facts = Object.entries({ supplier, price }).flatMap(([what, value]) =>
+        value === undefined ? [] : [{ what, value: checkFact(what, value) }],
+      );
+      if (facts.some(({ value }) => value === undefined)) {
+        return reply.code(400).send({ error: 'not_an_answer' } satisfies ApiError);
+      }
       const itemId = meaning(request, request.params.itemId);
       const found = transaction(db, () => {
         const item = db
@@ -136,7 +158,17 @@ export function registerOrders(
         db.prepare(
           `INSERT INTO item_order (id, item_id, ordered_on, ordered_at, ordered_by)
            VALUES (?, ?, ?, ?, ?)`,
-        ).run(given, itemId, todayIn(household.timeZone, at), at.toISOString(), person.id);
+        ).run(given, itemId, orderedOn, at.toISOString(), person.id);
+        if (expectedOn) {
+          db.prepare(
+            'UPDATE item_order SET expected_on = ?, expected_set_at = ?, expected_set_by = ? WHERE id = ?',
+          ).run(expectedOn, at.toISOString(), person.id, given);
+        }
+        for (const { what, value } of facts) {
+          db.prepare(
+            'INSERT INTO order_fact (order_id, what, value, set_at, set_by) VALUES (?, ?, ?, ?, ?)',
+          ).run(given, what, value ?? null, at.toISOString(), person.id);
+        }
         return true;
       });
       return answer(request, reply, found);

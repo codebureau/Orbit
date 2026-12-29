@@ -6,6 +6,7 @@ import { Loading } from './Orbit.tsx';
 import { PersonSheet } from './PersonSheet.tsx';
 import { keepPush } from './push.ts';
 import { load as loadSaved, save } from './saved.ts';
+import { dropShared } from './shared.ts';
 import { Welcome } from './Welcome.tsx';
 
 function savedSession(): Session | undefined {
@@ -44,6 +45,11 @@ export function App() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const signedOut = session !== undefined && session.state !== 'signed_in';
+  useEffect(() => {
+    if (signedOut) dropShared();
+  }, [signedOut]);
 
   const personId = session?.state === 'signed_in' ? session.person.id : undefined;
   useEffect(() => {

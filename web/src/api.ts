@@ -215,7 +215,11 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
     case 'undoRemove':
       return send('DELETE', `/items/${itemId}/removed`);
     case 'ordered':
-      return send('POST', `/items/${itemId}/orders`, { id: change.orderId, ago });
+      return send('POST', `/items/${itemId}/orders`, {
+        id: change.orderId,
+        said: change.said,
+        ago,
+      });
     case 'undoOrdered':
       return send('DELETE', `/orders/${change.orderId}`, { everyone: change.everyone, ago });
     case 'keepOrder':

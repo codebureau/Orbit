@@ -106,6 +106,13 @@ test('Ordered keeps the report until it arrives, and each undo goes back', () =>
   ]);
 });
 
+test('what an email said shows at once, unless it already is On its way', () => {
+  const said = { orderedOn: '2026-02-27', expectedOn: '2026-03-06', supplier: 'Example Teas' };
+  const telling: Change = { ...base, kind: 'ordered', orderId: 'other', said };
+  expect(after([tea], report, telling)).toEqual([{ ...tea, low, order: { id: 'other', ...said } }]);
+  expect(after([tea], report, ordered, telling)).toEqual([{ ...tea, low, order }]);
+});
+
 test('undoing the report that added something leaves it if it has been ordered', () => {
   const undo: Change = { ...base, kind: 'undoReport', lowId: 'low', addedItem: true };
   expect(after([tea], report, ordered, undo)).toEqual([{ ...tea, order }]);

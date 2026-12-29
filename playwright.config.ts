@@ -37,6 +37,7 @@ export default defineConfig({
         'one-offs.spec.ts',
         'photos.spec.ts',
         'barcodes.spec.ts',
+        'order-emails.spec.ts',
         'notifications.spec.ts',
       ],
       dependencies: ['setup'],
@@ -138,6 +139,12 @@ export default defineConfig({
       name: 'barcodes',
       testMatch: 'barcodes.spec.ts',
       dependencies: ['photos'],
+      use: { storageState: 'test-results/.signed-in.json' },
+    },
+    {
+      name: 'order-emails',
+      testMatch: 'order-emails.spec.ts',
+      dependencies: ['barcodes'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
     {

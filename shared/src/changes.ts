@@ -54,6 +54,14 @@ export type RoutineChange = Kept & { routineId: string } & (
     | { kind: 'undoRemoveRoutine'; routine: Routine }
   );
 
+/** What an order email says. The day it was ordered is today unless it says so. */
+export interface SaidOrder {
+  orderedOn?: DateOnly;
+  expectedOn?: DateOnly;
+  supplier?: string;
+  price?: number;
+}
+
 export type ItemChange = Kept & { itemId: string } & (
     | { kind: 'add'; name: string; lowId: string }
     | { kind: 'report'; lowId: string }
@@ -62,7 +70,8 @@ export type ItemChange = Kept & { itemId: string } & (
     | { kind: 'gotIt'; lowId: string }
     | { kind: 'undoGotIt'; lowId: string; low: NonNullable<Item['low']>; supply?: Item['supply'] }
     | { kind: 'undoReport'; lowId: string; addedItem: boolean }
-    | { kind: 'ordered'; orderId: string }
+    /** `said`: what is known of it already. Only for this order, so none of it changes someone else's. */
+    | { kind: 'ordered'; orderId: string; said?: SaidOrder }
     /** Something about an order, whether or not it has arrived. Null takes it back. */
     | ({
         kind: 'fact';
@@ -349,7 +358,12 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
     case 'ordered':
       return edit((item) => ({
         ...item,
-        order: item.order ?? { id: change.orderId, orderedOn: day, expectedOn: null },
+        order: item.order ?? {
+          id: change.orderId,
+          orderedOn: day,
+          expectedOn: null,
+          ...change.said,
+        },
       }));
     case 'undoOrdered':
       return edit((item) => (item.order?.id === change.orderId ? { ...item, order: null } : item));

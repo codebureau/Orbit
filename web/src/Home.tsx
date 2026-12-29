@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { BackupState, Household, Item, Person } from '../../shared/src/api.ts';
-import type { Change } from '../../shared/src/changes.ts';
+import type { Change, SaidOrder } from '../../shared/src/changes.ts';
 import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
 import { orbit } from '../../shared/src/orbit.ts';
-import { suppliers } from '../../shared/src/past.ts';
+import { type SaidFact, suppliers } from '../../shared/src/past.ts';
 import {
   adviseRoutine,
   dueNow,
@@ -37,12 +37,14 @@ import { ItemsSheet } from './ItemsSheet.tsx';
 import { OneAsk } from './OneAsk.tsx';
 import { Loading, Orbit } from './Orbit.tsx';
 import { OrbitView } from './OrbitView.tsx';
+import { type Checked, OrderSheet } from './OrderSheet.tsx';
 import { Photo, PhotoSheet } from './Photo.tsx';
 import { fetchAhead, keepPhoto, photoAt } from './photos.ts';
 import { ReportSheet } from './ReportSheet.tsx';
 import { RoutineSheet } from './RoutineSheet.tsx';
 import { ScanSheet } from './Scan.tsx';
 import { load, save } from './saved.ts';
+import { takeShared } from './shared.ts';
 import { Store, type View } from './store.ts';
 import { ignoreSecondTap } from './taps.ts';
 import { Way } from './Way.tsx';
@@ -86,6 +88,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const [open, setOpen] = useState<string>();
   const [reporting, setReporting] = useState(false);
   const [adding, setAdding] = useState(false);
+  /** An order email being checked. Empty until its words are pasted. */
+  const [email, setEmail] = useState<{ text?: string }>();
   /** What a barcode is being scanned for. */
   const [scanning, setScanning] = useState<'low' | 'add'>();
   const [listing, setListing] = useState(false);
@@ -124,6 +128,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     store.onSignedOut = onSignedOut;
     return store.start();
   }, [store, onSignedOut]);
+
+  useEffect(() => {
+    takeShared().then((text) => text && setEmail({ text }));
+  }, []);
 
   // It was about the sheet that was open then.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when another opens or this closes
@@ -434,6 +442,72 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       {
         text: `${kind === 'service' ? 'Done' : 'Arrived'}: ${name}`,
         undo: () => act({ kind: 'undoArrived', itemId, orderId: order.id, order, low, supply }),
+      },
+      '',
+    );
+  }
+
+  /** What someone has checked from an order email. It adds to an order already On its way. */
+  function orderedBy({ items: all, supplier, price, orderedOn, expectedOn, put }: Checked) {
+    const every: SaidFact[] = [
+      ...(supplier ? [{ what: 'supplier' as const, value: supplier }] : []),
+      ...(typeof price === 'number' ? [{ what: 'price' as const, value: price }] : []),
+    ];
+    const each = all.map(({ id: itemId, order }): { said: Doing[]; back: () => Doing[] } => {
+      if (!order) {
+        const orderId = crypto.randomUUID();
+        const said: SaidOrder = {
+          ...(orderedOn && { orderedOn }),
+          ...(expectedOn && { expectedOn }),
+          ...(supplier && { supplier }),
+          ...(typeof price === 'number' && { price }),
+        };
+        return {
+          said: [{ kind: 'ordered', itemId, orderId, said }],
+          back: () => [{ kind: 'undoOrdered', itemId, orderId, everyone: false }],
+        };
+      }
+      const orderId = order.id;
+      // What someone has already said stands, unless this Person changed it themselves.
+      const facts = every.filter(
+        ({ what, value }) =>
+          order[what] !== value && (order[what] === undefined || put.includes(what)),
+      );
+      return {
+        said: [
+          ...facts.map((fact) => ({ kind: 'fact' as const, itemId, orderId, ...fact })),
+          ...(expectedOn ? [{ kind: 'expected' as const, itemId, orderId, on: expectedOn }] : []),
+        ],
+        back: () => {
+          // Someone may have changed the day since, and theirs stands.
+          const now = store.view().items?.find(({ id }) => id === itemId)?.order;
+          const still = expectedOn && now?.id === orderId && now.expectedOn === expectedOn;
+          return [
+            ...facts.map(({ what, value }) => {
+              const was = order[what] ?? null;
+              return { kind: 'fact', itemId, orderId, what, value: was, was: value } as Doing;
+            }),
+            ...(still
+              ? [{ kind: 'expected' as const, itemId, orderId, on: order.expectedOn }]
+              : []),
+          ];
+        },
+      };
+    });
+    setEmail(undefined);
+    const services = all.every(({ kind }) => kind === 'service');
+    const did = all.every(({ order }) => order) ? 'Saved' : services ? 'Booked' : 'Ordered';
+    const names = all.map(({ name }) => name);
+    const list = [names.slice(0, -1).join(', '), names.at(-1)].filter(Boolean).join(' and ');
+    const [first] = each[0]?.said ?? [];
+    const alone = all.length === 1 && first && first.kind === 'ordered' ? first : undefined;
+    act(
+      each.flatMap(({ said }) => said),
+      {
+        text: `${did}: ${list}`,
+        // So it says so if someone else had already ordered it.
+        ...(alone && { ordered: { orderId: alone.orderId, itemId: alone.itemId, name: list } }),
+        undo: () => act(each.flatMap(({ back }) => back())),
       },
       '',
     );
@@ -929,7 +1003,22 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             setAdding(false);
             setScanning('add');
           }}
+          onEmail={() => {
+            setAdding(false);
+            setEmail({});
+          }}
           onClose={() => setAdding(false)}
+        />
+      )}
+      {email && items && (
+        <OrderSheet
+          shared={email.text}
+          items={items}
+          suppliers={suppliers({ id: '' }, items)}
+          today={today}
+          timeZone={household.timeZone}
+          onOrdered={orderedBy}
+          onClose={() => setEmail(undefined)}
         />
       )}
       {scanning && (

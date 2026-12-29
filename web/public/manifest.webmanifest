@@ -5,6 +5,12 @@
   "description": "What's running low, what's due and what's on its way.",
   "start_url": "/",
   "scope": "/",
+  "share_target": {
+    "action": "/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  },
   "display": "standalone",
   "background_color": "#27304f",
   "theme_color": "#27304f",

@@ -1,0 +1,224 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Item } from '../../shared/src/api.ts';
+import { addDays, type DateOnly, dayName } from '../../shared/src/dates.ts';
+import { readOrderEmail } from '../../shared/src/orderEmail.ts';
+import type { SaidFact } from '../../shared/src/past.ts';
+import { type Asked, Asks } from './Asks.tsx';
+import { DayAsk } from './DayAsk.tsx';
+import { factAsks } from './OrderFacts.tsx';
+import { Sheet } from './Sheet.tsx';
+
+/** What a Person says was ordered, after checking it. */
+export interface Checked {
+  items: Item[];
+  supplier?: string | null;
+  price?: number | null;
+  orderedOn?: DateOnly;
+  expectedOn?: DateOnly;
+  /** What the Person said themselves, so it replaces what was known. */
+  put: SaidFact['what'][];
+}
+
+interface Props {
+  /** Shared from another app, so it needn't be pasted. */
+  shared?: string;
+  items: Item[];
+  suppliers: string[];
+  today: DateOnly;
+  timeZone: string;
+  onOrdered: (order: Checked) => void;
+  onClose: () => void;
+}
+
+/** Reads an order email on this phone, then asks whether that is right. The email goes no further. */
+export function OrderSheet({ shared, ...props }: Props) {
+  const [text, setText] = useState(shared);
+  if (text) return <Check key={text} text={text} {...props} />;
+  return (
+    <Sheet title="From an order email" onClose={props.onClose}>
+      <form
+        className="add"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setText(String(new FormData(event.currentTarget).get('email') ?? '').trim());
+        }}
+      >
+        <label className="field">
+          Paste the words of the email
+          <span className="hint">
+            It is read on this device, and never kept or sent. On a phone, you can also select them
+            and share them to Orbit.
+          </span>
+          <textarea name="email" rows={5} required data-first />
+        </label>
+        <button className="primary" type="submit">
+          Read it
+        </button>
+      </form>
+    </Sheet>
+  );
+}
+
+function Check({
+  text,
+  items,
+  suppliers,
+  today,
+  timeZone,
+  onOrdered,
+  onClose,
+}: Omit<Props, 'shared'> & { text: string }) {
+  const [read] = useState(() => readOrderEmail(text, { items, suppliers, today, timeZone }));
+  const [chosen, setChosen] = useState(() => read.found.map(({ itemId }) => itemId));
+  const [facts, setFacts] = useState<Omit<Checked, 'items' | 'put'>>(() => ({
+    supplier: read.supplier,
+    price: read.price,
+    orderedOn: read.orderedOn,
+    expectedOn: read.expectedOn,
+  }));
+  const [put, setPut] = useState<Checked['put']>([]);
+  const found = read.found.length;
+  /** Those it doesn't mention, once asked for. */
+  const [all, setAll] = useState(read.found.length === 0);
+
+  // The button just used has gone, so carry on from the first it brought.
+  const list = useRef<HTMLDivElement>(null);
+  const asked = useRef(all);
+  useEffect(() => {
+    if (all && !asked.current) list.current?.querySelectorAll('button')[found]?.focus();
+    asked.current = all;
+  });
+
+  const picked = items.filter(({ id }) => chosen.includes(id));
+  const services = picked.length > 0 && picked.every(({ kind }) => kind === 'service');
+  const [did, due] = services ? ['Booked', 'Booked for'] : ['Ordered', 'Due'];
+  const coming = picked.filter(({ order }) => order).map(({ name }) => name);
+  const fresh = picked.length > coming.length;
+  // What someone has already said about the one order stands, and is what shows, unless it is changed here.
+  const only = picked.length === 1 ? picked[0]?.order : undefined;
+  const supplier = put.includes('supplier') ? facts.supplier : (only?.supplier ?? facts.supplier);
+  const price = put.includes('price') ? facts.price : (only?.price ?? facts.price);
+  const isFound = ({ id }: Item) => read.found.some(({ itemId }) => itemId === id);
+  const shown = [...items.filter(isFound), ...(all ? items.filter((item) => !isFound(item)) : [])];
+  const toggle = (id: string) =>
+    setChosen(chosen.includes(id) ? chosen.filter((one) => one !== id) : [...chosen, id]);
+
+  const day = (
+    id: 'orderedOn' | 'expectedOn',
+    label: string,
+    question: string,
+    from: DateOnly,
+  ): Asked => ({
+    id,
+    label,
+    ask: (folded) => (
+      <DayAsk
+        label={question}
+        from={from}
+        to={id === 'orderedOn' ? today : undefined}
+        chosen={facts[id]}
+        onChoose={(on) => {
+          folded();
+          // It can't come before it was ordered.
+          const early = id === 'orderedOn' && facts.expectedOn && facts.expectedOn < on;
+          setFacts({ ...facts, ...(early && { expectedOn: undefined }), [id]: on });
+        }}
+      />
+    ),
+  });
+  const [who, cost] = factAsks(
+    { supplier, price },
+    services ? 'service' : 'buy',
+    suppliers,
+    ({ what, value }: SaidFact) => {
+      setFacts({ ...facts, [what]: value ?? undefined });
+      setPut([...put, what]);
+    },
+  );
+  const { orderedOn = today, expectedOn } = facts;
+  const asks = [
+    who,
+    // What it all cost says nothing about each of several things.
+    ...(picked.length > 1 ? [] : [cost]),
+    ...(fresh || picked.length === 0
+      ? [
+          day(
+            'orderedOn',
+            `${did} ${dayName(orderedOn, today)}`,
+            `When was it ${did.toLowerCase()}?`,
+            addDays(today, -90),
+          ),
+        ]
+      : []),
+    day(
+      'expectedOn',
+      expectedOn ? `${due} ${dayName(expectedOn, today)}` : 'Which day it comes',
+      services ? 'When is it booked for?' : 'Which day should it come?',
+      orderedOn,
+    ),
+  ];
+
+  return (
+    <Sheet title="Is this right?" onClose={onClose}>
+      {read.cancelled ? (
+        <p>This looks like something cancelled or refunded, so Orbit hasn’t read it as an order.</p>
+      ) : (
+        read.found.length === 0 && (
+          <p>Orbit couldn’t tell what this is for. Choose it, and check the rest.</p>
+        )
+      )}
+      <fieldset className="choices">
+        <legend>What is it for?</legend>
+        <div className="row" ref={list}>
+          {shown.map(({ id, name }) => (
+            <button
+              key={id}
+              className="chip"
+              type="button"
+              aria-pressed={chosen.includes(id)}
+              onClick={() => toggle(id)}
+            >
+              {name}
+            </button>
+          ))}
+          {!all && (
+            <button className="quiet" type="button" onClick={() => setAll(true)}>
+              Something else
+            </button>
+          )}
+        </div>
+      </fieldset>
+      {read.found
+        .filter(({ itemId }) => chosen.includes(itemId))
+        .map(({ itemId, line }) => (
+          <p key={itemId} className="said">
+            It says “{line}”
+          </p>
+        ))}
+      <Asks all={asks} />
+      {picked.length > 1 && <p>The cost is left out, because it covers more than one thing.</p>}
+      {coming.length > 0 && (
+        <p>
+          {coming.join(' and ')} {coming.length > 1 ? 'are' : 'is'} already on the way, so this adds
+          to what is known.
+        </p>
+      )}
+      <button
+        className="primary"
+        type="button"
+        disabled={picked.length === 0}
+        onClick={() =>
+          onOrdered({
+            ...facts,
+            items: picked,
+            supplier,
+            price: picked.length > 1 ? undefined : price,
+            put,
+          })
+        }
+      >
+        {fresh || picked.length === 0 ? did : 'Save'}
+      </button>
+    </Sheet>
+  );
+}
