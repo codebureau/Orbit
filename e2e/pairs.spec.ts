@@ -120,6 +120,13 @@ test('two made apart with the same name are offered to each other, and no is kep
   }
   const offer = (name: string) =>
     page.getByRole('group', { name: new RegExp(`^You buy ${name}, and do ${name}`) });
+  // One thing is asked at a time, and what other tests left comes first.
+  const asked = page.locator('.asking');
+  await expect(asked).toBeVisible();
+  for (let left = 10; left > 0 && !(await offer('Vase tabs').isVisible()); left -= 1) {
+    await asked.getByRole('button').last().click();
+    await page.waitForTimeout(450);
+  }
   await expect(offer('Vase tabs')).toBeVisible();
   await page.screenshot({ path: info.outputPath('offer.png'), animations: 'disabled' });
   await offer('Vase tabs').getByRole('button', { name: 'No' }).click();
