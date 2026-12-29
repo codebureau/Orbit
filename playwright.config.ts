@@ -42,6 +42,7 @@ export default defineConfig({
         'pairs.spec.ts',
         'types.spec.ts',
         'find.spec.ts',
+        'topics.spec.ts',
         'notifications.spec.ts',
       ],
       dependencies: ['setup'],
@@ -173,6 +174,12 @@ export default defineConfig({
       name: 'find',
       testMatch: 'find.spec.ts',
       dependencies: ['types'],
+      use: { storageState: 'test-results/.signed-in.json' },
+    },
+    {
+      name: 'topics',
+      testMatch: 'topics.spec.ts',
+      dependencies: ['find'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
     {

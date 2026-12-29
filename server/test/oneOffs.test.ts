@@ -334,3 +334,18 @@ test('one whose Done was wrong comes back even if more is known since than that 
   await items('POST', `/items/${latch}/supply`, { id: randomUUID(), days: 5, ago: 0 });
   expect(await wrong(id)).toMatchObject([{ id: latch, low: null }]);
 });
+
+test('what it is to do with is kept, even as nothing in particular, and a late one doesn’t replace it', async () => {
+  const topic = async () => (await items('GET', '/items'))[0]?.topic;
+  expect(await topic()).toBeUndefined();
+  await say('topic', ' garden ');
+  expect(await topic()).toBe('Garden');
+  later(60);
+  await say('topic', '', { who: sam });
+  expect(await topic()).toBe('');
+  await say('topic', 'Home', { ago: 50 });
+  expect(await topic()).toBe('');
+  later(60);
+  await say('topic', null);
+  expect(await topic()).toBeUndefined();
+});

@@ -66,11 +66,13 @@ function whereRoutine(routine: Routine, clock: Clock): { ring: Ring; day: DateOn
 /**
  * What needs someone, is On its way or comes round soon, the most urgent first, placed so names don't
  * cover each other. `keep` is the one someone is looking at, which is shown whatever happens to it.
+ * `everyRoutine` is all the Routines, if only some are to be shown: what a hidden one uses too is nobody's moon.
  */
 export function orbit(
   { items, routines }: Everything,
   clock: Clock,
   keep?: string,
+  everyRoutine: Routine[] = routines,
 ): {
   planets: Planet[];
   /** How many there was no room for. */
@@ -90,7 +92,7 @@ export function orbit(
   });
   const pairs = routines.map((routine) => {
     const where = whereRoutine(routine, clock);
-    const moons = onlyFor(routine, items, routines);
+    const moons = onlyFor(routine, items, everyRoutine);
     // As close as whichever half comes first.
     const [first] = [where, ...moons.map(known)].sort(sooner);
     return {

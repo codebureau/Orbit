@@ -32,6 +32,8 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 - **Every type has a button that shows or hides it,** in Orbit and in Everything. All of them are always
   there, so they also say what Orbit is for. A new type gets a new button.
 - One that is hidden is an empty, dashed outline, struck through. All brings everything back.
+- Topics are a row of their own below, once there are two. Picking one shows only that, and picking it again
+  shows the rest.
 - **Hiding a type never hides that something needs someone:** what is hidden is counted, and says so.
   Nothing stays hidden the next time Orbit is opened.
 

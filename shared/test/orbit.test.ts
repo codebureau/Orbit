@@ -186,3 +186,27 @@ test('what several Routines use, or none any more, is on its own', () => {
     ['tablets'],
   ]);
 });
+
+test('what a hidden Routine uses too is not a moon of the one that is shown', () => {
+  const uses = (name: string): Routine => ({
+    id: name,
+    name,
+    parts: [],
+    remind: null,
+    cutOff: null,
+    done: [],
+    portions: [
+      { id: name, name: null, itemId: 'soap', halves: 2, from: '2026-03-01', until: null },
+    ],
+  });
+  const [wash, rinse] = [uses('wash'), uses('rinse')];
+  const seen = (every?: Routine[]) =>
+    orbitOf(
+      { items: [item('soap', low(0))], routines: [wash] },
+      { today, minutes: 540 },
+      'wash',
+      every,
+    ).planets.find(({ id }) => id === 'wash')?.moons;
+  expect(seen()).toHaveLength(1);
+  expect(seen([wash, rinse])).toEqual([]);
+});

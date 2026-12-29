@@ -4,6 +4,7 @@ import { MOST_HOLDS } from './counting.ts';
 import { isDate } from './dates.ts';
 import { cleanName } from './names.ts';
 import { checkNote } from './notes.ts';
+import { checkTopic } from './topics.ts';
 
 /** What setting up an Item can ask, besides its Lead time. Each can be left unanswered. */
 export type Answers = Required<
@@ -23,6 +24,7 @@ export type Answers = Required<
     | 'by'
     | 'note'
     | 'barcode'
+    | 'topic'
   >
 >;
 export type Question = keyof Answers;
@@ -41,6 +43,7 @@ const QUESTIONS = [
   'by',
   'note',
   'barcode',
+  'topic',
 ];
 
 export const LONGEST_ORDER_DAYS = 730;
@@ -67,9 +70,8 @@ export function checkAnswer(question: string, value: unknown): string | number |
   if (question === 'packs') return whole(value, 99) ? Number(value) : undefined;
   if (question === 'holds') return whole(value, MOST_HOLDS) ? Number(value) : undefined;
   if (question === 'barcode') return readBarcode(value);
-  if (question === 'note') {
-    return checkNote(value);
-  }
+  if (question === 'note') return checkNote(value);
+  if (question === 'topic') return checkTopic(value);
   const most = { pack: PACK_LENGTH, unit: UNIT_LENGTH }[question];
   if (!most || typeof value !== 'string') return undefined;
   const words = cleanName(value);

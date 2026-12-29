@@ -45,7 +45,7 @@ export type RoutineChange = Kept & { routineId: string } & (
     | { kind: 'remind'; remind: Remind }
     | { kind: 'cutOff'; value: string }
     /** Null takes it away. `ifNone`: only if it has none, as it may turn out to be someone else's. */
-    | { kind: 'note'; value: string | null; ifNone?: true }
+    | { kind: 'note' | 'topic'; value: string | null; ifNone?: true }
     /** Moves or swaps one occurrence. To put it back: the day it was, and null. */
     | { kind: 'once'; once: Once }
     | { kind: 'done'; doneId: string; on: string }
@@ -247,7 +247,10 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
     case 'cutOff':
       return edit(() => ({ cutOff: change.value }));
     case 'note':
-      return edit(({ note }) => ({ note: change.ifNone && note ? note : change.value }));
+    case 'topic':
+      return edit(({ [change.kind]: known }) => ({
+        [change.kind]: change.ifNone && (known ?? null) !== null ? known : change.value,
+      }));
     case 'once':
       return edit(({ once = [] }) => ({
         once: [...once.filter(({ on }) => on !== change.once.on), change.once].sort((a, b) =>

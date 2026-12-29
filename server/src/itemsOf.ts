@@ -106,6 +106,7 @@ export function itemsOf(
         by,
         note,
         barcode,
+        topic,
       } = JSON.parse(String(row.answers));
       return {
         id,
@@ -146,6 +147,8 @@ export function itemsOf(
         ...(by && { by }),
         ...(note && { note }),
         ...(barcode && { barcode }),
+        // Said to be nothing in particular is something someone said.
+        ...(typeof topic === 'string' && { topic }),
         ...(row.photo_id !== null && { photo: String(row.photo_id) }),
         ...(past.has(id) && { past: past.get(id) }),
       };
