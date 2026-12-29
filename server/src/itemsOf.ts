@@ -66,7 +66,7 @@ export function itemsOf(
   }
   return db
     .prepare(
-      `SELECT item.id, item.name, item.lead_days,
+      `SELECT item.id, item.name, item.lead_days, item.photo_id,
          low.id AS low_id, low.noticed_on, low.lasts_days,
          item_order.id AS order_id, item_order.ordered_on, item_order.expected_on,
          (SELECT lasts_days FROM running_low
@@ -135,6 +135,7 @@ export function itemsOf(
         ...(oneOff && { oneOff }),
         ...(by && { by }),
         ...(note && { note }),
+        ...(row.photo_id !== null && { photo: String(row.photo_id) }),
         ...(past.has(id) && { past: past.get(id) }),
       };
     });

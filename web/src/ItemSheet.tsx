@@ -10,6 +10,7 @@ import { type Counting, countSteps, unitStep } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import { noteStep } from './Note.tsx';
 import { ByAsk } from './OneOff.tsx';
+import { photoStep } from './Photo.tsx';
 import {
   DUE_LABEL,
   EVERY,
@@ -44,6 +45,9 @@ interface Props {
   /** The one question to ask, if not all of it. */
   only?: string;
   onDo: (change: Doing) => void;
+  /** Where to show its photo from, if it has one. */
+  photo?: string;
+  onPhoto: (data: string | null) => void;
   /** It turns out to be a Routine, so it starts again as one. */
   onRoutine: () => void;
   onHistory: () => void;
@@ -59,6 +63,8 @@ export function ItemSheet({
   today,
   only,
   onDo,
+  photo,
+  onPhoto,
   onRoutine,
   onHistory,
   onRename,
@@ -82,6 +88,14 @@ export function ItemSheet({
             (value) => say({ kind: 'answer', question: 'note', value }),
             answered,
           ),
+          photoStep({
+            name: item.name,
+            src: photo,
+            onPhoto: (data) => {
+              answered();
+              onPhoto(data);
+            },
+          }),
           ...stepsFor(item, today, onRoutine, say),
         ];
       }}
@@ -116,7 +130,7 @@ function stepsFor(
         label="What is it?"
         options={
           // Only while nothing is recorded about it, or that would be lost.
-          kind || item.supply || item.low || item.order
+          kind || item.supply || item.low || item.order || item.photo
             ? KINDS
             : [...KINDS, { value: 'routine' as const, label: 'Something done on set days' }]
         }

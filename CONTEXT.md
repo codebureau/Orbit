@@ -24,6 +24,10 @@ _Avoid_: Task, chore, product, asset
 Something worth knowing about an Item or Routine that no question covers, in a Person's own words. Orbit shows it when the thing is needed, and never acts on it.
 _Avoid_: Comment, description, memo
 
+**Photo**:
+A small picture of an Item, to recognise it by. An Item has at most one, and Orbit never reads anything from it.
+_Avoid_: Image, attachment, picture
+
 **Service**:
 An Item that needs doing rather than buying, such as a window clean. It is Booked and Done instead of Ordered and Arrived.
 _Avoid_: Job, task, appointment

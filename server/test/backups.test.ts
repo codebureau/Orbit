@@ -91,6 +91,9 @@ test('a whole Household is the same after its backup is restored', async () => {
   await send('PUT', `/routines/${routine}/portions/${randomUUID()}`, portion);
   await send('POST', `/items/${tablets}/count`, { id: randomUUID(), halves: 9, ago: 0 });
   await send('POST', `/routines/${routine}/done`, { id: randomUUID(), on: '2026-03-02', ago: 0 });
+  const [photo, bytes] = [randomUUID(), Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3])];
+  const data = bytes.toString('base64');
+  await send('PUT', `/items/${tea}/photo`, { id: photo, data, ago: 0 });
   const before = await send('GET', '/items');
 
   const name = takeBackup(dir, at(0))?.name ?? '';
@@ -102,6 +105,8 @@ test('a whole Household is the same after its backup is restored', async () => {
   // Still signed in, with everything as it was.
   const after = await use(database());
   expect(await after.send('GET', '/items')).toEqual(before);
+  const url = `${base}/photos/${photo}`;
+  expect((await after.app.inject({ url, headers: { cookie } })).rawPayload).toEqual(bytes);
   await after.app.close();
 });
 

@@ -91,6 +91,14 @@ built around that moment.
   A long one is cut short until tapped. A web address in it can be tapped.
 - It is never put in a notification, which others may see.
 
+### Photos
+
+- An Item can have one Photo, taken or chosen where it is set up, and never asked for.
+- It shows small on the card wherever a Note would, and in full with a tap. A new one can replace it from there.
+- It shows with no connection, such as in a shop, once the phone has had a chance to fetch it.
+- Only a small copy is kept, without where it was taken (ADR-0009). The original stays on the phone.
+- Replacing or taking one away can be undone. It is never put in a notification.
+
 ### Notifications
 
 - **Daily summary** at 8am by default; nothing is sent when there is nothing to say.

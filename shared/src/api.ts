@@ -107,6 +107,8 @@ export interface Item {
   by?: string | null;
   /** Anything else worth knowing, in someone's own words. Missing if there is nothing. */
   note?: string | null;
+  /** The id of a photo of it. Missing if there is none. */
+  photo?: string | null;
   /** The last few that arrived, newest first. Missing if there are none. */
   past?: Past[];
 }

@@ -10,6 +10,8 @@ import type { Change, RoutineChange } from '../../shared/src/changes.ts';
 import type { History } from '../../shared/src/history.ts';
 
 const GIVE_UP_MS = 10_000;
+/** One that never got through would hold up everything after it. */
+const GIVE_UP_PHOTO_MS = 90_000;
 
 /** The server answered, but could not do it just now. */
 export class Trouble extends Error {}
@@ -26,7 +28,13 @@ export class Refused extends Error {
   }
 }
 
-async function call<T>(url: string, method = 'GET', body?: object, personId?: string): Promise<T> {
+async function call<T>(
+  url: string,
+  method = 'GET',
+  body?: object,
+  personId?: string,
+  giveUp = GIVE_UP_MS,
+): Promise<T> {
   const response = await fetch(url, {
     method,
     headers: {
@@ -34,7 +42,7 @@ async function call<T>(url: string, method = 'GET', body?: object, personId?: st
       ...(personId && { 'Orbit-Person': personId, 'Orbit-Answer': 'everything' }),
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(GIVE_UP_MS),
+    signal: AbortSignal.timeout(giveUp),
   });
   // The server, or what stands in front of it, is having trouble. The same request may work later.
   if (response.status >= 500) throw new Trouble(`The server answered ${response.status}`);
@@ -77,9 +85,15 @@ export interface Asking {
   householdId: string;
 }
 
-async function ask(asking: Asking, path: string, method?: string, body?: object) {
+async function ask(asking: Asking, path: string, method?: string, body?: object, giveUp?: number) {
   const url = `/api/households/${asking.householdId}${path}`;
-  const answer = await call<Everything | Everything['items']>(url, method, body, asking.personId);
+  const answer = await call<Everything | Everything['items']>(
+    url,
+    method,
+    body,
+    asking.personId,
+    giveUp,
+  );
   // A server from before Routines answers with only the Items.
   return Array.isArray(answer) ? { items: answer, routines: [] } : answer;
 }
@@ -176,6 +190,14 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
         value: change.value,
         ago,
       });
+    case 'photo':
+      return ask(
+        asking,
+        `/items/${itemId}/photo`,
+        'PUT',
+        { id: change.photoId, data: change.data, ago },
+        GIVE_UP_PHOTO_MS,
+      );
     case 'left':
       return send('POST', `/items/${itemId}/supply`, {
         id: change.checkId,
@@ -240,6 +262,7 @@ export function explain(error: unknown): string {
   if (reason === 'newer_since') {
     return 'That can’t be undone, because of what has been recorded since.';
   }
+  if (reason === 'not_a_photo') return 'That can’t be used as a photo. Try another.';
   if (reason === 'no_name') return 'That needs a name.';
   return 'Something went wrong. Try again.';
 }

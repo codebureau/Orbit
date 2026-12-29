@@ -37,6 +37,8 @@ import { ItemsSheet } from './ItemsSheet.tsx';
 import { OneAsk } from './OneAsk.tsx';
 import { Loading, Orbit } from './Orbit.tsx';
 import { OrbitView } from './OrbitView.tsx';
+import { Photo, PhotoSheet } from './Photo.tsx';
+import { fetchAhead, keepPhoto, photoAt } from './photos.ts';
 import { ReportSheet } from './ReportSheet.tsx';
 import { RoutineSheet } from './RoutineSheet.tsx';
 import { load, save } from './saved.ts';
@@ -96,8 +98,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const [cameLast, setCameLast] = useState<string>();
   /** The Item whose sheet is open. */
   const [about, setAbout] = useState<Pick<Item, 'id' | 'name'>>();
-  /** Only its note, from its card. */
-  const [only, setOnly] = useState<'note'>();
+  /** Only its note or photo, from its card. */
+  const [only, setOnly] = useState<'note' | 'photo'>();
+  /** The Item whose photo is showing. */
+  const [seeing, setSeeing] = useState<string>();
   const [aboutRoutine, setAboutRoutine] = useState<Pick<Routine, 'id' | 'name'>>();
   /** What has happened, to one Item or Routine or to everything. */
   const [history, setHistory] = useState<{ of?: { id: string; name: string } }>();
@@ -121,6 +125,17 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   // It was about the sheet that was open then.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when another opens or this closes
   useEffect(() => setRefused(undefined), [about?.id, aboutRoutine?.id, history]);
+
+  // Those waiting to be sent are only here.
+  for (const one of waiting) {
+    if (one.kind === 'photo' && one.photoId && one.data) keepPhoto(one.photoId, one.data);
+  }
+
+  // The rest are fetched before they are needed.
+  useEffect(() => {
+    const ids = (items ?? []).flatMap(({ photo }) => photo ?? []);
+    if (!problem) fetchAhead(ids.map((id) => photoAt(household.id, id)));
+  }, [items, problem, household.id]);
 
   // Midnight, or a Cut-off, can pass while someone is looking, or while the phone sleeps.
   useEffect(() => {
@@ -324,7 +339,34 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     </>
   );
 
+  /** One this phone couldn't get is tried again once it can reach Orbit. */
+  const photo = ({ id, name, photo: photoId }: Item) =>
+    photoId && (
+      <Photo
+        key={`${photoId}:${problem}`}
+        name={name}
+        src={photoAt(household.id, photoId)}
+        onSee={() => setSeeing(id)}
+      />
+    );
+
+  /** What can't be typed again can be put back, from home, which is where Undo shows. */
+  function changePhoto({ id: itemId, name, photo: before }: Item, data: string | null) {
+    const photoId = data === null ? null : crypto.randomUUID();
+    if (photoId && data) keepPhoto(photoId, data);
+    const change = { kind: 'photo', itemId, photoId, ...(data && { data }) } as const;
+    if (!before) return store.do(change);
+    setPlace(undefined);
+    setOnly(undefined);
+    setAbout(undefined);
+    act(change, {
+      text: `${data ? 'New photo' : 'No photo now'}: ${name}`,
+      undo: () => act({ kind: 'photo', itemId, photoId: before }),
+    });
+  }
+
   const common = (item: Item) => ({
+    photo: photo(item),
     open: open === item.id,
     onToggle: () => {
       setOpen(open === item.id ? undefined : item.id);
@@ -535,6 +577,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
         key={item.id}
         item={item}
         today={today}
+        photo={photo(item)}
         onReport={() => reportItem(item)}
         onEdit={() => setAbout(item)}
       />
@@ -613,6 +656,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     />
   );
 
+  const seen = items?.find(({ id }) => id === seeing);
+  if (seeing && !seen?.photo) setSeeing(undefined);
   const needed = soon.length + due.length;
   const quiet = needing.length + coming.length + due.length === 0;
 
@@ -749,6 +794,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           today={today}
           only={only}
           onDo={(change) => store.do({ ...change, itemId: shown.id })}
+          photo={shown.photo ? photoAt(household.id, shown.photo) : undefined}
+          onPhoto={(data) => changePhoto(shown, data)}
           onRoutine={() => {
             const routineId = crypto.randomUUID();
             store.do({ kind: 'remove', itemId: shown.id });
@@ -776,6 +823,18 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             );
           }}
           onClose={closeAbout}
+        />
+      )}
+      {seen?.photo && (
+        <PhotoSheet
+          name={seen.name}
+          src={photoAt(household.id, seen.photo)}
+          onChange={() => {
+            setSeeing(undefined);
+            setOnly('photo');
+            setAbout(seen);
+          }}
+          onClose={() => setSeeing(undefined)}
         />
       )}
       {shownRoutine && (

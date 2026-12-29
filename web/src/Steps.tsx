@@ -7,6 +7,8 @@ export interface Step {
   id: string;
   fact: string;
   known?: string;
+  /** Shows what is known, instead of words. */
+  picture?: ReactNode;
   ask: ReactNode;
 }
 
@@ -111,10 +113,10 @@ export function Steps({
       )}
       {steps
         .filter(({ id, known }) => !only && id !== at && (known || skipped.includes(id)))
-        .map(({ id, fact, known }) => (
+        .map(({ id, fact, known, picture }) => (
           <button key={id} className="fact" type="button" onClick={() => setChanging(id)}>
             <span>{fact}</span>
-            <strong>{known ?? 'Not said yet'}</strong>
+            {picture || <strong>{known ?? 'Not said yet'}</strong>}
           </button>
         ))}
       {!only && (
