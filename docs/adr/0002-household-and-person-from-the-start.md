@@ -10,8 +10,8 @@ records later is expensive, so the first version includes it:
 - Devices, sign-ins and notification settings belong to a Person.
 - Sign-in identifies a Person **within Orbit**. Being on the private network is not an identity.
 
-Invitations, permissions, private Items and assigning things to people are deferred; each needs its
-own decision. Until then, everyone in a Household sees everything in it.
+Invitations, permissions, private Items and assigning things to people were deferred. They are decided in
+ADR-0010. Until each is built, everyone in a Household sees everything in it.
 
 ## Consequences
 
