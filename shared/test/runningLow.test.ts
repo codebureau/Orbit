@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { addDays, dayName, daysFrom, todayIn } from '../src/dates.ts';
+import { adviseDue } from '../src/due.ts';
 import { advise, duration } from '../src/runningLow.ts';
 
 test('today is the date in the Household, not in UTC', () => {
@@ -105,4 +106,39 @@ test('a length of time is said the way people say it', () => {
     '12 weeks',
     'a year',
   ]);
+});
+
+test('a day someone gave is said as that day, and ordering follows from it', () => {
+  // The last tablet was given on Friday 20 February, and the next is due on 20 March.
+  const given = { noticedOn: '2026-02-20', lastsDays: 28, neededOn: '2026-03-20' };
+  expect(advise(given, 3, '2026-02-20')).toEqual({
+    neededBy: '2026-03-20',
+    actBy: '2026-03-17',
+    soon: false,
+    headline: 'order by Tue 17 Mar',
+    detail: 'Needed by Fri 20 Mar. Usually takes about 3 days to arrive.',
+  });
+  // With a month's notice it is brought up that same day.
+  expect(advise(given, 3, '2026-02-20', false, 30).soon).toBe(true);
+  expect(advise(given, null, '2026-02-20').headline).toBe('needed by Fri 20 Mar');
+  expect(advise(given, 3, '2026-03-18')).toMatchObject({
+    headline: 'too late to arrive in time',
+    detail: 'Needed by Friday. Buy it locally, or order today.',
+  });
+  expect(advise(given, 3, '2026-03-22')).toMatchObject({
+    headline: 'was needed by Fri 20 Mar',
+    detail: 'Buy it locally, or order today.',
+  });
+  expect(advise(given, 0, '2026-03-22').detail).toBe('Buy it today.');
+  // About a month is not a day.
+  const about = { noticedOn: '2026-02-20', lastsDays: 28 };
+  expect(advise(about, null, '2026-02-20').headline).toBe('runs out about Fri 20 Mar');
+});
+
+test('something to be done by a day someone gave says so too', () => {
+  const given = { noticedOn: '2026-02-20', lastsDays: 28, neededOn: '2026-03-20' };
+  expect(adviseDue(given, 7, '2026-02-20')).toMatchObject({
+    headline: 'book by Fri 13 Mar',
+    detail: 'It needs doing by Fri 20 Mar. Usually booked about a week ahead.',
+  });
 });

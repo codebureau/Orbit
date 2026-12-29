@@ -41,7 +41,7 @@ import { type Checked, OrderSheet } from './OrderSheet.tsx';
 import { Photo, PhotoSheet } from './Photo.tsx';
 import { fetchAhead, keepPhoto, photoAt } from './photos.ts';
 import { ReportSheet } from './ReportSheet.tsx';
-import { RoutineSheet } from './RoutineSheet.tsx';
+import { RoutineSheet, type Start } from './RoutineSheet.tsx';
 import { ScanSheet } from './Scan.tsx';
 import { load, save } from './saved.ts';
 import { takeShared } from './shared.ts';
@@ -109,7 +109,9 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const [only, setOnly] = useState<'note' | 'photo'>();
   /** The Item whose photo is showing. */
   const [seeing, setSeeing] = useState<string>();
-  const [aboutRoutine, setAboutRoutine] = useState<Pick<Routine, 'id' | 'name'>>();
+  const [aboutRoutine, setAboutRoutine] = useState<
+    Pick<Routine, 'id' | 'name'> & { start?: Start }
+  >();
   /** What has happened, to one Item or Routine or to everything. */
   const [history, setHistory] = useState<{ of?: { id: string; name: string } }>();
   const [notice, setNotice] = useState<Notice>();
@@ -513,6 +515,19 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     );
   }
 
+  /** Sets up the Routine that uses it, or carries on with the one of the same name. */
+  function regular({ id: itemId, name, advice }: NeedingItem) {
+    const known = routines.find((one) => sameName(one.name, name));
+    const routineId = known?.id ?? crypto.randomUUID();
+    if (!known) store.do({ kind: 'addRoutine', routineId, name });
+    const uses = known?.portions?.some((one) => one.itemId === itemId && !one.until);
+    // One already set up is asked about, rather than taken to use this.
+    const ready = known?.parts.some(({ until }) => !until);
+    const on = advice.neededBy;
+    const start = uses ? undefined : ready ? { on, ask: 'uses' } : { on, itemId };
+    setAboutRoutine({ id: routineId, name, start });
+  }
+
   const comingCard = (item: ComingItem) => (
     <ComingCard
       key={item.id}
@@ -601,9 +616,11 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
         today={today}
         {...common(item)}
         onOrdered={() => ordered(item)}
-        onLasts={(days) =>
-          item.low && act({ kind: 'lasts', itemId: item.id, lowId: item.low.id, days })
+        onLasts={(days, on) =>
+          item.low &&
+          act({ kind: 'lasts', itemId: item.id, lowId: item.low.id, days, ...(on && { on }) })
         }
+        onRegular={() => regular(item)}
         onLeft={(days) =>
           act({ kind: 'left', itemId: item.id, checkId: crypto.randomUUID(), days })
         }
@@ -951,6 +968,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           clock={clock}
           items={items ?? []}
           only={only}
+          start={aboutRoutine?.start}
           onDo={(change) => store.do({ ...change, routineId: shownRoutine.id })}
           onItem={(itemId, change) => store.do({ ...change, itemId })}
           onNewItem={newItem}

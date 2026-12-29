@@ -333,6 +333,7 @@ button {
   border-radius: 1.25rem;
   font-weight: 600;
   text-align: start;
+  overflow-wrap: anywhere;
 }
 
 .way span {
@@ -342,6 +343,10 @@ button {
 
 .way .glyph {
   margin-inline-start: auto;
+}
+
+.choices + .way {
+  margin-top: 0.75rem;
 }
 
 .cards > h1 {

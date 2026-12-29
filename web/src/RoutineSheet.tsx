@@ -39,12 +39,24 @@ type Doing =
   | { kind: 'removePortion'; portionId: string };
 type NewPortion = Omit<Portion, 'from' | 'until'>;
 
+/** What is known from the Item someone came from. */
+export interface Start {
+  /** The day that is needed by. */
+  on: string;
+  /** What it uses, for one only now being set up. */
+  itemId?: string;
+  /** The question to begin with, for one already set up. */
+  ask?: string;
+}
+
 interface Props {
   routine: Routine;
   clock: Clock;
   items: Item[];
   /** The one question to ask, if not all of it. */
   only?: string;
+  /** Set when it is reached from an Item it may be for. */
+  start?: Start;
   onDo: (change: Doing) => void;
   onItem: (itemId: string, change: Counting) => void;
   /** Something to buy that Orbit doesn't know yet. Answers with its id. */
@@ -90,6 +102,7 @@ export function RoutineSheet({
   clock,
   items,
   only,
+  start,
   onDo,
   onItem,
   onNewItem,
@@ -102,7 +115,7 @@ export function RoutineSheet({
   /** Whether its parts take turns, until there is one to tell from. */
   const [turns, setTurns] = useState<boolean>();
   /** What it uses and whether by more than one, until there is a Portion to tell from. */
-  const [using, setUsing] = useState<string | null>();
+  const [using, setUsing] = useState<string | null | undefined>(start?.itemId);
   const [several, setSeveral] = useState<boolean>();
   // Most use nothing, so it is only asked while the rest is being set up.
   const [setting] = useState(
@@ -113,6 +126,7 @@ export function RoutineSheet({
       title={routine.name}
       plan={routinePlan(routine, clock)}
       only={only}
+      first={start?.ask}
       steps={(answered) => {
         const say = (change: Doing) => {
           answered();
@@ -122,7 +136,7 @@ export function RoutineSheet({
           answered();
           setTurns(value);
         };
-        const steps = stepsFor(routine, clock, turns, sayTurns, say);
+        const steps = stepsFor(routine, clock, turns, sayTurns, say, start?.on);
         const note = noteStep(routine.note, (value) => say({ kind: 'note', value }), answered);
         if (!routine.parts.some(({ until }) => !until)) return [note, ...steps];
         return [
@@ -167,6 +181,8 @@ function stepsFor(
   turns: boolean | undefined,
   setTurns: (turns: boolean) => void,
   say: (change: Doing) => void,
+  /** When it is likely to be next. */
+  on?: string,
 ): Step[] {
   const { today } = clock;
   const parts = routine.parts.filter(({ until }) => !until);
@@ -239,7 +255,7 @@ function stepsFor(
       fact: parts.length > 0 ? 'Another part' : 'How often',
       // One part can't take turns, so it is worth asking about the second.
       known: parts.length > 1 ? 'Add' : undefined,
-      ask: <PartAsk named={named === true} from={today} onSave={save} />,
+      ask: <PartAsk named={named === true} from={today} next={on} onSave={save} />,
     });
   }
   if (parts.length === 0) return steps;
@@ -264,6 +280,7 @@ function stepsFor(
     {
       id: 'remind',
       fact: 'Orbit reminds you',
+      about: 'When Orbit reminds you',
       known: remind ? remindName(remind) : undefined,
       ask: (
         <RemindAsk chosen={remind} onChoose={(value) => say({ kind: 'remind', remind: value })} />
@@ -272,6 +289,7 @@ function stepsFor(
     {
       id: 'cutOff',
       fact: 'It stops mattering',
+      about: 'When it stops mattering',
       known: cutOff === null ? undefined : cutOffName(cutOff),
       ask: <CutOffAsk chosen={cutOff} onChoose={(value) => say({ kind: 'cutOff', value })} />,
     },
@@ -312,8 +330,9 @@ function usingSteps(props: Using): Step[] {
     {
       id: 'uses',
       fact: 'It uses',
+      about: 'What it uses up',
       known:
-        item?.name ??
+        (item && (portions.length > 0 ? item.name : `${item.name}, once you say how much`)) ??
         (props.using === null ? 'Nothing you buy' : asked ? 'Nothing yet' : undefined),
       ask: (
         <UsesAsk

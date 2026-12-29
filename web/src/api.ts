@@ -176,7 +176,10 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
     case 'lead':
       return send('PUT', `/items/${itemId}/lead-time`, { days: change.days, ago });
     case 'lasts':
-      return send('PUT', `/running-low/${change.lowId}/lasts`, { days: change.days, ago });
+      return send('PUT', `/running-low/${change.lowId}/lasts`, {
+        ...(change.on ? { on: change.on } : { days: change.days }),
+        ago,
+      });
     case 'gotIt':
       return send('PUT', `/running-low/${change.lowId}/got-it`, { ago });
     case 'undoGotIt':

@@ -21,7 +21,8 @@ built around that moment.
 - An Item comes up in one or more ways: someone reports it **Running low**; its estimated **Supply**
   reaches **Time to order**; a set time has passed since it was last done; or a date is approaching.
 - One tap on **Running low** uses the Item's usual timing. The Person can instead say how long it will
-  last (a few days, a week, two weeks).
+  last (a few days, a week, two weeks), or the day it is Needed by. A day is for that time only, so it
+  doesn't become the usual timing. From there, a Routine that uses the Item can be set up to say each day.
 - **Act by** is Needed by minus Lead time. If that has already passed, Orbit says so and suggests
   acting today or buying locally.
 - Lead time is one value per Item, not per supplier.
@@ -29,7 +30,7 @@ built around that moment.
   Routine) or a rough "an order lasts about this long".
 - Without Portions, Supply is estimated from when an order last came, how long one lasts, and roughly
   how much was left.
-- An Item is brought up a week before Act by, unless someone chose sooner or later for it. The Daily
+- An Item is brought up a week before Act by, unless someone chose sooner or later for it, up to two months. The Daily
   summary follows.
 - An Item can be removed. What was recorded about it is kept.
 
@@ -173,8 +174,8 @@ a task.
 - **Simple in front, thorough behind.** Adding an Item needs only a name, and Orbit asks for more when
   it becomes useful. Everything that can vary (pack sizes, Portions, Lead time, Rotations, Cut-offs)
   can also be set up fully at any time, through guided steps that ask one thing at a time in plain
-  words, show what the answers will mean ("you'll be told to order about 3 March"), and can be left
-  half-finished. Never one long form.
+  words, name what else can be said so nobody has to go through the rest to reach it, show what the answers
+  will mean ("you'll be told to order about 3 March"), and can be left half-finished. Never one long form.
 - **Roomy, or Compact for going through many.** Everything and What has happened can each take less space,
   one switch for both, remembered on that device. Compact is still plain sentences, never a grid. In
   it, closing one thing goes back to its place in the list.

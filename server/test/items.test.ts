@@ -437,3 +437,41 @@ test('nothing in another Household can be seen or changed', async () => {
   }
   expect(everything()).toEqual(before);
 });
+
+test('the day it is needed by is kept, and is not the usual timing next time', async () => {
+  const item = await add('Cat treatment');
+  const lowId = only(await report(item)).low?.id;
+  const lasts = (said: object, ago = 0) =>
+    send('PUT', `/running-low/${lowId}/lasts`, { ...said, ago });
+  await lasts({ days: 3 });
+  // Two weeks away, but still a day rather than "two weeks".
+  const given = { noticedOn: '2026-03-02', lastsDays: 14, neededOn: '2026-03-16' };
+  expect(only(await lasts({ on: '2026-03-16' })).low).toMatchObject(given);
+  expect(only(await lasts({ on: '2026-03-16' })).low).toMatchObject(given);
+  // Said before that, and sent late.
+  expect(only(await lasts({ on: '2026-03-20' }, 600)).low).toMatchObject(given);
+  expect(only(await lasts({ on: '2026-03-02' })).low).toMatchObject({ lastsDays: 0 });
+  for (const on of ['2026-03-01', '2027-03-03', '2026-02-30', 'Friday']) {
+    expect((await lasts({ on })).statusCode, on).toBe(400);
+  }
+  expect((await lasts({})).statusCode).toBe(400);
+  // About how long takes the place of a day, and a day of that.
+  expect(only(await lasts({ days: 3 })).low).not.toHaveProperty('neededOn');
+  await lasts({ on: '2026-03-16' });
+  await send('PUT', `/running-low/${lowId}/got-it`, { ago: 0 });
+  clock = new Date('2026-04-10T01:00:00Z');
+  const next = only(await report(item)).low;
+  expect(next?.lastsDays).toBe(3);
+  expect(next).not.toHaveProperty('neededOn');
+});
+
+test('a day given for something already reported is that day, not so many days later', async () => {
+  const item = await add('Cat treatment');
+  await report(item);
+  clock = new Date(clock.getTime() + 5 * 24 * 60 * 60 * 1000);
+  // Reported again by a phone that had not heard, which then says the day.
+  const mine = randomUUID();
+  await send('POST', `/items/${item}/running-low`, { id: mine, ago: 0 });
+  const said = await send('PUT', `/running-low/${mine}/lasts`, { on: '2026-04-20', ago: 0 });
+  expect(only(said).low).toMatchObject({ noticedOn: '2026-03-02', neededOn: '2026-04-20' });
+});

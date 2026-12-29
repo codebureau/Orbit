@@ -11,7 +11,7 @@ import { soonDays } from './supply.ts';
 const ENOUGH_ORDERS = 3;
 /** Closer than this isn't worth anyone's attention. */
 const WORTH_DAYS = 2;
-export const SOON_CHOICES = [3, 7, 14, 21];
+export const SOON_CHOICES = [3, 7, 14, 21, 30];
 
 export type Suggestion = { id: string; name: string } & (
   | { kind: 'lead'; days: number; instead: number }

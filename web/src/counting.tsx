@@ -24,6 +24,7 @@ export type Counting =
 export const unitStep = (item: Item, say: (change: Counting) => void): Step => ({
   id: 'unit',
   fact: 'Counted in',
+  about: 'What one is called',
   known: item.unit ? several(item.unit) : undefined,
   ask: (
     <WordAsk
@@ -42,6 +43,7 @@ export function countSteps(item: Item, today: string, say: (change: Counting) =>
     {
       id: 'holds',
       fact: item.pack ? `A ${item.pack} holds` : 'What you buy holds',
+      about: 'How many in a pack',
       known: holds ? amount(holds * 2, unit) : undefined,
       ask: (
         <NumberAsk
@@ -56,6 +58,7 @@ export function countSteps(item: Item, today: string, say: (change: Counting) =>
     {
       id: 'left',
       fact: 'You have',
+      about: 'How many you have',
       known: supply?.count
         ? sentence(leftName(leftNow(supply.count, uses, today), unit))
         : undefined,

@@ -85,7 +85,7 @@ export interface Item {
    * known, and is what counts for something a Routine uses.
    */
   supply: { on: string; left: number; orders: number; count?: Count } | null;
-  low: { id: string; noticedOn: string; lastsDays: number } | null;
+  low: { id: string; noticedOn: string; lastsDays: number; neededOn?: string } | null;
   /** Set while it is On its way. */
   order:
     | ({

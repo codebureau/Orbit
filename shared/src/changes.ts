@@ -65,7 +65,8 @@ export interface SaidOrder {
 export type ItemChange = Kept & { itemId: string } & (
     | { kind: 'add'; name: string; lowId: string }
     | { kind: 'report'; lowId: string }
-    | { kind: 'lasts'; lowId: string; days: number }
+    /** `on` is the very day it is Needed by, for this time only. Without it, `days` is the usual from now on. */
+    | { kind: 'lasts'; lowId: string; days: number; on?: DateOnly }
     | { kind: 'lead'; days: number }
     | { kind: 'gotIt'; lowId: string }
     | { kind: 'undoGotIt'; lowId: string; low: NonNullable<Item['low']>; supply?: Item['supply'] }
@@ -333,7 +334,17 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
     case 'lasts':
       return edit((item) =>
         item.low?.id === change.lowId
-          ? { ...item, usualDays: change.days, low: { ...item.low, lastsDays: change.days } }
+          ? {
+              ...item,
+              // A day given once says nothing about how long it usually lasts.
+              ...(!change.on && { usualDays: change.days }),
+              low: {
+                id: item.low.id,
+                noticedOn: item.low.noticedOn,
+                lastsDays: change.days,
+                ...(change.on && { neededOn: change.on }),
+              },
+            }
           : item,
       );
     case 'gotIt':

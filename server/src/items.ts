@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import type { ApiError, Household, Person } from '../../shared/src/api.ts';
-import { todayIn } from '../../shared/src/dates.ts';
+import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
+import { LONGEST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { acting, body, text } from './auth.ts';
 import { afterLast, ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
@@ -163,19 +164,38 @@ export function registerItems(
       ),
   );
 
-  app.put<{ Params: { lowId: string }; Body: { days: number; ago: number } }>(
+  /** About how long it will last, which is then usual, or the day it is Needed by, this time only. */
+  app.put<{ Params: { lowId: string }; Body: { days?: number; on?: string; ago: number } }>(
     `${base}/running-low/:lowId/lasts`,
-    { schema: body({ days: days(1), ago }) },
+    {
+      schema: {
+        body: { ...body({ ago }).body, properties: { days: days(1), on: { type: 'string' }, ago } },
+      },
+    },
     (request, reply) => {
       const { person, household } = acting(request);
       const at = before(request.body.ago);
+      const { days: length, on } = request.body;
+      const ahead = isDate(on) ? daysFrom(todayIn(household.timeZone, at), on) : undefined;
+      const fits = ahead !== undefined && ahead >= 0 && ahead <= LONGEST_LASTS_DAYS;
+      if (on === undefined ? length === undefined : !fits) {
+        return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
+      }
       const own = [meaning(request, request.params.lowId), household.id];
       const current = `${OWN_LOW} AND undone_at IS NULL AND got_at IS NULL`;
       db.prepare(
-        `UPDATE running_low SET lasts_days = ?, lasts_set_by = ?,
+        `UPDATE running_low SET lasts_days = coalesce(?, lasts_days), needed_on = ?,
+           lasts_set_by = ?,
            lasts_set_at = max(coalesce(lasts_set_at, ''), ?)
          WHERE ${current} AND (lasts_set_at IS NULL OR lasts_set_at <= ?)`,
-      ).run(request.body.days, person.id, at.toISOString(), ...own, orJustAfter(at));
+      ).run(
+        on ? null : (length ?? null),
+        on ?? null,
+        person.id,
+        at.toISOString(),
+        ...own,
+        orJustAfter(at),
+      );
       const found = db.prepare(`SELECT 1 FROM running_low WHERE ${current}`).get(...own);
       return answer(request, reply, found !== undefined);
     },

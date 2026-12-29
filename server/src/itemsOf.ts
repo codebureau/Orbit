@@ -7,7 +7,7 @@ import {
   type Use,
   usesOf,
 } from '../../shared/src/counting.ts';
-import { addDays, type DateOnly, todayIn } from '../../shared/src/dates.ts';
+import { addDays, type DateOnly, daysFrom, todayIn } from '../../shared/src/dates.ts';
 import { type Facts, MOST_PAST, type Past } from '../../shared/src/past.ts';
 import type { Away } from '../../shared/src/routines.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
@@ -20,6 +20,12 @@ export function everythingOf(db: Db, household: Home, now: Date): Everything {
   const routines = routinesOf(db, household, now);
   return { items: itemsOf(db, household, now, routines), routines };
 }
+
+/** From when it was noticed until the day it is Needed by, if someone gave one. */
+const lastsDays = (low: Record<string, unknown>) =>
+  low.needed_on === null
+    ? Number(low.lasts_days)
+    : Math.max(0, daysFrom(String(low.noticed_on), String(low.needed_on)));
 
 export function itemsOf(
   db: Db,
@@ -67,7 +73,7 @@ export function itemsOf(
   return db
     .prepare(
       `SELECT item.id, item.name, item.lead_days, item.photo_id,
-         low.id AS low_id, low.noticed_on, low.lasts_days,
+         low.id AS low_id, low.noticed_on, low.lasts_days, low.needed_on,
          item_order.id AS order_id, item_order.ordered_on, item_order.expected_on,
          (SELECT lasts_days FROM running_low
           WHERE item_id = item.id AND undone_at IS NULL
@@ -119,7 +125,8 @@ export function itemsOf(
             : {
                 id: String(row.low_id),
                 noticedOn: String(row.noticed_on),
-                lastsDays: Number(row.lasts_days),
+                lastsDays: lastsDays(row),
+                ...(row.needed_on !== null && { neededOn: String(row.needed_on) }),
               },
         order:
           row.order_id === null
@@ -338,7 +345,7 @@ function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
   )) {
     const [day, at] = [String(low.noticed_on), String(low.reported_at)];
     const got = String(low.got_at);
-    add(low.item_id, { day, at, kind: 'left', days: Number(low.lasts_days), dealtWith: got });
+    add(low.item_id, { day, at, kind: 'left', days: lastsDays(low), dealtWith: got });
     if (low.by_order || low.not_got) continue;
     add(low.item_id, { day: dayOf(got), at: got, kind: 'got' });
   }
