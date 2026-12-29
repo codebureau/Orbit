@@ -155,6 +155,46 @@ built around that moment.
 - If the order that dealt with Running low didn't happen, the Item is Running low again, unless
   something newer is known.
 
+### More than one Person
+
+Agreed in ADR-0010, and built a part at a time.
+
+**Joining**
+
+- Someone who can invite people says who it is for, what they see and what they can do. Orbit shows a code
+  to scan, which works once and soon expires. Their phone needs the VPN first, and Orbit says so.
+- There are no roles. Orbit never asks how people are related, or how old anyone is.
+
+**Who sees what**
+
+- A Person sees everything except what others marked Just me, or only what is Shared with them.
+- Something is Shared with a Person alone, with everything of its Topic, or by being Assigned to them.
+- If a Note mentions someone who can't see it, Orbit asks whoever wrote it whether to share it. It never
+  shares it by itself.
+- A linked Item and Routine are shared, Assigned and marked Just me together.
+- Someone who can use but not change can still undo and correct what they recorded themselves.
+
+**Who is reminded**
+
+- Assigned: only that Person. Everyone else who can see it sees whose it is, and isn't reminded.
+- Assigned to nobody: everyone who can see it, until one of them deals with it.
+- An Item that is Assigned and not dealt with on its Act by date: everyone who can see it gets the Last-day
+  nudge. Two switches turn that off, both on to begin with: one on the Item, and one in each Person's
+  Settings for other people's jobs. Either one is enough.
+- A Routine that is Assigned reminds only that Person. Others see in Orbit that it is still waiting.
+
+**Leaving**
+
+- Their devices are signed out and their reminders stop. What they did stays in the history with their
+  name, and what they added or shared stays.
+- What was Assigned to them is Assigned to nobody. If nobody else could see it, it is treated as Just me.
+- Someone who leaves is first offered the chance to share what they marked Just me. If someone else removes
+  them, it is kept, unseen, for 30 days in case they come back, then deleted. Backups made before then
+  still hold it until they are cleared out.
+- Whoever removes someone is always told that anything kept as Just me will go, in the same words whether or
+  not there is any.
+- The last Person who can invite people can't leave until someone else can.
+
 ### Capture without a connection
 
 Anything recorded offline is saved on the phone and sent later. Sending twice never records twice.
@@ -207,7 +247,7 @@ a task.
 
 ## Later
 
-PDFs from suppliers, invitations, permissions, private Items and assigning things to a Person.
+PDFs from suppliers.
 
 ## Not planned
 
@@ -225,3 +265,4 @@ ordering and mailbox access.
 | **M5 Better timing** | Who it was from, whether it came in time, and suggestions for ordering sooner or later                        |
 | **M6 Richer items**  | Notes, photos and one-off jobs                                                                                |
 | **M7 Less typing**   | Say which Item it is by scanning it, then record orders from what a supplier sends                            |
+| **M8 Together**      | Someone else joins, sees what they should, and only the right phone buzzes                                    |

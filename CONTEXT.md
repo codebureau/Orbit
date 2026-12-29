@@ -12,6 +12,18 @@ _Avoid_: Family, account, tenant, group
 Someone who uses Orbit. A Person can belong to several Households, and everything recorded names the Person who did it.
 _Avoid_: User, member, account
 
+**Assigned**:
+Said of an Item or Routine that one Person has taken on, every time or just this once. Only they are reminded, unless its last day comes. Most things are assigned to nobody.
+_Avoid_: Owner, delegated, responsible
+
+**Shared with**:
+Said of an Item or Routine that a Person who doesn't see everything has been given sight of, alone or with its whole Topic. Being mentioned in a Note doesn't share it.
+_Avoid_: Visible to, granted, access
+
+**Just me**:
+Said of an Item or Routine that only the Person who marked it can see in Orbit, whatever anyone else is able to do.
+_Avoid_: Private, hidden, secret, personal
+
 **Running low**:
 What a Person reports when they notice an Item will soon be needed. It sets Needed by.
 _Avoid_: Observation, trigger, alert
