@@ -6,6 +6,7 @@ import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
 import { orbit } from '../../shared/src/orbit.ts';
+import { comesRound, usedBy } from '../../shared/src/pairs.ts';
 import { type SaidFact, suppliers } from '../../shared/src/past.ts';
 import {
   adviseRoutine,
@@ -515,17 +516,24 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     );
   }
 
-  /** Sets up the Routine that uses it, or carries on with the one of the same name. */
-  function regular({ id: itemId, name, advice }: NeedingItem) {
-    const known = routines.find((one) => sameName(one.name, name));
+  /**
+   * To the Routine something is for: the one chosen, one of the same name, or a new one. What is still
+   * missing is asked there.
+   */
+  function regular({ id: itemId, name }: Pick<Item, 'id' | 'name'>, chosen?: Routine, on?: string) {
+    const known = chosen ?? routines.find((one) => sameName(one.name, name));
     const routineId = known?.id ?? crypto.randomUUID();
     if (!known) store.do({ kind: 'addRoutine', routineId, name });
-    const uses = known?.portions?.some((one) => one.itemId === itemId && !one.until);
-    // One already set up is asked about, rather than taken to use this.
-    const ready = known?.parts.some(({ until }) => !until);
-    const on = advice.neededBy;
-    const start = uses ? undefined : ready ? { on, ask: 'uses' } : { on, itemId };
-    setAboutRoutine({ id: routineId, name, start });
+    const uses = known && usedBy(itemId, [known]).length > 0;
+    // One that uses something else, or only has the same name, is asked about.
+    const sure = !known || !comesRound(known) || (chosen && !known.portions?.some((p) => !p.until));
+    setOnly(undefined);
+    setAbout(undefined);
+    setAboutRoutine({
+      id: routineId,
+      name: known?.name ?? name,
+      ...(!uses && { start: { on, made: !known, ...(sure ? { itemId } : { ask: 'uses' }) } }),
+    });
   }
 
   const comingCard = (item: ComingItem) => (
@@ -620,7 +628,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           item.low &&
           act({ kind: 'lasts', itemId: item.id, lowId: item.low.id, days, ...(on && { on }) })
         }
-        onRegular={() => regular(item)}
+        onRegular={() => regular(item, undefined, item.advice.neededBy)}
         onLeft={(days) =>
           act({ kind: 'left', itemId: item.id, checkId: crypto.randomUUID(), days })
         }
@@ -640,6 +648,9 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     setPlace(compact ? { id } : undefined);
   }
   function closeAbout() {
+    if (aboutRoutine?.start?.made && shownRoutine?.parts.length === 0) {
+      store.do({ kind: 'removeRoutine', routineId: shownRoutine.id });
+    }
     setOnly(undefined);
     setAbout(undefined);
     setAboutRoutine(undefined);
@@ -773,6 +784,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const oneAsk = (about: Item[]) => (
     <OneAsk
       items={about}
+      routines={routines}
+      onPair={(item, routine) => regular(item, routine)}
       first={cameLast}
       today={today}
       onSay={(said, text, back) => act(said, { text, undo: () => act(back) })}
@@ -914,6 +927,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           // Not its own id, which changes if someone else had just added it. What is typed stays.
           key={about?.id}
           item={shown}
+          routines={routines}
+          onRegular={(routine) => regular(shown, routine)}
           today={today}
           only={only}
           onDo={(change) => store.do({ ...change, itemId: shown.id })}
@@ -972,6 +987,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           onDo={(change) => store.do({ ...change, routineId: shownRoutine.id })}
           onItem={(itemId, change) => store.do({ ...change, itemId })}
           onNewItem={newItem}
+          onGoItem={(item) => {
+            setAboutRoutine(undefined);
+            setAbout(item);
+          }}
           problem={refusedAbout(shownRoutine.id)}
           onRename={(name) => rename(shownRoutine.id, routines, name)}
           onHistory={() => {

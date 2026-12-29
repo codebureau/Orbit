@@ -39,6 +39,7 @@ export default defineConfig({
         'barcodes.spec.ts',
         'order-emails.spec.ts',
         'needed-by.spec.ts',
+        'pairs.spec.ts',
         'notifications.spec.ts',
       ],
       dependencies: ['setup'],
@@ -152,6 +153,12 @@ export default defineConfig({
       name: 'needed-by',
       testMatch: 'needed-by.spec.ts',
       dependencies: ['order-emails'],
+      use: { storageState: 'test-results/.signed-in.json' },
+    },
+    {
+      name: 'pairs',
+      testMatch: 'pairs.spec.ts',
+      dependencies: ['needed-by'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
     {

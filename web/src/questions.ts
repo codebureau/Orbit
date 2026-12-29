@@ -26,6 +26,9 @@ export const leadQuestion = (kind: Item['kind']) =>
     ? { label: AHEAD_LABEL, options: AHEAD }
     : { label: LEAD_LABEL, options: LEAD };
 
+/** Said from either half of a pair. */
+export const PAIR_HINT = 'If so, Orbit can work out when to order, in time for the next one.';
+
 export const DUE_LABEL = 'When is it next due?';
 export const LEFT_LABEL = 'How much is left?';
 /** Rough on purpose: Orbit never asks anyone to count. Each is how many days that much lasts. */

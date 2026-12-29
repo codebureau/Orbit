@@ -7,6 +7,8 @@ import {
 } from '../../shared/src/answers.ts';
 import type { Item } from '../../shared/src/api.ts';
 import { dayName, daysFrom } from '../../shared/src/dates.ts';
+import { usedBy } from '../../shared/src/pairs.ts';
+import type { Routine } from '../../shared/src/routines.ts';
 import { duration, sentence } from '../../shared/src/runningLow.ts';
 import { leadChanges } from '../../shared/src/suggest.ts';
 import { isOneOff, oneOffBy, plan, runsOutOn, soonDays } from '../../shared/src/supply.ts';
@@ -24,10 +26,12 @@ import {
   leftChoices,
   ORDER_LASTS,
   PACKS,
+  PAIR_HINT,
   SOON,
 } from './questions.ts';
 import { barcodeStep } from './Scan.tsx';
 import { type Step, Steps } from './Steps.tsx';
+import { Way } from './Way.tsx';
 
 const KINDS = [
   { value: 'buy', label: 'Something I buy' },
@@ -47,6 +51,8 @@ type Doing =
 
 interface Props {
   item: Item;
+  /** Those it could be for. */
+  routines: Routine[];
   today: string;
   /** The one question to ask, if not all of it. */
   only?: string;
@@ -58,6 +64,8 @@ interface Props {
   whose: (barcode: string) => string | undefined;
   /** It turns out to be a Routine, so it starts again as one. */
   onRoutine: () => void;
+  /** It is for that Routine, or a new one. */
+  onRegular: (routine?: Routine) => void;
   onHistory: () => void;
   onRename: (name: string) => string | undefined;
   /** What the server wouldn't accept. */
@@ -68,6 +76,7 @@ interface Props {
 
 export function ItemSheet({
   item,
+  routines,
   today,
   only,
   onDo,
@@ -75,6 +84,7 @@ export function ItemSheet({
   onPhoto,
   whose,
   onRoutine,
+  onRegular,
   onHistory,
   onRename,
   problem,
@@ -105,7 +115,7 @@ export function ItemSheet({
               onPhoto(data);
             },
           }),
-          ...stepsFor(item, today, onRoutine, say),
+          ...stepsFor({ item, routines, today, onRoutine, onRegular, say }),
           ...(item.kind === 'service'
             ? []
             : [
@@ -130,12 +140,16 @@ export function ItemSheet({
   );
 }
 
-function stepsFor(
-  item: Item,
-  today: string,
-  onRoutine: () => void,
-  say: (...changes: Doing[]) => void,
-): Step[] {
+function stepsFor({
+  item,
+  routines,
+  today,
+  onRoutine,
+  onRegular,
+  say,
+}: Pick<Props, 'item' | 'routines' | 'today' | 'onRoutine' | 'onRegular'> & {
+  say: (...changes: Doing[]) => void;
+}): Step[] {
   const { kind, orderLasts, leadDays, pack, packs } = item;
   const until = runsOutOn(item);
   const once = isOneOff(item);
@@ -266,8 +280,42 @@ function stepsFor(
       />
     ),
   };
+  const takers = usedBy(item.id, routines);
+  const regular: Step = {
+    id: 'regular',
+    fact: 'It is for',
+    about: 'What it is for',
+    known:
+      takers.map(({ name }) => name).join(' and ') ||
+      // One set up before this was asked needn't be asked now.
+      (item.regular || orderLasts ? 'Nothing on set days' : undefined),
+    ask:
+      takers.length > 0 ? (
+        takers.map((routine) => (
+          <Way key={routine.id} hint="What uses it, and when" onGo={() => onRegular(routine)}>
+            {routine.name}
+          </Way>
+        ))
+      ) : (
+        <Choices
+          label="Is it for something done on set days?"
+          hint={PAIR_HINT}
+          options={[
+            { value: 'no', label: 'No' },
+            ...routines.map(({ id, name }) => ({ value: id, label: name })),
+            { value: 'new', label: 'Something new' },
+          ]}
+          chosen={item.regular}
+          onChoose={(value) => {
+            if (value === 'no') say({ kind: 'answer', question: 'regular', value });
+            else onRegular(routines.find(({ id }) => id === value));
+          }}
+        />
+      ),
+  };
   return [
     kindStep,
+    ...(kind === 'buy' || used ? [regular] : []),
     ...(used ? amounts : [lasts]),
     // While it is Running low or On its way, that says more than this would.
     ...(!used && orderLasts && !item.low && !item.order

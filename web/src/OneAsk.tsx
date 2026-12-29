@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import type { ItemChange } from '../../shared/src/changes.ts';
+import { likelyFor } from '../../shared/src/pairs.ts';
 import { justArrived, TIMINGS, type Timing } from '../../shared/src/past.ts';
+import type { Routine } from '../../shared/src/routines.ts';
 import {
   declined,
   leadChanges,
@@ -17,6 +19,9 @@ type Doing = Without<ItemChange>;
 interface Props {
   /** Those it may be about. */
   items: Item[];
+  routines: Routine[];
+  /** Someone said this Item is for that Routine, which leaves only how much. */
+  onPair: (item: Item, routine: Routine) => void;
   /** The Item that has just arrived, which comes before the rest. */
   first?: string;
   today: string;
@@ -30,10 +35,12 @@ interface Question {
   options: { value: string; label: string }[];
   /** What an answer changes, and what puts it back. */
   answer: (value: string) => [Doing[], Doing[]];
+  /** What Yes does instead, where more has to be asked. */
+  yes?: () => void;
 }
 
 /** Everything worth asking about timing, best first. */
-function questions(items: Item[], today: string): Question[] {
+function questions({ items, routines, today, onPair }: Omit<Props, 'first' | 'onSay'>): Question[] {
   const arrived = justArrived(items, today).map(({ item, one }): Question => {
     const timing = { kind: 'fact', itemId: item.id, orderId: one.id, what: 'timing' } as const;
     return {
@@ -64,25 +71,45 @@ function questions(items: Item[], today: string): Question[] {
       },
     ];
   });
-  return [...arrived, ...offers];
+  const pairs = items.flatMap((item): Question[] => {
+    const routine = likelyFor(item, routines);
+    if (!routine) return [];
+    const regular = { kind: 'answer', itemId: item.id, question: 'regular' } as const;
+    return [
+      {
+        key: `${item.id} pair`,
+        itemId: item.id,
+        label: `You buy ${item.name}, and do ${routine.name} on set days. Does one use up the other?`,
+        options: [
+          { value: 'yes', label: 'Yes' },
+          { value: 'no', label: 'No' },
+        ],
+        answer: () => [[{ ...regular, value: 'no' }], [{ ...regular, value: null }]],
+        yes: () => onPair(item, routine),
+      },
+    ];
+  });
+  return [...arrived, ...offers, ...pairs];
 }
 
-/** The one thing most worth asking about timing, if any. More would crowd out what needs doing. */
-export function OneAsk({ items, first, today, onSay }: Props) {
+/** The one thing most worth asking, if any. More would crowd out what needs doing. */
+export function OneAsk({ first, onSay, ...about }: Props) {
+  const { items } = about;
   const [shown, setShown] = useState<string>();
-  const all = questions(items, today);
+  const all = questions(about);
   // It stays until it is answered, so it never changes under someone's thumb.
   const now =
     all.find(({ itemId }) => itemId === first) ?? all.find(({ key }) => key === shown) ?? all[0];
   if (now?.key !== shown) setShown(now?.key);
   if (!now) return null;
-  const { key, label, options, answer } = now;
+  const { key, label, options, answer, yes } = now;
   return (
     <div className="card asking" key={key}>
       <Choices
         label={label}
         options={options}
         onChoose={(value) => {
+          if (yes && value === 'yes') return yes();
           const [said, back] = answer(value);
           const name = items.find(({ id }) => id === now.itemId)?.name;
           onSay(said, `${name}: ${options.find((one) => one.value === value)?.label}`, back);

@@ -689,6 +689,10 @@ button {
   font-weight: 400;
 }
 
+.choices .hint {
+  margin: 0 0 0.75rem;
+}
+
 .sheet .panel h3 {
   margin: 0;
   font-size: 1.0625rem;

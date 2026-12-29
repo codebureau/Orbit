@@ -191,7 +191,7 @@ export function NeedingCard({
           {open && item.low && (
             <LastsAsk low={item.low} service={service} today={today} onLasts={onLasts} />
           )}
-          {open && item.low?.neededOn && !service && !item.uses?.length && (
+          {open && item.low?.neededOn && !item.regular && !service && !item.uses?.length && (
             <Way hint="Orbit can work out each day" onGo={onRegular}>
               Is it for something regular?
             </Way>

@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import { amount, type Portion } from '../../shared/src/counting.ts';
 import { type Clock, dayName } from '../../shared/src/dates.ts';
+import { sameName } from '../../shared/src/names.ts';
 import {
   dueNow,
   everyName,
@@ -24,7 +25,9 @@ import { type Counting, countSteps, PortionAsk, unitStep, WordAsk } from './coun
 import { DayAsk } from './DayAsk.tsx';
 import { noteStep } from './Note.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
+import { PAIR_HINT } from './questions.ts';
 import { type Step, Steps } from './Steps.tsx';
+import { Way } from './Way.tsx';
 
 type Pattern = Pick<Part, 'every' | 'unit'>;
 type NewPart = Omit<Part, 'until'>;
@@ -41,12 +44,14 @@ type NewPortion = Omit<Portion, 'from' | 'until'>;
 
 /** What is known from the Item someone came from. */
 export interface Start {
-  /** The day that is needed by. */
-  on: string;
+  /** The day that is needed by, if someone gave one. */
+  on?: string;
   /** What it uses, for one only now being set up. */
   itemId?: string;
   /** The question to begin with, for one already set up. */
   ask?: string;
+  /** It was only added to answer that, so it goes if it is left with nothing said. */
+  made?: boolean;
 }
 
 interface Props {
@@ -59,6 +64,8 @@ interface Props {
   start?: Start;
   onDo: (change: Doing) => void;
   onItem: (itemId: string, change: Counting) => void;
+  /** To what it uses. */
+  onGoItem: (item: Item) => void;
   /** Something to buy that Orbit doesn't know yet. Answers with its id. */
   onNewItem: (name: string) => string;
   onHistory: () => void;
@@ -105,6 +112,7 @@ export function RoutineSheet({
   start,
   onDo,
   onItem,
+  onGoItem,
   onNewItem,
   onHistory,
   onRename,
@@ -139,9 +147,11 @@ export function RoutineSheet({
         const steps = stepsFor(routine, clock, turns, sayTurns, say, start?.on);
         const note = noteStep(routine.note, (value) => say({ kind: 'note', value }), answered);
         if (!routine.parts.some(({ until }) => !until)) return [note, ...steps];
+        // What it uses is asked before when to be reminded, so that it isn't missed.
+        const rest = steps.findIndex(({ id }) => id === 'remind');
         return [
           note,
-          ...steps,
+          ...steps.slice(0, rest),
           ...usingSteps({
             routine,
             items,
@@ -163,7 +173,9 @@ export function RoutineSheet({
               answered();
               onItem(itemId, change);
             },
+            onGoItem,
           }),
+          ...steps.slice(rest),
         ];
       }}
       onHistory={onHistory}
@@ -308,6 +320,7 @@ interface Using {
   onNewItem: (name: string) => string;
   say: (change: Doing) => void;
   onItem: (itemId: string, change: Counting) => void;
+  onGoItem: (item: Item) => void;
 }
 
 /** What it uses, how much for whom, and how much of it there is. */
@@ -335,12 +348,20 @@ function usingSteps(props: Using): Step[] {
         (item && (portions.length > 0 ? item.name : `${item.name}, once you say how much`)) ??
         (props.using === null ? 'Nothing you buy' : asked ? 'Nothing yet' : undefined),
       ask: (
-        <UsesAsk
-          items={items.filter(({ kind }) => kind !== 'service')}
-          chosen={item?.id}
-          onChoose={choose}
-          onNew={(name) => choose(onNewItem(name))}
-        />
+        <>
+          <UsesAsk
+            items={items.filter(({ kind }) => kind !== 'service')}
+            chosen={item?.id}
+            onChoose={choose}
+            onNew={(name) => choose(onNewItem(name))}
+            name={routine.name}
+          />
+          {item && portions.length > 0 && (
+            <Way hint="How much there is, and ordering it" onGo={() => props.onGoItem(item)}>
+              {item.name}
+            </Way>
+          )}
+        </>
       ),
     },
   ];
@@ -431,8 +452,11 @@ function UsesAsk({
   chosen,
   onChoose,
   onNew,
+  name,
 }: {
   items: Item[];
+  /** Often what is bought for it has the same name. */
+  name: string;
   chosen?: string;
   onChoose: (itemId: string | null) => void;
   onNew: (name: string) => void;
@@ -442,7 +466,8 @@ function UsesAsk({
     return (
       <WordAsk
         label="What is it?"
-        hint="Such as “cat tablets”."
+        hint="Such as “cat tablets”. It can have the same name."
+        chosen={items.some((item) => sameName(item.name, name)) ? undefined : name}
         most={60}
         action="Next"
         onChoose={onNew}
@@ -452,6 +477,7 @@ function UsesAsk({
   return (
     <Choices<string | null>
       label="Does it use up something you buy?"
+      hint={PAIR_HINT}
       options={[
         { value: null, label: 'No' },
         ...items.map(({ id, name }) => ({ value: id, label: name })),

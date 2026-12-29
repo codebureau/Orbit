@@ -72,6 +72,9 @@ built around that moment.
 - It either drops off at a Cut-off, or stays for a few days and then becomes Not confirmed.
 - A Routine that uses an Item reduces its Supply whether or not it was confirmed. The Person can
   correct the Supply at any time.
+- A Routine and what it uses are often one need, thought of from either half: tablets to buy, and giving
+  them. Setting up either asks about the other early, can add it there and then, and shows and leads to it.
+  If two of the same name were made apart, Orbit offers once to link them. No is remembered.
 
 ### One-offs
 
