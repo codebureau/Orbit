@@ -120,7 +120,9 @@ export function registerOrders(
       const today = todayIn(household.timeZone, at);
       const { orderedOn = today, expectedOn, supplier, price } = request.body.said ?? {};
       const fits = isDate(orderedOn) && orderedOn <= today;
-      if (!fits || (expectedOn !== undefined && !isDate(expectedOn))) {
+      const comes =
+        expectedOn === undefined || (isDate(expectedOn) && expectedOn >= String(orderedOn));
+      if (!fits || !comes) {
         return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
       }
       const facts = Object.entries({ supplier, price }).flatMap(([what, value]) =>

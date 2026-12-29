@@ -253,6 +253,7 @@ test('a word in the name of something else is not an Item', () => {
       timeZone: 'Australia/Sydney',
     }).found.map(({ itemId }) => itemId);
   expect(found('Bread knife $12.00')).toEqual([]);
+  expect(found('Bread maker $90.00')).toEqual([]);
   expect(found('Torch, batteries not included')).toEqual([]);
   expect(found('Thanks for your order with Example Tea House\nExample Tea House')).toEqual([]);
   expect(found('Related products\nBread')).toEqual([]);
@@ -267,13 +268,164 @@ test('a word in the name of something else is not an Item', () => {
   expect(found(`${'Hello there. '.repeat(60)} Cat litter 15 kg`)).toEqual(['Cat litter']);
 });
 
-test('the longer of two names is the one meant', () => {
-  const kept = ['Cat litter', 'Cat litter tray'].map((name) => ({ id: name, name }));
-  const { found } = readOrderEmail('Cat litter tray, large $20.00', {
+test.each(['tray', 'liner'])('the longer of two names is the one meant: %s', (more) => {
+  const kept = ['Cat litter', `Cat litter ${more}`].map((name) => ({ id: name, name }));
+  const { found } = readOrderEmail(`Cat litter ${more}, large $20.00`, {
     items: kept,
     suppliers: [],
     today,
     timeZone: 'Australia/Sydney',
   });
-  expect(found.map(({ itemId }) => itemId)).toEqual(['Cat litter tray']);
+  expect(found.map(({ itemId }) => itemId)).toEqual([`Cat litter ${more}`]);
+});
+
+// From a second round of testing.
+
+test.each([
+  'Once your return is received, your refund is processed within 5 days.',
+  'A refund is available for 30 days.',
+  'The return period is 30 days.',
+  'Order cancellation policy',
+  'Booking cancellation policy: 24 hours notice',
+  'Any item that is returned must be unused.',
+  'Your refund is processed within 5 days of a return.',
+  'Orders cannot be changed once your order is cancelled.',
+])('%j doesn’t make an order cancelled', (line) =>
+  expect(read(`Cat litter\nTotal $42.50\n${line}`)).toEqual({
+    found: [{ itemId: 'Cat litter', line: 'Cat litter' }],
+    price: 4250,
+  }),
+);
+
+test.each([
+  'You cancelled your order',
+  'We had to cancel your order',
+  'Cancelled: your order 123',
+  'Your cancellation is confirmed',
+  'We are refunding you $42.50',
+  'Refund: $42.50 to your card',
+  'Your window clean on 5 March has been cancelled',
+  'We’ve cancelled your order. Your refund will arrive within 5 days.',
+  'Order cancelled',
+])('%j is a cancellation', (line) =>
+  expect(read(`${line}\nCat litter\nTotal $42.50`)).toEqual({ found: [], cancelled: true }),
+);
+
+test('with only part of it cancelled, the rest is read, without a cost', () => {
+  const text = `An item in your order has been cancelled
+    Cancelled: Tea
+    Still coming: Cat litter
+    Total $42.50`;
+  expect(read(text)).toEqual({
+    found: [{ itemId: 'Cat litter', line: 'Still coming: Cat litter' }],
+  });
+});
+
+test.each([
+  ['Total 2 $85.00', 8500],
+  ['Total\t2\t$85.00', 8500],
+  ['Order total 3 £24.00', 2400],
+  ['Subtotal\nShipping\nTotal\n$38.00\n$4.50\n$42.50', undefined],
+  ['Total $85.00 $9.95 $94.95', undefined],
+  ['You paid $9.00 for delivery', undefined],
+  ['You paid $9.00 for your order', 900],
+  ['Total (ex GST) $38.64', undefined],
+  ['Total: -$42.50', undefined],
+  ['Total GST $3.86', undefined],
+  ['Total - $42.50', 4250],
+  ['Your total is $42.50', 4250],
+  ['Total A$42.50', 4250],
+  ['Total AUD $42.50', 4250],
+  ['Total 42.50 AUD', 4250],
+  ['Total amount payable: $42.50', 4250],
+  ['*Total* $42.50', 4250],
+  ['> Total $42.50', 4250],
+  ['Cat litter $32.55 Delivery $9.95 Total $42.50 Estimated delivery 5 March', 4250],
+])('the cost in %j is %s, and nothing else', (text, price) => expect(read(text).price).toBe(price));
+
+test.each([
+  ['Window clean\nInvoice total $120.00\nDue date: 13 March 2026', undefined],
+  ['Amount due by 13 March', undefined],
+  ['Your bill is due 13 March', undefined],
+  ['Balance due 13 March', undefined],
+  ['Your appointment on 5 March has moved to 9 March', undefined],
+  ['Delivery on 2 March failed. We will try again 3 March', undefined],
+  ['No delivery on 9 March (public holiday)', undefined],
+  ['Estimated delivery: 5 March (express) or 9 March (standard)', undefined],
+  ['Booked 2 March', undefined],
+  ['Booked for 5 March', '2026-03-05'],
+  ['Due to arrive 5 March', '2026-03-05'],
+  ['Arriving Thursday the 5th of March', '2026-03-05'],
+  ['Arriving tomorrow, 3 March', '2026-03-03'],
+  ['We’ll deliver it on Wednesday 4th March', '2026-03-04'],
+  ['When: 5 March, 9am', '2026-03-05'],
+])('it should come, or not, says %j, on %s', (text, on) => expect(read(text).expectedOn).toBe(on));
+
+test.each(['Your last order was placed on 1 February', 'Orders placed before 1 March ship free'])(
+  '%j isn’t when this was ordered',
+  (text) => expect(read(text).orderedOn).toBeUndefined(),
+);
+
+const OLD = `From: Example Pets <hello@example.com>
+Order date: 31 January 2026
+Cat litter
+Total $42.50`;
+test.each([
+  `Your order with Example Teas\nTea x 2\n\nOn Sat, 31 Jan 2026, Example Pets wrote:\n${OLD.replace(/^/gm, '> ')}`,
+  `Your order with Example Teas\nTea x 2\n-----Original Message-----\n${OLD}`,
+])('an older email below isn’t part of a new one', (text) =>
+  expect(read(text)).toEqual({
+    found: [{ itemId: 'Tea', line: 'Tea x 2' }],
+    supplier: 'Example Teas',
+  }),
+);
+
+test('one that was only passed on is read', () => {
+  for (const head of ['For you', 'From: Sam <sam@example.com>\nSee below']) {
+    expect(read(`${head}\n---------- Forwarded message ---------\n${OLD}`)).toEqual({
+      found: [{ itemId: 'Cat litter', line: 'Cat litter' }],
+      supplier: 'Example Pets',
+      price: 4250,
+      orderedOn: '2026-01-31',
+    });
+  }
+});
+
+test.each([
+  ['From: Example Couriers <a@example.com>\nYour parcel from Example Teas', 'Example Teas'],
+  ['Order with Confidence', undefined],
+  ['Your order from Dec 5', undefined],
+  ['Purchase with Visa 4242', undefined],
+  ['Order with Order Number 123', undefined],
+  ['From: No Reply <a@example.com>', undefined],
+  ['From: Customer Service <a@example.com>', undefined],
+])('%j is from %s', (text, supplier) => expect(read(text).supplier).toBe(supplier));
+
+test('something named but not ordered is not found', () => {
+  const kept = ['Coffee', 'Tea', 'Bread', 'Batteries', 'Cat litter', 'Bin bags', 'Water filter'];
+  const found = (text: string) =>
+    readOrderEmail(text, {
+      items: kept.map((name) => ({ id: name, name })),
+      suppliers: [],
+      today,
+      timeZone: 'Australia/Sydney',
+    }).found.map(({ itemId }) => itemId);
+  for (const text of [
+    'Out of stock: Coffee',
+    'Coffee (removed)',
+    'Requires 2 AAA batteries',
+    'Because you bought Coffee',
+    'Shop: Coffee | Tea | Bread | Milk',
+    'Cat litter scoop',
+    'Bin bag holder',
+    'Water filter jug',
+    'Tea, Coffee & Sugar canisters',
+  ]) {
+    expect(found(text), text).toEqual([]);
+  }
+  expect(found('Coffee beans 1kg\nBatteries AA\nBread loaf')).toEqual([
+    'Coffee',
+    'Batteries',
+    'Bread',
+  ]);
 });

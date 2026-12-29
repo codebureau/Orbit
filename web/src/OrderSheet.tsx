@@ -15,6 +15,8 @@ export interface Checked {
   price?: number | null;
   orderedOn?: DateOnly;
   expectedOn?: DateOnly;
+  /** What the Person said themselves, so it replaces what was known. */
+  put: SaidFact['what'][];
 }
 
 interface Props {
@@ -68,12 +70,13 @@ function Check({
 }: Omit<Props, 'shared'> & { text: string }) {
   const [read] = useState(() => readOrderEmail(text, { items, suppliers, today, timeZone }));
   const [chosen, setChosen] = useState(() => read.found.map(({ itemId }) => itemId));
-  const [facts, setFacts] = useState<Omit<Checked, 'items'>>(() => ({
+  const [facts, setFacts] = useState<Omit<Checked, 'items' | 'put'>>(() => ({
     supplier: read.supplier,
     price: read.price,
     orderedOn: read.orderedOn,
     expectedOn: read.expectedOn,
   }));
+  const [put, setPut] = useState<Checked['put']>([]);
   const found = read.found.length;
   /** Those it doesn't mention, once asked for. */
   const [all, setAll] = useState(read.found.length === 0);
@@ -91,6 +94,10 @@ function Check({
   const [did, due] = services ? ['Booked', 'Booked for'] : ['Ordered', 'Due'];
   const coming = picked.filter(({ order }) => order).map(({ name }) => name);
   const fresh = picked.length > coming.length;
+  // What someone has already said about the one order stands, and is what shows, unless it is changed here.
+  const only = picked.length === 1 ? picked[0]?.order : undefined;
+  const supplier = put.includes('supplier') ? facts.supplier : (only?.supplier ?? facts.supplier);
+  const price = put.includes('price') ? facts.price : (only?.price ?? facts.price);
   const isFound = ({ id }: Item) => read.found.some(({ itemId }) => itemId === id);
   const shown = [...items.filter(isFound), ...(all ? items.filter((item) => !isFound(item)) : [])];
   const toggle = (id: string) =>
@@ -112,16 +119,21 @@ function Check({
         chosen={facts[id]}
         onChoose={(on) => {
           folded();
-          setFacts({ ...facts, [id]: on });
+          // It can't come before it was ordered.
+          const early = id === 'orderedOn' && facts.expectedOn && facts.expectedOn < on;
+          setFacts({ ...facts, ...(early && { expectedOn: undefined }), [id]: on });
         }}
       />
     ),
   });
   const [who, cost] = factAsks(
-    facts,
+    { supplier, price },
     services ? 'service' : 'buy',
     suppliers,
-    ({ what, value }: SaidFact) => setFacts({ ...facts, [what]: value ?? undefined }),
+    ({ what, value }: SaidFact) => {
+      setFacts({ ...facts, [what]: value ?? undefined });
+      setPut([...put, what]);
+    },
   );
   const { orderedOn = today, expectedOn } = facts;
   const asks = [
@@ -199,7 +211,9 @@ function Check({
           onOrdered({
             ...facts,
             items: picked,
-            price: picked.length > 1 ? undefined : facts.price,
+            supplier,
+            price: picked.length > 1 ? undefined : price,
+            put,
           })
         }
       >

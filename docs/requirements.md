@@ -114,9 +114,11 @@ built around that moment.
   come. Nothing is recorded until the Person has seen it, and each can be changed first.
 - What it can't tell for certain is left out. A weekday alone isn't a date, because the email may be old.
   If the email gives two different costs or days for the same thing, neither is used.
-- An email about something cancelled or refunded is not read as an order.
+- An email about something cancelled or refunded is not read as an order. If only part was cancelled, the
+  cost is left out.
 - The cost is all of the order, so it is left out if that covers several Items.
-- For an Item already On its way, it adds to that order rather than making another.
+- For an Item already On its way, it adds to that order rather than making another. Who it is from and the
+  cost stay as they are if someone has said them, unless they are changed there.
 - The email is read on the phone. It is never kept, sent to the server or put in a log.
 
 ### Notifications

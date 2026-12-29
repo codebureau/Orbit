@@ -22,6 +22,7 @@ export interface OrderEmail {
 
 /** Far more than an order needs. */
 const MOST_TEXT = 60_000;
+const MOST_LINES = 2000;
 const MOST_LINE = 300;
 const LONGEST_WAIT_DAYS = 180;
 /** For a day in numbers alone, which may have been written the other way round. */
@@ -32,41 +33,86 @@ const LONGEST_AGO_DAYS = 90;
 const ADVERTS =
   /\b(you (may|might) (also )?(like|love|enjoy)|(customers|others|people) (who|also) (also )?(bought|viewed)|(recommended|picked|chosen) for you|related (products|items)|(frequently|often) bought (together|with)|more to (love|explore)|why not try)\b/i;
 
-/** Said of this order, not of what would happen if. */
-const CANCELLED =
-  /\b(order|booking|appointment|subscription|item|delivery)\b[^.!?]{0,40}\b(has been|have been|was|is|now) (cancell?ed|refunded|returned)\b|\b(order|booking) (cancell?ed|cancell?ation)\b|\b(your|a|the) (refund|return)\b[^.!?]{0,40}\b(has been|was|is|of|for)\b|\bwe(’|')?(ve| have) (refunded|cancell?ed)\b|\brefund (issued|processed|confirmation)\b/i;
+const THING = '(?:order|booking|appointment|subscription|delivery|purchase)';
+const GONE = '(?:cancell?ed|refunded)';
+/** Said of all of it. */
+const CANCELLED = new RegExp(
+  [
+    `\\b(?:your|this) [^.!?]{1,60}\\b(?:has been|have been|was|is|is now) ${GONE}\\b`,
+    `\\b${THING}\\b[^.!?]{0,40}\\b(?:has been|was|is|is now) ${GONE}\\b`,
+    `^${THING} ${GONE}\\b`,
+    `^${GONE}:? (?:your )?${THING}\\b`,
+    `\\byou(?:(?:’|')ve| have)? cancell?ed (?:your|this|the)\\b`,
+    `\\bwe(?:(?:’|')ve| have|(?:’|')re| are)?(?: had to)? (?:cancel(?:l?ed|l?ing)?|refund(?:ed|ing)) (?:you|your|this|the)\\b`,
+    '\\byour (?:cancell?ation|refund) (?:is|has been|was) (?:confirmed|processed|issued|complete|on its way)\\b(?! (?:within|in|once|when|after)\\b)',
+    '\\b(?:refund|cancell?ation) (?:issued|processed|confirmation|confirmed)\\b',
+    '^(?:your )?refund(?: of|:| amount)[^.!?]{0,12}\\d',
+  ].join('|'),
+  'i',
+);
+/** Only what would happen, or what can't be done. */
+const SUPPOSING =
+  /\b(?:if|unless|until|before|once|when|after|can|cannot|may|might|any|must|how|policy|not|never)\b/i;
+/** Only some of it, so what it comes to now isn't sure either. */
+const PARTLY =
+  /\b(?:items?|products?|parts?|some|one)\b[^.!?]{0,30}\b(?:in|of|from) (?:your|this|the) order\b|\bpart(?:ly|ially)\b|\bitems? (?:has|have|was|were)\b/i;
 
-export function readOrderEmail(
-  text: string,
-  {
-    items,
-    suppliers,
-    today,
-    timeZone,
-  }: {
-    items: Pick<Item, 'id' | 'name'>[];
-    suppliers: string[];
-    today: DateOnly;
-    timeZone: string;
-  },
-): OrderEmail {
-  const every = text
+/** Where an older email begins below a newer one, or one that was passed on. */
+const OLDER = /\bwrote:$|^[-_\s]*(?:original|forwarded) message\b|^begin forwarded message\b/i;
+
+/** Each email in the text by itself. */
+function emails(text: string): string[][] {
+  const all: string[][] = [[]];
+  let depth = 0;
+  const lines = text
     .slice(0, MOST_TEXT)
     .split(/[\r\n]+/)
     // One with no breaks in it is still read, a piece at a time.
     .flatMap((line) => line.match(PIECES) ?? [])
-    .map(cleanName)
-    .filter(Boolean);
+    .slice(0, MOST_LINES);
+  for (const line of lines) {
+    const marks = /^[\s>]*/.exec(line)?.[0].replace(/\s/g, '').length ?? 0;
+    const said = cleanName(line.replace(/^[\s>]+/, '').replaceAll('*', ''));
+    if (!said) continue;
+    if (marks !== depth || OLDER.test(said)) all.push([]);
+    depth = marks;
+    if (!OLDER.test(said)) all.at(-1)?.push(said);
+  }
+  return all.filter((one) => one.length > 0);
+}
+
+interface Known {
+  items: Pick<Item, 'id' | 'name'>[];
+  suppliers: string[];
+  today: DateOnly;
+  timeZone: string;
+}
+
+/** The newest that is about something kept track of, or else the newest that says anything. */
+export function readOrderEmail(text: string, known: Known): OrderEmail {
+  const all = emails(text).map((lines) => readOne(lines, known));
+  return (
+    all.find(({ found, cancelled }) => found.length > 0 || cancelled) ??
+    all.find(({ price, expectedOn }) => price !== undefined || expectedOn) ??
+    all.find(({ supplier, orderedOn }) => supplier || orderedOn) ?? { found: [] }
+  );
+}
+
+function readOne(every: string[], { items, suppliers, today, timeZone }: Known): OrderEmail {
   const end = every.findIndex((line) => ADVERTS.test(line));
   const lines = end < 0 ? every : every.slice(0, end);
-  if (
-    lines.some((line) => CANCELLED.test(line) && !/\b(if|unless|until|before|can)\b/i.test(line))
-  ) {
-    return { found: [], cancelled: true };
-  }
+  const sentences = lines.flatMap((line) => line.split(/(?<=[.!?])\s+/));
+  const gone = sentences.filter((line) => {
+    const said = CANCELLED.exec(line);
+    return said && !SUPPOSING.test(line.slice(0, said.index + said[0].length));
+  });
+  const partly = sentences.some(
+    (line) => /\bcancell?ed\b|\brefund/i.test(line) && PARTLY.test(line),
+  );
+  if (!partly && gone.length > 0) return { found: [], cancelled: true };
   const reading = { today, monthFirst: MONTH_FIRST.test(timeZone) };
   const supplier = whoFrom(lines, suppliers);
-  const price = total(lines);
+  const price = partly ? undefined : total(lines);
   const orderedOn = dayAfter(lines, ORDERED, reading, ({ on }) => {
     const ago = daysFrom(on, today);
     return ago >= 0 && ago <= LONGEST_AGO_DAYS;
@@ -111,7 +157,16 @@ const words = (text: string) =>
 
 /** What can follow the name of a thing. Any other word makes it part of something else: "bread knife". */
 const AFTER_NAME =
-  /^(?:\d.*|x|qty|quantity|pack|box|bag|refill|tin|jar|bottle|tub|carton|roll|sachet|in|of|with|for|from|and|is|are|has|have|was|will|by|on|at|to|each|your|size|large|small|medium)$/;
+  /^(?:\d.*|x|aa|aaa|bean|pod|capsule|loaf|bar|powder|liquid|qty|quantity|pack|box|bag|refill|tin|jar|bottle|tub|carton|roll|sachet|in|of|with|for|from|and|is|are|has|have|was|will|by|on|at|to|each|your|size|large|small|medium)$/;
+
+/** Something to go with a thing, rather than more of it: "cat litter scoop". */
+const GOES_WITH = [
+  ...['scoop', 'holder', 'jug', 'tray', 'mat', 'dispenser', 'canister', 'rack', 'stand', 'cutter'],
+  ...['knife', 'towel', 'storage', 'organiser', 'organizer'],
+];
+/** Named, but not ordered. */
+const NOT_ORDERED =
+  /\b(?:not included|out of stock|sold out|unavailable|removed|cancell?ed|refunded|requires?|because you)\b|^(?:shop|browse|categories|menu)\b.*[:|]/i;
 
 /**
  * Items with every word of their name in one line. "Tea" isn't in "Tea towels", whether or not both are
@@ -127,23 +182,26 @@ function whatFor(
     .filter(({ all }) => all.length > 0);
   const from = words(supplier).join(' ');
   const found = new Map<string, string>();
-  for (const line of lines) {
-    if (/\bnot included\b/i.test(line)) continue;
+  for (const line of new Set(lines)) {
+    if (NOT_ORDERED.test(line)) continue;
     // Each run of words with nothing between them: "Green tea, box of 80" is two.
     const runs = line.split(/[^\p{L}\p{N}\s'’&-]+/u).map((run) => {
       const all = words(run).join(' ');
       return (from ? ` ${all} `.replaceAll(` ${from} `, ' | ') : all).trim().split(' ');
     });
     const inLine = new Set(runs.flat());
+    const other = GOES_WITH.filter((word) => inLine.has(word));
     const here = named.filter(({ all: [only, ...more] }) =>
-      more.length > 0
-        ? [only, ...more].every((word) => inLine.has(word ?? ''))
-        : runs.some((run) =>
-            run.some((word, at) => {
-              const next = run[at + 1];
-              return word === only && (!next || next === '|' || AFTER_NAME.test(next));
-            }),
-          ),
+      other.some((word) => word !== only && !more.includes(word))
+        ? false
+        : more.length > 0
+          ? [only, ...more].every((word) => inLine.has(word ?? ''))
+          : runs.some((run) =>
+              run.some((word, at) => {
+                const next = run[at + 1];
+                return word === only && (!next || next === '|' || AFTER_NAME.test(next));
+              }),
+            ),
     );
     for (const one of here) {
       const partOfOther = here.some(
@@ -159,13 +217,13 @@ function whatFor(
 
 const NAME = "\\p{Lu}(?:[\\p{L}\\p{N}&'’-]|\\.(?=\\p{L}))*";
 const THANKS = new RegExp(
-  `\\b(?:[Oo]rder(?:ing|ed)?|[Ss]hopping|[Pp]urchase|[Bb]ooking|[Bb]ooked)\\s+(?:with|from|at)\\s+` +
+  `\\b(?:(?:[Oo]rder(?:ing|ed)?|[Ss]hopping|[Pp]urchase|[Bb]ooking|[Bb]ooked)\\s+(?:with|from|at)|(?:[Pp]arcel|[Pp]ackage|[Ss]hipment|[Dd]elivery)\\s+from)\\s+` +
     `(${NAME}(?:\\s+(?:&|and|of|the|\\d+|${NAME})(?![\\p{L}\\p{N}]))*)`,
   'u',
 );
 const SENDER = /^from:\s*"?([^"<@]+?)"?\s*(?:<|$)/i;
 const NOT_WHO =
-  /^(mon|tues|wednes|thurs|fri|satur|sun)day\b|^(january|february|march|april|may|june|july|august|september|october|november|december)\b|^(our|your|us|the)$/i;
+  /^(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|order|orders|confidence|ease|visa|mastercard|amex|american express|paypal|apple pay|google pay|no[- ]?reply|do not reply|customer (?:service|support|care)|support|(?:our|your|us|the)$)(?![\p{L}\p{N}])/iu;
 
 function whoFrom(lines: string[], suppliers: string[]): string | undefined {
   const known = (line: string) => {
@@ -191,16 +249,18 @@ function whoFrom(lines: string[], suppliers: string[]): string | undefined {
 // What it cost
 
 const TOTAL =
-  /^(?:your )?(?:order |grand |overall |final )?total(?: (?:paid|charged|cost|price|amount|due|payable|to pay))?(?![\p{L}\p{N}-])/iu;
+  /^(?:your )?(?:order |grand |overall |final )?total(?: amount)?(?: (?:paid|charged|cost|price|amount|due|payable|to pay))?(?![\p{L}\p{N}-])/iu;
 const PAID = /^(?:amount|you)(?: (?:paid|charged|due|payable))(?![\p{L}\p{N}-])/iu;
 /** Surer than "total" alone, which can be of anything. */
 const SURE = /^(?:your )?(?:order|grand|overall|final)\b|\b(?:paid|charged|due|payable|to pay)$/i;
 /** What can stand between those words and the amount. */
 const BEFORE_AMOUNT =
-  /^(?:[\s:=|–-]|\bincl?(?:uding|udes|\.)?\s+(?:gst|vat|tax(?:es)?|delivery|shipping|postage)\b|\b\d+ items?\b|\b[A-Z]{3}\b(?=\s*\p{Sc}?\s?\d))*$/iu;
+  /^(?:[\s:=|–-]|\bincl?(?:uding|udes|\.)?\s+(?:gst|vat|tax(?:es)?|delivery|shipping|postage)\b|\b(?:is|was)\b|\b\d{1,3}(?: items?)?(?=\s))*$/iu;
 const NUMBER = "\\d{1,3}(?:[ .,'’]\\d{3})+(?:[.,]\\d{2})?|\\d+(?:[.,]\\d{2})?";
+const CURRENCY =
+  '(?:AUD|NZD|USD|CAD|GBP|EUR|CHF|SEK|NOK|DKK|PLN|CZK|HUF|SGD|HKD|INR|ZAR|JPY|BRL|MXN|AED)';
 const AMOUNT = new RegExp(
-  `(\\p{Sc}|\\b[A-Z]{3})?\\s?(?<![\\d.,])(${NUMBER})(?![\\d%]|[.,]\\d)\\s?(\\p{Sc}|[A-Z]{3}\\b)?(?!\\s?(?:kg|g|ml|l|cm|mm|m|items?|points?|pcs)\\b)`,
+  `((?:\\b(?:${CURRENCY}|AU|NZ|US|CA|HK|[ACSR])\\s?)?\\p{Sc}|\\b${CURRENCY})?\\s?(?<![\\d.,])(${NUMBER})(?![\\d%]|[.,]\\d)\\s?(\\p{Sc}(?!\\s?\\d)|${CURRENCY}\\b(?!\\s?\\p{Sc}?\\d))?(?!\\s?(?:kg|g|ml|l|cm|mm|m|items?|points?|pcs)\\b)`,
   'gu',
 );
 
@@ -220,19 +280,36 @@ function amountIn(text: string): { before: string; price: number; after: string 
 
 function total(lines: string[]): number | undefined {
   const sentences = lines.flatMap((line) =>
-    line.split(/(?<=[.!?])\s+(?=(?:your|order|grand|overall|final|total|amount|you)\b)/i),
+    line.split(
+      /(?<=[.!?]|\d[.,]\d\d)\s+(?=(?:your|order|grand|overall|final|total|amount|you)\b)/i,
+    ),
   );
   const all = sentences.flatMap((line, at) => {
     const label = (TOTAL.exec(line) ?? PAID.exec(line))?.[0];
     if (!label) return [];
+    if (/^\s*\((?:ex|before|without|not)\b/i.test(line.slice(label.length))) return [];
     // "(inc. GST of $3.86)" is about a part of it.
     const rest = line.slice(label.length).replace(/\([^)]*\)?/g, ' ');
     const sure = SURE.test(label);
     const here = amountIn(rest);
-    if (here) return BEFORE_AMOUNT.test(here.before) ? [{ sure, price: here.price }] : [];
-    // Pasted from a table, the amount is often on a line of its own.
-    const next = BEFORE_AMOUNT.test(rest) ? amountIn(sentences[at + 1] ?? '') : undefined;
-    return next && !next.before.trim() && !next.after.trim() ? [{ sure, price: next.price }] : [];
+    if (here) {
+      const fits =
+        BEFORE_AMOUNT.test(here.before) &&
+        // Money back, a column for each part of it, or what only one part cost.
+        !/(?:^|[\s:])[-–−]$/.test(here.before) &&
+        !/^\s*(?:\p{Sc}\s?\d|\d+[.,]\d\d\b|for (?!your|this|the))/iu.test(here.after);
+      return fits ? [{ sure, price: here.price }] : [];
+    }
+    // Pasted from a table, the amount is often on a line of its own. If there are several, whose
+    // each one is can't be told.
+    const alone = (one = '') => {
+      const next = amountIn(one);
+      return next && !next.before.trim() && !next.after.trim() ? next.price : undefined;
+    };
+    const next = BEFORE_AMOUNT.test(rest) ? alone(sentences[at + 1]) : undefined;
+    return next !== undefined && alone(sentences[at + 2]) === undefined
+      ? [{ sure, price: next }]
+      : [];
   });
   const sure = all.filter((one) => one.sure);
   return agreed((sure.length > 0 ? sure : all).map(({ price }) => price));
@@ -243,13 +320,16 @@ function total(lines: string[]): number | undefined {
 const ORDERED =
   /\b(?:order date|date (?:of order|ordered)|(?:order )?(?:was )?placed|(?:you )?(?:ordered|purchased)|purchase date)\b/gi;
 const EXPECTED =
-  /\b(?:(?:estimated |expected |scheduled |guaranteed |new )*(?:delivery|arrival)|arriv(?:es|ing|e)|(?:will|to|should|can) be delivered|delivered (?=by|between)|expected|get it|eta|booked(?: in)?|appointment|scheduled|due)\b/gi;
+  /\b(?:(?:estimated |expected |scheduled |guaranteed |new )*(?:delivery|arrival)|arriv(?:es|ing|e)|(?:will|to|should|can) be delivered|delivered (?=by|between)|expected|get it|eta|booked(?= in| for)|appointment|scheduled|due(?: to arrive| for delivery)|when(?=:)|(?:will|(?<=’|')ll) deliver(?: (?:it|them|this|your order))?)(?![\p{L}\p{N}])/giu;
 /** A day in the same breath as any of these is a day for something else. */
 const OTHER_DAY =
-  /\b(?:free|payments?|paid|pay|refund|returns?|returned|cancel\w*|previous(?:ly)?|original(?:ly)?|was|were|offers?|sale|ends?|next|subscription|address|again|renews?|invoice|if|not)\b/i;
+  /\b(?:free|payments?|paid|pay|refund|returns?|returned|cancel\w*|previous(?:ly)?|original(?:ly)?|was|were|offers?|sale|ends?|next|last|no|unable|failed|amount|bill|balance|orders placed before|subscription|address|again|renews?|invoice|if|not)\b/i;
 /** What can stand between those words and the day. */
 const BEFORE_DAY =
-  /^(?:[\s:,|@–-]|\b(?:is|are|on|by|in|date|day|time|window|estimate|between|from|before|for|will|be|to|now|with|you|your|home|arrive|expected|estimated|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?)\b\.?)*$/i;
+  /^(?:[\s:,|@–-]|\b(?:is|are|on|by|in|date|day|time|window|estimate|between|from|before|for|will|be|to|now|with|you|your|home|arrive|expected|estimated|due|the|today|tomorrow|arriving|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?)\b\.?)*$/i;
+/** What was to be that day no longer is. */
+const NOT_THEN =
+  /^[^,.]{0,20}\b(?:moved|changed|rescheduled|postponed|delayed|failed|missed|cancell?ed)\b/i;
 /** "12 March Street" is a place. */
 const PLACE =
   /^\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|court|ct|place|pl|way|close|crescent|terrace|parade)\b/i;
@@ -368,6 +448,8 @@ function dayAfter(
         if (!day || !BEFORE_DAY.test(day.before)) continue;
         const said = breath.slice(0, found.index).split(',').at(-1) + found[0] + day.before;
         if (OTHER_DAY.test(said.replace(/\bwas placed\b/i, ''))) continue;
+        // Or one of two, for whoever pays more.
+        if (NOT_THEN.test(day.after) || /^\s*or\b/i.test(line[n + 2] ?? '')) continue;
         // "Wed 4 March – Fri 6 March" is one answer.
         const to = /^\s*(?:-|–|—|to|and|or)\s*/.exec(day.after);
         const last = to && dayIn(day.after.slice(to[0].length), reading);

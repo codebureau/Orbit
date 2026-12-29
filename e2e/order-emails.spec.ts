@@ -42,7 +42,7 @@ async function paste(page: Page, text: string) {
 test('a pasted order email is checked, then recorded in one go, and can be undone', async ({
   page,
 }, info) => {
-  test.setTimeout(20_000);
+  test.setTimeout(40_000);
   const sent: string[] = [];
   page.on('request', (request) => sent.push(`${request.url()} ${request.postData() ?? ''}`));
   await page.goto('/');
@@ -91,6 +91,23 @@ test('a pasted order email is checked, then recorded in one go, and can be undon
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(oil).not.toHaveText(before ?? '');
   await expect(oil).toContainText('from Example Lamps');
+
+  // Another email doesn't replace what is known, unless someone does so here.
+  await wait(page);
+  await paste(page, 'Your order from Example Couriers\nLamp wicks\nTotal $99.00');
+  await expect(sheet(page).getByRole('button', { name: 'From Example Lamps' })).toBeVisible();
+  await expect(sheet(page).getByRole('button', { name: 'Cost 23.00' })).toBeVisible();
+  await press(page, 'Cost 23.00');
+  await sheet(page).getByLabel('What did it cost?').fill('21');
+  await sheet(page).locator('form').getByRole('button', { name: 'Save' }).click();
+  await wait(page);
+  await expect(sheet(page).getByRole('button', { name: 'Cost 21.00' })).toBeVisible();
+  await press(page, 'Save');
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(oil).toContainText('from Example Lamps');
+  await paste(page, 'Lamp wicks');
+  await expect(sheet(page).getByRole('button', { name: 'Cost 21.00' })).toBeVisible();
+  await press(page, 'Close');
 });
 
 test('undoing a new one takes the order away', async ({ page }) => {

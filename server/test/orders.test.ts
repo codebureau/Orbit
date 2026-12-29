@@ -345,6 +345,7 @@ test.each([
   [{ orderedOn: '2026-02-30' }, 'not_a_date'],
   [{ orderedOn: null }, 'not_a_date'],
   [{ expectedOn: 'Friday' }, 'not_a_date'],
+  [{ orderedOn: '2026-03-01', expectedOn: '2026-02-28' }, 'not_a_date'],
   [{ price: -1 }, 'not_an_answer'],
   [{ price: '24' }, 'not_an_answer'],
   [{ supplier: 'x'.repeat(500) }, 'not_an_answer'],

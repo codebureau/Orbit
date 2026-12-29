@@ -448,8 +448,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   }
 
   /** What someone has checked from an order email. It adds to an order already On its way. */
-  function orderedBy({ items: all, supplier, price, orderedOn, expectedOn }: Checked) {
-    const facts: SaidFact[] = [
+  function orderedBy({ items: all, supplier, price, orderedOn, expectedOn, put }: Checked) {
+    const every: SaidFact[] = [
       ...(supplier ? [{ what: 'supplier' as const, value: supplier }] : []),
       ...(typeof price === 'number' ? [{ what: 'price' as const, value: price }] : []),
     ];
@@ -468,6 +468,11 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
         };
       }
       const orderId = order.id;
+      // What someone has already said stands, unless this Person changed it themselves.
+      const facts = every.filter(
+        ({ what, value }) =>
+          order[what] !== value && (order[what] === undefined || put.includes(what)),
+      );
       return {
         said: [
           ...facts.map((fact) => ({ kind: 'fact' as const, itemId, orderId, ...fact })),
