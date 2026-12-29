@@ -19,12 +19,19 @@ export const comesRound = ({ parts }: Pick<Routine, 'parts'>) => parts.some(({ u
  * A Routine of the same name that uses nothing, so may well be what the Item is for. Only ever offered,
  * and not once someone has said no.
  */
-export function likelyFor(item: Item, routines: Routine[]): Routine | undefined {
+export function likelyFor(
+  item: Item,
+  routines: Routine[],
+  /** Everything kept track of: what a Routine used may since have been removed. */
+  kept: Pick<Item, 'id'>[] = [item],
+): Routine | undefined {
   if (item.kind === 'service' || item.regular || usedBy(item.id, routines).length > 0) {
     return undefined;
   }
   return routines.find(
     (routine) =>
-      sameName(routine.name, item.name) && comesRound(routine) && now(routine).length === 0,
+      sameName(routine.name, item.name) &&
+      comesRound(routine) &&
+      !now(routine).some(({ itemId }) => kept.some(({ id }) => id === itemId)),
   );
 }

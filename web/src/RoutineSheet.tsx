@@ -40,6 +40,8 @@ type Doing =
   | { kind: 'once'; once: Once }
   | { kind: 'setPortion'; version: string; portion: NewPortion }
   | { kind: 'removePortion'; portionId: string };
+/** What can be said here about what it uses. */
+type AboutItem = Counting | { kind: 'answer'; question: 'regular'; value: 'no' };
 type NewPortion = Omit<Portion, 'from' | 'until'>;
 
 /** What is known from the Item someone came from. */
@@ -50,8 +52,8 @@ export interface Start {
   itemId?: string;
   /** The question to begin with, for one already set up. */
   ask?: string;
-  /** It was only added to answer that, so it goes if it is left with nothing said. */
-  made?: boolean;
+  /** Nobody has said anything about it yet, so it isn't kept until they do. */
+  fresh?: boolean;
 }
 
 interface Props {
@@ -63,11 +65,11 @@ interface Props {
   /** Set when it is reached from an Item it may be for. */
   start?: Start;
   onDo: (change: Doing) => void;
-  onItem: (itemId: string, change: Counting) => void;
+  onItem: (itemId: string, change: AboutItem) => void;
   /** To what it uses. */
   onGoItem: (item: Item) => void;
-  /** Something to buy that Orbit doesn't know yet. Answers with its id. */
-  onNewItem: (name: string) => string;
+  /** Something to buy that Orbit doesn't know yet. Answers with its id, unless it can't be bought. */
+  onNewItem: (name: string) => string | undefined;
   onHistory: () => void;
   onRename: (name: string) => string | undefined;
   /** What the server wouldn't accept. */
@@ -317,9 +319,9 @@ interface Using {
   asked: boolean;
   onUse: (itemId: string | null) => void;
   onSeveral: (several: boolean) => void;
-  onNewItem: (name: string) => string;
+  onNewItem: (name: string) => string | undefined;
   say: (change: Doing) => void;
-  onItem: (itemId: string, change: Counting) => void;
+  onItem: (itemId: string, change: AboutItem) => void;
   onGoItem: (item: Item) => void;
 }
 
@@ -334,6 +336,15 @@ function usingSteps(props: Using): Step[] {
 
   function choose(itemId: string | null) {
     onUse(itemId);
+    if (!itemId) {
+      // Said from this half, so the other isn't asked either.
+      for (const one of items) {
+        const its = all.some((portion) => portion.itemId === one.id);
+        if (one.kind !== 'service' && (its || sameName(one.name, routine.name))) {
+          onItem(one.id, { kind: 'answer', question: 'regular', value: 'no' });
+        }
+      }
+    }
     for (const { from, until, ...portion } of all) {
       if (itemId) save({ ...portion, itemId });
       else say({ kind: 'removePortion', portionId: portion.id });
@@ -350,10 +361,15 @@ function usingSteps(props: Using): Step[] {
       ask: (
         <>
           <UsesAsk
-            items={items.filter(({ kind }) => kind !== 'service')}
+            items={items}
             chosen={item?.id}
+            now={portions.length > 0 ? item?.name : undefined}
             onChoose={choose}
-            onNew={(name) => choose(onNewItem(name))}
+            onNew={(name) => {
+              const itemId = onNewItem(name);
+              if (itemId) choose(itemId);
+              return itemId !== undefined;
+            }}
             name={routine.name}
           />
           {item && portions.length > 0 && (
@@ -450,6 +466,7 @@ function usingSteps(props: Using): Step[] {
 function UsesAsk({
   items,
   chosen,
+  now,
   onChoose,
   onNew,
   name,
@@ -458,29 +475,43 @@ function UsesAsk({
   /** Often what is bought for it has the same name. */
   name: string;
   chosen?: string;
+  /** What it is known to use, which another would replace. */
+  now?: string;
   onChoose: (itemId: string | null) => void;
-  onNew: (name: string) => void;
+  /** Whether it could be. */
+  onNew: (name: string) => boolean;
 }) {
   const [asking, setAsking] = useState(false);
+  const [problem, setProblem] = useState<string>();
   if (asking) {
     return (
-      <WordAsk
-        label="What is it?"
-        hint="Such as “cat tablets”. It can have the same name."
-        chosen={items.some((item) => sameName(item.name, name)) ? undefined : name}
-        most={60}
-        action="Next"
-        onChoose={onNew}
-      />
+      <>
+        <WordAsk
+          label="What is it?"
+          hint="Such as “cat tablets”. It can have the same name."
+          chosen={items.some((item) => sameName(item.name, name)) ? undefined : name}
+          most={60}
+          action="Next"
+          onChoose={(given) => {
+            if (!onNew(given))
+              setProblem(`${given} is something that needs doing. Give this another name.`);
+          }}
+        />
+        <p className="problem" role="alert">
+          {problem}
+        </p>
+      </>
     );
   }
   return (
     <Choices<string | null>
       label="Does it use up something you buy?"
-      hint={PAIR_HINT}
+      hint={now ? `It uses ${now} now. Another would take its place.` : PAIR_HINT}
       options={[
         { value: null, label: 'No' },
-        ...items.map(({ id, name }) => ({ value: id, label: name })),
+        ...items
+          .filter(({ kind }) => kind !== 'service')
+          .map(({ id, name }) => ({ value: id, label: name })),
         { value: OTHER, label: 'Something new' },
       ]}
       chosen={chosen}

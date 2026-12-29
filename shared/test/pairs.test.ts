@@ -45,7 +45,6 @@ test('two of the same name are offered to each other, while neither is spoken fo
     [{}, { parts: [] }],
     [{}, { parts: [{ ...part, until: '2026-03-01' }] }],
     [{}, { portions: [{ ...portion, until: null }] }],
-    [{}, { portions: [{ ...portion, itemId: 'other', until: null }] }],
   ];
   for (const [mine, its] of not) {
     expect(likelyFor({ ...item, ...mine }, [{ ...routine, ...its }])).toBeUndefined();
@@ -53,6 +52,10 @@ test('two of the same name are offered to each other, while neither is spoken fo
   // Another Routine already uses it.
   const other = { ...routine, id: 'other', name: 'Other', portions: [{ ...portion, until: null }] };
   expect(likelyFor(item, [routine, other])).toBeUndefined();
+  // It uses something else, unless that has since been removed.
+  const uses = { ...routine, portions: [{ ...portion, itemId: 'old', until: null }] };
+  expect(likelyFor(item, [uses], [item, { id: 'old' }])).toBeUndefined();
+  expect(likelyFor(item, [uses], [item])).toBe(uses);
   // It once did, and no longer does.
   const was = { ...routine, portions: [{ ...portion, until: '2026-03-02' }] };
   expect(usedBy('tablets', [was])).toEqual([]);

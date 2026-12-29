@@ -20,6 +20,8 @@ interface Props {
   /** Those it may be about. */
   items: Item[];
   routines: Routine[];
+  /** Every Item, whether or not it may be about it. */
+  kept: Item[];
   /** Someone said this Item is for that Routine, which leaves only how much. */
   onPair: (item: Item, routine: Routine) => void;
   /** The Item that has just arrived, which comes before the rest. */
@@ -40,7 +42,13 @@ interface Question {
 }
 
 /** Everything worth asking about timing, best first. */
-function questions({ items, routines, today, onPair }: Omit<Props, 'first' | 'onSay'>): Question[] {
+function questions({
+  items,
+  routines,
+  kept,
+  today,
+  onPair,
+}: Omit<Props, 'first' | 'onSay'>): Question[] {
   const arrived = justArrived(items, today).map(({ item, one }): Question => {
     const timing = { kind: 'fact', itemId: item.id, orderId: one.id, what: 'timing' } as const;
     return {
@@ -72,14 +80,14 @@ function questions({ items, routines, today, onPair }: Omit<Props, 'first' | 'on
     ];
   });
   const pairs = items.flatMap((item): Question[] => {
-    const routine = likelyFor(item, routines);
+    const routine = likelyFor(item, routines, kept);
     if (!routine) return [];
     const regular = { kind: 'answer', itemId: item.id, question: 'regular' } as const;
     return [
       {
         key: `${item.id} pair`,
         itemId: item.id,
-        label: `You buy ${item.name}, and do ${routine.name} on set days. Does one use up the other?`,
+        label: `${item.name} is here twice: once to buy, and once on set days. Does doing it use up what you buy?`,
         options: [
           { value: 'yes', label: 'Yes' },
           { value: 'no', label: 'No' },

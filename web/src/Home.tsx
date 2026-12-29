@@ -11,6 +11,7 @@ import { type SaidFact, suppliers } from '../../shared/src/past.ts';
 import {
   adviseRoutine,
   dueNow,
+  newRoutine,
   type Occurrence,
   type Once,
   type Routine,
@@ -523,7 +524,6 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   function regular({ id: itemId, name }: Pick<Item, 'id' | 'name'>, chosen?: Routine, on?: string) {
     const known = chosen ?? routines.find((one) => sameName(one.name, name));
     const routineId = known?.id ?? crypto.randomUUID();
-    if (!known) store.do({ kind: 'addRoutine', routineId, name });
     const uses = known && usedBy(itemId, [known]).length > 0;
     // One that uses something else, or only has the same name, is asked about.
     const sure = !known || !comesRound(known) || (chosen && !known.portions?.some((p) => !p.until));
@@ -532,7 +532,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     setAboutRoutine({
       id: routineId,
       name: known?.name ?? name,
-      ...(!uses && { start: { on, made: !known, ...(sure ? { itemId } : { ask: 'uses' }) } }),
+      ...(!uses && { start: { on, fresh: !known, ...(sure ? { itemId } : { ask: 'uses' }) } }),
     });
   }
 
@@ -648,9 +648,6 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     setPlace(compact ? { id } : undefined);
   }
   function closeAbout() {
-    if (aboutRoutine?.start?.made && shownRoutine?.parts.length === 0) {
-      store.do({ kind: 'removeRoutine', routineId: shownRoutine.id });
-    }
     setOnly(undefined);
     setAbout(undefined);
     setAboutRoutine(undefined);
@@ -678,9 +675,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   }
 
   /** Something a Routine uses. */
-  function newItem(name: string): string {
+  /** Nothing if that is the name of something that needs doing, which can't be used up. */
+  function newItem(name: string): string | undefined {
     const known = items?.find((item) => sameName(item.name, name));
-    if (known) return known.id;
+    if (known) return known.kind === 'service' ? undefined : known.id;
     const itemId = crypto.randomUUID();
     store.do({ kind: 'track', itemId, name: cleanName(name) });
     store.do({ kind: 'answer', itemId, question: 'kind', value: 'buy' });
@@ -731,10 +729,21 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const shownRoutine =
     aboutRoutine &&
     (routines.find(({ id }) => id === aboutRoutine.id) ??
-      routines.find(({ name }) => sameName(name, aboutRoutine.name)));
+      routines.find(({ name }) => sameName(name, aboutRoutine.name)) ??
+      (aboutRoutine.start?.fresh ? newRoutine(aboutRoutine.id, aboutRoutine.name) : undefined));
   if (aboutRoutine && !shownRoutine) {
     setAboutRoutine(undefined);
     setPlace(undefined);
+  }
+
+  /** Only now is there anything to keep. */
+  function keepRoutine({ id: routineId, name }: Routine) {
+    if (!routines.some(({ id }) => id === routineId)) {
+      store.do({ kind: 'addRoutine', routineId, name });
+    }
+    if (aboutRoutine?.start?.fresh) {
+      setAboutRoutine({ ...aboutRoutine, start: { ...aboutRoutine.start, fresh: false } });
+    }
   }
 
   const routineCard = ({ routine, occurrence }: (typeof due)[number]) => (
@@ -785,6 +794,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     <OneAsk
       items={about}
       routines={routines}
+      kept={items ?? []}
       onPair={(item, routine) => regular(item, routine)}
       first={cameLast}
       today={today}
@@ -984,7 +994,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           items={items ?? []}
           only={only}
           start={aboutRoutine?.start}
-          onDo={(change) => store.do({ ...change, routineId: shownRoutine.id })}
+          onDo={(change) => {
+            keepRoutine(shownRoutine);
+            store.do({ ...change, routineId: shownRoutine.id });
+          }}
           onItem={(itemId, change) => store.do({ ...change, itemId })}
           onNewItem={newItem}
           onGoItem={(item) => {
@@ -992,7 +1005,13 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             setAbout(item);
           }}
           problem={refusedAbout(shownRoutine.id)}
-          onRename={(name) => rename(shownRoutine.id, routines, name)}
+          onRename={(name) => {
+            const same = routines.some(
+              (one) => one.id !== shownRoutine.id && sameName(one.name, name),
+            );
+            if (!same && cleanName(name)) keepRoutine(shownRoutine);
+            return rename(shownRoutine.id, routines, name);
+          }}
           onHistory={() => {
             setAboutRoutine(undefined);
             setHistory({ of: shownRoutine });
@@ -1001,6 +1020,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             setPlace(undefined);
             setAboutRoutine(undefined);
             const routineId = shownRoutine.id;
+            if (!routines.some(({ id }) => id === routineId)) return;
             act(
               { kind: 'removeRoutine', routineId },
               {

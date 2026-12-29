@@ -47,6 +47,18 @@ export interface Routine {
   away?: Away[];
 }
 
+/** One nobody has said anything about yet. */
+export const newRoutine = (id: string, name: string): Routine => ({
+  id,
+  name,
+  parts: [],
+  remind: null,
+  cutOff: null,
+  done: [],
+  portions: [],
+  once: [],
+});
+
 export interface Away {
   from: DateOnly;
   /** The day it was brought back. Null while it is still removed. */

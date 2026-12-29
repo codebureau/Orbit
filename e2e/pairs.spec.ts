@@ -102,6 +102,52 @@ test('leaving a new one with nothing said doesn’t leave it behind', async ({ p
   await expect(await named(page, 'Moss spray')).toHaveCount(1);
 });
 
+test('a new one is kept once anything is said, and not before', async ({ page }) => {
+  const sent: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET') sent.push(request.url());
+  });
+  await page.goto('/');
+  await add(page, 'Orchid mist', 'Something I buy');
+  await page.waitForLoadState('networkidle');
+  sent.length = 0;
+  await pick(page, 'Something new');
+  await pick(page, 'Always the same');
+  // So leaving it can't undo what someone else sets up meanwhile.
+  await page.waitForTimeout(450);
+  expect(sent).toEqual([]);
+  await sheet(page).getByRole('button', { name: /^Note/ }).click();
+  await say(page, 'Anything worth remembering?', 'Only in the morning');
+  await pick(page, 'Close');
+  await page.waitForLoadState('networkidle');
+  await page.reload();
+  const both = await named(page, 'Orchid mist');
+  await expect(both).toHaveCount(2);
+  await both.last().click();
+  await expect(sheet(page)).toContainText('Only in the morning');
+});
+
+test('no, said from what is done, is not asked again from what is bought', async ({ page }) => {
+  await page.goto('/');
+  await add(page, 'Shelf wax', 'Something done on set days');
+  await pick(page, 'Always the same');
+  await pick(page, 'Every month');
+  await say(page, 'When is it next?', day(20));
+  await pick(page, 'Close');
+  await page.getByRole('button', { name: 'Running low', exact: true }).click();
+  await sheet(page).getByLabel('Something else').fill('Shelf wax');
+  await pick(page, 'Add');
+  await page.waitForTimeout(450);
+  await (await named(page, 'Shelf wax')).last().click();
+  await asks(page, USES);
+  await pick(page, 'No');
+  await pick(page, 'Close');
+  await expect(page.getByRole('group', { name: /^Shelf wax is here twice/ })).toHaveCount(0);
+  await (await named(page, 'Shelf wax')).first().click();
+  await pick(page, 'Something I buy');
+  await expect(sheet(page).getByRole('button', { name: /^It is for/ })).toContainText('Nothing');
+});
+
 test('two made apart with the same name are offered to each other, and no is kept', async ({
   page,
 }, info) => {
@@ -119,7 +165,7 @@ test('two made apart with the same name are offered to each other, and no is kep
     await page.waitForTimeout(450);
   }
   const offer = (name: string) =>
-    page.getByRole('group', { name: new RegExp(`^You buy ${name}, and do ${name}`) });
+    page.getByRole('group', { name: new RegExp(`^${name} is here twice`) });
   // One thing is asked at a time, and what other tests left comes first.
   const asked = page.locator('.asking');
   await expect(asked).toBeVisible();
@@ -140,5 +186,5 @@ test('two made apart with the same name are offered to each other, and no is kep
   await page.waitForLoadState('networkidle');
   await page.reload();
   await expect(page.getByRole('button', { name: 'Everything' })).toBeVisible();
-  await expect(page.getByRole('group', { name: /^You buy/ })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: /is here twice/ })).toHaveCount(0);
 });
