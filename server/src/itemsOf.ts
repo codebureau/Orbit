@@ -98,6 +98,7 @@ export function itemsOf(
         oneOff,
         by,
         note,
+        barcode,
       } = JSON.parse(String(row.answers));
       return {
         id,
@@ -135,6 +136,7 @@ export function itemsOf(
         ...(oneOff && { oneOff }),
         ...(by && { by }),
         ...(note && { note }),
+        ...(barcode && { barcode }),
         ...(row.photo_id !== null && { photo: String(row.photo_id) }),
         ...(past.has(id) && { past: past.get(id) }),
       };

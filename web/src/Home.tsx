@@ -41,6 +41,7 @@ import { Photo, PhotoSheet } from './Photo.tsx';
 import { fetchAhead, keepPhoto, photoAt } from './photos.ts';
 import { ReportSheet } from './ReportSheet.tsx';
 import { RoutineSheet } from './RoutineSheet.tsx';
+import { ScanSheet } from './Scan.tsx';
 import { load, save } from './saved.ts';
 import { Store, type View } from './store.ts';
 import { ignoreSecondTap } from './taps.ts';
@@ -85,6 +86,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const [open, setOpen] = useState<string>();
   const [reporting, setReporting] = useState(false);
   const [adding, setAdding] = useState(false);
+  /** What a barcode is being scanned for. */
+  const [scanning, setScanning] = useState<'low' | 'add'>();
   const [listing, setListing] = useState(false);
   const [compact, setCompact] = useState(() => load('compact') === true);
   /** What was opened from Everything, when closing it goes back there. */
@@ -220,11 +223,26 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     );
   }
 
-  function report(itemId: string, name: string, isNew: boolean) {
+  const ofBarcode = (code: string) =>
+    items?.find(({ barcode, kind }) => barcode === code && kind !== 'service');
+  /** So it is known next time. Only something bought has one, so that needn't be asked. */
+  const barcodeOf = (itemId: string, value: string): Doing[] => [
+    { kind: 'answer', itemId, question: 'kind', value: 'buy' },
+    { kind: 'answer', itemId, question: 'barcode', value },
+  ];
+  /** The same, for something already here. A Service keeps what it is. */
+  function giveBarcode(item: Item, code?: string) {
+    if (!code || item.kind === 'service') return;
+    for (const change of barcodeOf(item.id, code).slice(item.kind ? 1 : 0)) store.do(change);
+  }
+
+  function report(itemId: string, name: string, isNew: boolean, code?: string) {
     const lowId = crypto.randomUUID();
     setReporting(false);
     act(
-      isNew ? { kind: 'add', itemId, name, lowId } : { kind: 'report', itemId, lowId },
+      isNew
+        ? [{ kind: 'add', itemId, name, lowId }, ...(code ? barcodeOf(itemId, code) : [])]
+        : { kind: 'report', itemId, lowId },
       {
         text: `${name} is running low`,
         reported: { lowId, name },
@@ -237,8 +255,9 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const reportItem = (item: Item) => report(item.id, item.name, false);
 
   /** Someone typing the name of an Item they already have means that Item. */
-  function reportNamed(name: string) {
+  function reportNamed(name: string, code?: string) {
     const known = items?.find((item) => sameName(item.name, name));
+    if (known) giveBarcode(known, code);
     // It can't run low, but when it needs doing by can be changed.
     if (known && isOneOff(known)) {
       setReporting(false);
@@ -248,7 +267,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       setOpen(known.id);
       setPicked(known.id);
     } else if (known) reportItem(known);
-    else report(crypto.randomUUID(), cleanName(name), true);
+    else report(crypto.randomUUID(), cleanName(name), true, code);
   }
 
   const due = routines.flatMap((routine) => {
@@ -542,13 +561,17 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   }
 
   /** Something to keep track of that isn't Running low. Naming a known Item means that one. */
-  function track(name: string) {
+  function track(name: string, code?: string) {
     const known = items?.find((item) => sameName(item.name, name));
     const itemId = known?.id ?? crypto.randomUUID();
     setAdding(false);
     const routine = routines.find((one) => sameName(one.name, name));
     if (routine && !known) return setAboutRoutine(routine);
-    if (!known) store.do({ kind: 'track', itemId, name: cleanName(name) });
+    if (known) giveBarcode(known, code);
+    else {
+      store.do({ kind: 'track', itemId, name: cleanName(name) });
+      if (code) for (const change of barcodeOf(itemId, code)) store.do(change);
+    }
     setAbout({ id: itemId, name: known?.name ?? cleanName(name) });
   }
 
@@ -804,6 +827,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           only={only}
           onDo={(change) => store.do({ ...change, itemId: shown.id })}
           photo={shown.photo ? photoAt(household.id, shown.photo) : undefined}
+          whose={(code) => ofBarcode(code)?.name}
           onPhoto={(data) => changePhoto(shown, data)}
           onRoutine={() => {
             const routineId = crypto.randomUUID();
@@ -898,12 +922,44 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           onClose={closeAbout}
         />
       )}
-      {adding && <AddSheet onName={track} onClose={() => setAdding(false)} />}
+      {adding && (
+        <AddSheet
+          onName={(name) => track(name)}
+          onScan={() => {
+            setAdding(false);
+            setScanning('add');
+          }}
+          onClose={() => setAdding(false)}
+        />
+      )}
+      {scanning && (
+        <ScanSheet
+          items={(items ?? []).filter(({ kind }) => kind !== 'service')}
+          onCode={(code) => {
+            const known = ofBarcode(code);
+            if (!known) return false;
+            setScanning(undefined);
+            if (scanning === 'low') reportNamed(known.name);
+            else track(known.name);
+            return true;
+          }}
+          onName={(name, code) => {
+            setScanning(undefined);
+            if (scanning === 'low') reportNamed(name, code);
+            else track(name, code);
+          }}
+          onClose={() => setScanning(undefined)}
+        />
+      )}
       {reporting && (
         <ReportSheet
           items={(items ?? []).filter((item) => !item.low && !item.order && !isOneOff(item))}
           onPick={reportItem}
-          onName={reportNamed}
+          onName={(name) => reportNamed(name)}
+          onScan={() => {
+            setReporting(false);
+            setScanning('low');
+          }}
           onClose={() => setReporting(false)}
         />
       )}

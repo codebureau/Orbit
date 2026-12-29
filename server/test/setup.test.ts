@@ -396,3 +396,14 @@ test('a slow report does not hide the Got it made just after it', async () => {
   const { supply } = await after('PUT', `/running-low/${low}/got-it`, { ago: 2 });
   expect(supply).toEqual({ on: '2026-03-03', left: 7, orders: 1 });
 });
+
+test('a barcode keeps the noughts it starts with, and a wrong one is refused', async () => {
+  const path = `/items/${litter}/answers/barcode`;
+  expect((await send('PUT', path, { value: '012345678905', ago: 0 })).statusCode).toBe(200);
+  const [item] = (await send('GET', '/items')).json();
+  expect(item.barcode).toBe('0012345678905');
+  expect((await send('PUT', path, { value: '012345678906', ago: 0 })).statusCode).toBe(400);
+  expect((await send('PUT', path, { value: null, ago: 0 })).json()[0]).not.toHaveProperty(
+    'barcode',
+  );
+});

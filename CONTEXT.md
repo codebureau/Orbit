@@ -28,6 +28,10 @@ _Avoid_: Comment, description, memo
 A small picture of an Item, to recognise it by. An Item has at most one, and Orbit never reads anything from it.
 _Avoid_: Image, attachment, picture
 
+**Barcode**:
+The number under the bars on what is usually bought for an Item, so scanning a packet says which Item it is. An Item has at most one.
+_Avoid_: Code, SKU, product number
+
 **Service**:
 An Item that needs doing rather than buying, such as a window clean. It is Booked and Done instead of Ordered and Arrived.
 _Avoid_: Job, task, appointment

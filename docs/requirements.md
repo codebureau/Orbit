@@ -99,6 +99,13 @@ built around that moment.
 - Only a small copy is kept, without where it was taken (ADR-0009). The original stays on the phone.
 - Replacing or taking one away can be undone. It is never put in a notification.
 
+### Barcodes
+
+- Scanning a packet says which Item it is: from Running low it is reported, and from Add it opens.
+- One that no Item has yet is asked about once: something already here, or a new name. It is then remembered.
+- It can be typed instead, and works with no connection. What the camera sees is never kept or sent.
+- Orbit never asks an outside service what a Barcode is, because that would tell it what a Household buys.
+
 ### Notifications
 
 - **Daily summary** at 8am by default; nothing is sent when there is nothing to say.
@@ -164,7 +171,7 @@ a task.
 
 ## Later
 
-Barcodes, order documents, invitations, permissions, private Items and assigning things to a Person.
+Order documents, invitations, permissions, private Items and assigning things to a Person.
 
 ## Not planned
 
@@ -181,3 +188,4 @@ ordering and mailbox access.
 | **M4 Daily use**     | History, corrections and backups that have been restored in a test                                            |
 | **M5 Better timing** | Who it was from, whether it came in time, and suggestions for ordering sooner or later                        |
 | **M6 Richer items**  | Notes, photos and one-off jobs                                                                                |
+| **M7 Less typing**   | Say which Item it is by scanning it, then record orders from what a supplier sends                            |
