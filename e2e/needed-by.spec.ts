@@ -111,5 +111,11 @@ test('one already set up is asked whether it uses it, not taken to', async ({ pa
   ).toBeVisible();
   await pick(page, 'Plant feed');
   await expect(sheet(page).getByRole('button', { name: /^It uses/ })).toContainText('once you say');
+  await sheet(page).getByLabel('What is one of them called?').fill('stick');
+  await pick(page, 'Save');
+  await pick(page, 'Just one amount');
+  await pick(page, '1 stick');
+  await expect(sheet(page).getByRole('button', { name: /^It uses/ })).toHaveText(/Plant feed$/);
   await pick(page, 'Close');
+  await page.waitForLoadState('networkidle');
 });
