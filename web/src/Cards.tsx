@@ -18,6 +18,7 @@ import { Choices } from './Choices.tsx';
 import { CountAsk } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import { Glyph } from './Glyph.tsx';
+import { useMayChange } from './mayChange.ts';
 import { Note } from './Note.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
 import { ByAsk } from './OneOff.tsx';
@@ -59,6 +60,7 @@ function Top({
   children,
   onEdit,
 }: Pick<CardProps, 'type' | 'name' | 'photo' | 'onEdit'> & { children: ReactNode }) {
+  const mayChange = useMayChange();
   return (
     <header>
       {photo}
@@ -67,14 +69,16 @@ function Top({
           <h3>{children}</h3>
           <Cue type={type} />
         </div>
-        <button
-          className="icon"
-          type="button"
-          aria-label={`Edit: ${name}`}
-          onClick={() => onEdit()}
-        >
-          <Glyph of="edit" />
-        </button>
+        {mayChange && (
+          <button
+            className="icon"
+            type="button"
+            aria-label={`Edit: ${name}`}
+            onClick={() => onEdit()}
+          >
+            <Glyph of="edit" />
+          </button>
+        )}
       </div>
     </header>
   );
@@ -85,8 +89,16 @@ function Card({
   id,
   questions,
   actions,
+  setUp = false,
   ...props
-}: CardProps & { id: string; questions: ReactNode; actions: ReactNode }) {
+}: CardProps & {
+  id: string;
+  questions: ReactNode;
+  actions: ReactNode;
+  /** All it asks when opened is how it is set up, so there is nothing there for some people. */
+  setUp?: boolean;
+}) {
+  const mayChange = useMayChange();
   const {
     type,
     name,
@@ -125,7 +137,7 @@ function Card({
       {questions}
       <div className="row">
         {actions}
-        {open && (
+        {open && mayChange && (
           <button
             className="chip"
             type="button"
@@ -135,16 +147,18 @@ function Card({
             {noted ? 'Change the note' : 'Add a note'}
           </button>
         )}
-        <button
-          className="quiet"
-          type="button"
-          aria-expanded={open}
-          aria-label={`${open ? 'Close' : 'Change'}: ${name}`}
-          onClick={onToggle}
-        >
-          {open ? 'Close' : 'Change'}
-          <Glyph of="open" />
-        </button>
+        {(mayChange || !setUp) && (
+          <button
+            className="quiet"
+            type="button"
+            aria-expanded={open}
+            aria-label={`${open ? 'Close' : 'Change'}: ${name}`}
+            onClick={onToggle}
+          >
+            {open ? 'Close' : 'Change'}
+            <Glyph of="open" />
+          </button>
+        )}
       </div>
     </section>
   );
@@ -180,6 +194,7 @@ export function NeedingCard({
   onGotIt,
   ...common
 }: NeedingProps) {
+  const mayChange = useMayChange();
   const { open } = common;
   const local = item.leadDays === 0;
   const service = item.kind === 'service';
@@ -200,11 +215,16 @@ export function NeedingCard({
           {open && item.low && (
             <LastsAsk low={item.low} service={service} today={today} onLasts={onLasts} />
           )}
-          {open && item.low?.neededOn && !item.regular && !service && !item.uses?.length && (
-            <Way hint="Orbit can work out each day" onGo={onRegular}>
-              Is it for something regular?
-            </Way>
-          )}
+          {mayChange &&
+            open &&
+            item.low?.neededOn &&
+            !item.regular &&
+            !service &&
+            !item.uses?.length && (
+              <Way hint="Orbit can work out each day" onGo={onRegular}>
+                Is it for something regular?
+              </Way>
+            )}
           {open && !item.low && service && (
             <DayAsk
               label={DUE_LABEL}
@@ -221,7 +241,7 @@ export function NeedingCard({
               onChoose={onLeft}
             />
           )}
-          {(open || item.leadDays === null) && (
+          {mayChange && (open || item.leadDays === null) && (
             <Choices {...leadQuestion(item.kind)} chosen={item.leadDays} onChoose={onLead} />
           )}
         </>
@@ -325,11 +345,12 @@ export function OneOffCard({
   onDone,
   ...common
 }: OneOffProps) {
+  const mayChange = useMayChange();
   const { open } = common;
   const by = oneOffBy(item);
   const books = Boolean(item.leadDays);
   // Nobody has said they do it themselves, so booking it is still possible.
-  const mayBook = books || (open && item.leadDays === null);
+  const mayBook = books || ((open || !mayChange) && item.leadDays === null);
   const booked = mayBook && (
     <button
       className={books && advice ? 'primary' : 'chip'}
@@ -349,8 +370,10 @@ export function OneOffCard({
       detail={advice?.detail ?? ''}
       note={item.note}
       noted={Boolean(item.note)}
+      setUp
       {...common}
       questions={
+        mayChange &&
         open && (
           <>
             <ByAsk today={today} chosen={by ?? item.by ?? null} onChoose={onBy} />
@@ -400,6 +423,7 @@ export function ComingCard({
   onFact,
   ...common
 }: ComingProps) {
+  const mayChange = useMayChange();
   const [asking, setAsking] = useState(false);
   const { open } = common;
   // Late to be recorded, so today would be a guess.
@@ -442,12 +466,12 @@ export function ComingCard({
     ),
   };
   const [from, cost] = factAsks(item.order, item.kind, suppliers, onFact);
-  const asks = [day, ...(service ? [] : [takes]), from, cost];
+  const asks = [day, ...(service || !mayChange ? [] : [takes]), from, cost];
   /** Worth asking without being opened: at most one thing. */
   function likeliest(): Asked | undefined {
     if (asking) return undefined;
     if (service && !expectedOn) return day;
-    if (!service && item.leadDays === null && !expectedOn) return takes;
+    if (mayChange && !service && item.leadDays === null && !expectedOn) return takes;
     // While it is fresh.
     return item.order.orderedOn === today && !supplier ? from : undefined;
   }
@@ -476,9 +500,12 @@ export function ComingCard({
           {!open && question?.ask(() => {})}
           {open && (
             <Asks all={asks}>
-              <button className="quiet" type="button" onClick={onNotOrdered}>
-                {service ? 'Not booked after all' : 'Not ordered after all'}
-              </button>
+              {/* It may be someone else's. Their own is in what has happened. */}
+              {mayChange && (
+                <button className="quiet" type="button" onClick={onNotOrdered}>
+                  {service ? 'Not booked after all' : 'Not ordered after all'}
+                </button>
+              )}
             </Asks>
           )}
         </>
@@ -519,6 +546,7 @@ export function RoutineCard({
   onOnce,
   ...common
 }: RoutineProps) {
+  const mayChange = useMayChange();
   return (
     <Card
       id={routine.id}
@@ -526,9 +554,11 @@ export function RoutineCard({
       name={routine.name}
       note={routine.note}
       noted={Boolean(routine.note)}
+      setUp
       {...doing}
       {...common}
       questions={
+        mayChange &&
         common.open && (
           <OnceAsk routine={routine} occurrence={occurrence} today={today} onOnce={onOnce} />
         )

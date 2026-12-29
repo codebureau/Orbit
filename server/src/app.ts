@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type RouteOptions } from 'fastify';
 import type { BackupState } from '../../shared/src/api.ts';
 import { registerAuth } from './auth.ts';
 import type { Db } from './db.ts';
@@ -18,6 +18,8 @@ import { registerRoutines } from './routines.ts';
 import { registerSetup } from './setup.ts';
 
 export interface AppOptions {
+  /** Hears of each address as it is added, so a test can check every one. */
+  onRoute?: (route: RouteOptions) => void;
   db: Db;
   staticDir?: string;
   /** What /health says is running. */
@@ -64,6 +66,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
 
   const now = options.now ?? (() => new Date());
+  if (options.onRoute) app.addHook('onRoute', options.onRoute);
   const { setupCode, backup, version } = options;
   registerAuth(app, { db, now, setupCode, backup, version });
   registerDevices(app, { db });

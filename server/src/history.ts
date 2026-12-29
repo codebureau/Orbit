@@ -19,6 +19,7 @@ import { acting } from './auth.ts';
 import { changesTo, orJustAfter } from './changes.ts';
 import type { Db } from './db.ts';
 import { factsOf } from './itemsOf.ts';
+import { yoursOf } from './own.ts';
 import { awayOf, onceOf, partOf } from './routinesOf.ts';
 
 const MOST = 9999;
@@ -43,14 +44,14 @@ export function registerHistory(
       },
     },
     (request, reply) => {
-      const { household } = acting(request);
+      const { person, household } = acting(request);
       const { of } = request.query;
       const most = Math.min(MOST, Number(request.query.most ?? 30));
       const id = of && meaning(request, of);
       if (id && !subjects(db, household).has(id)) {
         return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
       }
-      return reply.send(historyOf(db, household, now(), most, id));
+      return reply.send(historyOf(db, person.id, household, now(), most, id));
     },
   );
 }
@@ -90,6 +91,7 @@ function subjects(db: Db, household: Household): Map<string, Subject> {
 
 export function historyOf(
   db: Db,
+  personId: string,
   household: Household,
   now: Date,
   most: number,
@@ -124,6 +126,7 @@ export function historyOf(
       by: String(row.by_name),
       gotOn: got ? dayOf(row.got_at) : null,
       gotBy: got ? text(row.got_name) : null,
+      yours: yoursOf(db, personId, 'low', row),
     });
   }
 
@@ -171,6 +174,7 @@ export function historyOf(
       arrivedBy: text(row.arrived_name),
       fixedBy: text(fixed?.name ?? null),
       got: row.got === 1,
+      yours: yoursOf(db, personId, 'order', row),
       ...facts.get(String(row.id)),
       ...(others.has(String(row.id)) && { saidBy: others.get(String(row.id)) }),
     });
@@ -184,7 +188,8 @@ export function historyOf(
     const base = about(row);
     if (!base) continue;
     const [day, by] = [String(row.said_on), String(row.by_name)];
-    const said = { ...base, at: String(row.said_at), day, by };
+    const yours = yoursOf(db, personId, 'left', row);
+    const said = { ...base, at: String(row.said_at), day, by, yours };
     if (row.halves === null) {
       found.push({ ...said, kind: 'left', until: addDays(day, Number(row.days)) });
     } else {
@@ -213,7 +218,7 @@ export function historyOf(
 
   for (const subject of known.values()) {
     if (subject.kind !== 'routine' || (of && subject.id !== of)) continue;
-    found.push(...routineDays(db, household, now, subject, of !== undefined));
+    found.push(...routineDays(db, personId, household, now, subject, of !== undefined));
   }
 
   found.sort(newestFirst);
@@ -224,7 +229,14 @@ export function historyOf(
 }
 
 /** Each day it was Done and, if `all`, each it came round and nobody said. */
-function routineDays(db: Db, household: Household, now: Date, of: Subject, all: boolean): Found[] {
+function routineDays(
+  db: Db,
+  personId: string,
+  household: Household,
+  now: Date,
+  of: Subject,
+  all: boolean,
+): Found[] {
   const rows = (sql: string) => db.prepare(sql).all(of.id);
   const routine = db.prepare('SELECT * FROM routine WHERE id = ?').get(of.id);
   if (!routine) return [];
@@ -234,10 +246,12 @@ function routineDays(db: Db, household: Household, now: Date, of: Subject, all: 
   );
   const once = rows('SELECT * FROM routine_once WHERE routine_id = ?').map(onceOf);
   const done = new Map<DateOnly, { by: string[]; at: string }>();
+  const byOthers = new Set<DateOnly>();
   for (const row of rows(
-    `SELECT on_date, done_at, person.name FROM routine_done JOIN person ON person.id = done_by
+    `SELECT on_date, done_at, done_by, person.name FROM routine_done JOIN person ON person.id = done_by
      WHERE routine_id = ? AND undone_at IS NULL ORDER BY done_at`,
   )) {
+    if (row.done_by !== personId) byOthers.add(String(row.on_date));
     const by = done.get(String(row.on_date))?.by ?? [];
     const names = by.includes(String(row.name)) ? by : [...by, String(row.name)];
     done.set(String(row.on_date), { by: names, at: String(row.done_at) });
@@ -263,6 +277,7 @@ function routineDays(db: Db, household: Household, now: Date, of: Subject, all: 
     parts: partNames(those),
     was,
     doneBy: done.get(day)?.by ?? [],
+    yours: done.has(day) && !byOthers.has(day) ? ['it'] : [],
   });
   const each = came
     .filter(({ on }) => {

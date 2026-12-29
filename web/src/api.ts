@@ -26,7 +26,7 @@ export class Refused extends Error {
   constructor(reason: ApiError, status: number) {
     super(reason.error);
     this.reason = reason;
-    this.final = status === 400 || status === 404;
+    this.final = status === 400 || status === 404 || reason.error === 'cannot_change';
   }
 }
 
@@ -117,13 +117,15 @@ const people = <T>(
 ) => call<T>(`/api/households/${householdId}${path}`, method, body, personId);
 
 export const listPeople = (asking: Asking) => people<People>(asking, '/people');
-/** Asking again for the same name replaces the code. */
-export const invite = (asking: Asking, name: string) =>
-  people<Invitation>(asking, '/invitations', 'POST', { name });
+/** Asking again for the same name replaces the code, and keeps what they can do unless told. */
+export const invite = (asking: Asking, name: string, canChange?: boolean) =>
+  people<Invitation>(asking, '/invitations', 'POST', { name, canChange });
 export const cancelInvitation = (asking: Asking, id: string) =>
   people<People>(asking, `/invitations/${id}`, 'DELETE');
 export const setCanInvite = (asking: Asking, id: string, value: boolean) =>
   people<People>(asking, `/people/${id}/can-invite`, 'PUT', { value });
+export const setCanChange = (asking: Asking, id: string, value: boolean) =>
+  people<People>(asking, `/people/${id}/can-change`, 'PUT', { value });
 /** Nothing is answered to someone who has just left. */
 export const removePerson = (asking: Asking, id: string) =>
   people<People | undefined>(asking, `/people/${id}`, 'DELETE');
@@ -278,6 +280,7 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
   }
 }
 
+export const CANNOT_CHANGE = 'You can use this, but not change it. Ask someone who can.';
 export const UNREACHABLE = "Can't reach Orbit. Check your connection and try again.";
 
 export function explain(error: unknown): string {
@@ -299,6 +302,8 @@ export function explain(error: unknown): string {
   if (reason === 'person_here')
     return 'Someone here already has that name. Add an initial, perhaps.';
   if (reason === 'not_allowed') return 'You can’t change who is here. Ask someone who can.';
+  if (reason === 'cannot_change') return CANNOT_CHANGE;
+  if (reason === 'added_since') return 'Someone else has added to that since, so it stays.';
   if (reason === 'last_inviter') {
     return 'Someone else has to be able to invite people first.';
   }

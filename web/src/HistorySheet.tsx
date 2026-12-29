@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Change, Fix } from '../../shared/src/changes.ts';
 import { addDays, dayName } from '../../shared/src/dates.ts';
-import { type Happened, type History, historyWords } from '../../shared/src/history.ts';
+import { type Happened, type History, historyWords, type Yours } from '../../shared/src/history.ts';
 import { hasTiming, type SaidFact, TIMINGS } from '../../shared/src/past.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
 import { type Asked, Asks } from './Asks.tsx';
@@ -9,6 +9,7 @@ import { type Asking, explain, getHistory } from './api.ts';
 import { Choices } from './Choices.tsx';
 import { type Compactness, CompactSwitch } from './Compact.tsx';
 import { DayAsk } from './DayAsk.tsx';
+import { useMayChange } from './mayChange.ts';
 import { factAsks } from './OrderFacts.tsx';
 import { Sheet } from './Sheet.tsx';
 import type { Store } from './store.ts';
@@ -70,6 +71,7 @@ export function HistorySheet({
   onSync,
   onClose,
 }: Props) {
+  const mayChange = useMayChange();
   const [history, setHistory] = useState<History>();
   const [most, setMost] = useState(PAGE);
   const [problem, setProblem] = useState('');
@@ -146,7 +148,12 @@ export function HistorySheet({
         const toggle = () => setOpen(open === key ? undefined : key);
         return (
           <section className={compact ? 'happened compact' : 'happened'} key={key}>
-            {compact ? (
+            {compact && !detail && !canChange(one, mayChange) ? (
+              <div className="entry">
+                <strong>{title}</strong>
+                <span>{day}</span>
+              </div>
+            ) : compact ? (
               <button className="entry" type="button" aria-expanded={open === key} onClick={toggle}>
                 <strong>{title}</strong>
                 <span>{day}</span>
@@ -159,7 +166,7 @@ export function HistorySheet({
                 {detail && <p>{detail}</p>}
               </>
             )}
-            {!compact && canChange(one) && (
+            {!compact && canChange(one, mayChange) && (
               <button
                 className="quiet"
                 type="button"
@@ -170,7 +177,7 @@ export function HistorySheet({
                 {open === key ? 'Leave it' : 'Change'}
               </button>
             )}
-            {open === key && canChange(one) && (
+            {open === key && canChange(one, mayChange) && (
               <PutRight
                 one={one}
                 today={today}
@@ -197,8 +204,15 @@ export function HistorySheet({
   );
 }
 
-/** Something removed has to be brought back before anything else about it is changed. */
-const canChange = ({ of, kind }: Happened) => of.removed === (kind === 'removed');
+/**
+ * Something removed has to be brought back before anything else about it is changed. Someone who can
+ * only use things can put right what they recorded, and say that something was done.
+ */
+function canChange(one: Happened, mayChange: boolean) {
+  if (one.of.removed !== (one.kind === 'removed')) return false;
+  if (mayChange || (one.kind === 'day' && one.doneBy.length === 0)) return true;
+  return Boolean(one.yours?.length);
+}
 
 /** What could be wrong about it, each put right with one answer. */
 function PutRight({
@@ -214,6 +228,8 @@ function PutRight({
   suppliersFor: Props['suppliersFor'];
   onDo: (change: Doing, back: Doing) => void;
 }) {
+  const mayChange = useMayChange();
+  const yours = (what: Yours) => mayChange || one.yours?.includes(what);
   function fix(about: string, what: Fix) {
     const fixId = crypto.randomUUID();
     onDo({ kind: 'fix', fixId, about, fix: what }, { kind: 'undoFix', fixId, about });
@@ -283,7 +299,7 @@ function PutRight({
         onDo({ ...fact, ...said }, { ...fact, ...before(said.what), was: said.value });
       const longAgo = addDays(today, -LONG_AGO_DAYS);
       const asks: Asked[] = [
-        ...(one.got
+        ...(one.got || !yours('ordered')
           ? []
           : [
               {
@@ -300,7 +316,7 @@ function PutRight({
                 ),
               },
             ]),
-        ...(arrived
+        ...(arrived && yours('arrived')
           ? [
               {
                 id: 'arrived',
@@ -350,7 +366,7 @@ function PutRight({
           : []),
         ...factAsks(one, one.of.kind, suppliersFor(one.of.id), say),
       ];
-      return <Asks all={asks}>{never('order')}</Asks>;
+      return <Asks all={asks}>{yours('it') && never('order')}</Asks>;
     }
   }
 }

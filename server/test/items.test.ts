@@ -208,9 +208,14 @@ test('the first person to act is the one remembered, and closed reports stay as 
   expect(row()).toEqual(got);
   expect(got?.got_by).toBe('sam');
 
+  // Sam got it, so it isn't Alex's to undo any more.
+  expect((await send('DELETE', `/running-low/${low}`)).json()).toEqual({ error: 'added_since' });
+  expect(row()).toEqual(got);
+  cookie = sam;
   await send('DELETE', `/running-low/${low}`);
   const undone = row();
-  cookie = sam;
+  expect(undone?.undone_by).toBe('sam');
+  cookie = alex;
   await send('DELETE', `/running-low/${low}`);
   expect((await send('PUT', `/running-low/${low}/got-it`, { ago: 0 })).statusCode).toBe(404);
   expect(row()).toEqual(undone);

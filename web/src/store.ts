@@ -2,7 +2,15 @@ import type { Everything, Household, Item, Person } from '../../shared/src/api.t
 import { applyTo, type Change } from '../../shared/src/changes.ts';
 import { WAITING_TEXT } from '../../shared/src/photos.ts';
 import type { Routine } from '../../shared/src/routines.ts';
-import { type Asking, explain, getEverything, Refused, sendChange, Trouble } from './api.ts';
+import {
+  type Asking,
+  CANNOT_CHANGE,
+  explain,
+  getEverything,
+  Refused,
+  sendChange,
+  Trouble,
+} from './api.ts';
 import { load, save, watch } from './saved.ts';
 
 interface Saved {
@@ -31,6 +39,23 @@ const SLOW_MS = 3_000;
 const SLOW_PHOTO_MS = 20_000;
 const photoText = (change: Change) => (change.kind === 'photo' ? (change.data?.length ?? 0) : 0);
 
+/** Why each thing was refused, and the names of those it was refused for. */
+type Dropped = Map<string, Set<string>>;
+const MOST_NAMED = 3;
+
+/** One message for all of it, because each replaces the last. */
+export function droppedWords(dropped: Dropped): string {
+  return [...dropped]
+    .map(([why, those]) => {
+      const names = [...those].filter(Boolean);
+      if (names.length === 0) return why;
+      const more = names.length - MOST_NAMED;
+      const said = more > 0 ? [...names.slice(0, MOST_NAMED), `${more} more`] : names;
+      return `${[said.slice(0, -1).join(', '), said.at(-1)].filter(Boolean).join(' and ')}: ${why}`;
+    })
+    .join(' ');
+}
+
 /**
  * One Household's Items on this phone. Every change is kept here first, then sent in order. Each
  * can safely be sent twice, so one stays until the server is known to have it.
@@ -38,6 +63,8 @@ const photoText = (change: Change) => (change.kind === 'photo' ? (change.data?.l
 export class Store {
   onRefused: (message: string, change: Change) => void = () => {};
   onSignedOut: () => void = () => {};
+  /** What this Person can do is no longer what this phone thought. */
+  onCannotChange: () => void = () => {};
   readonly #household: Household;
   /** Kept apart for each Person, so nobody's changes are ever sent as someone else's. */
   readonly #key: string;
@@ -51,6 +78,8 @@ export class Store {
   /** Nobody is looking any more, perhaps because they are signed out, so nothing may be kept. */
   #stopped = false;
   #running?: Promise<void>;
+  /** What was never added, because this Person can't. Whatever else was done to it goes too. */
+  readonly #neverAdded = new Map<string, string>();
 
   constructor(person: Person, household: Household) {
     this.#household = household;
@@ -116,6 +145,7 @@ export class Store {
 
   async #sync(): Promise<void> {
     let latest = false;
+    const dropped: Dropped = new Map();
     while (true) {
       this.#read();
       const [next] = this.#saved.waiting;
@@ -141,11 +171,18 @@ export class Store {
         if (!refused || !error.final || !next) break;
         // It can never succeed, usually because someone else got there first.
         latest = false;
+        if (error.reason.error === 'cannot_change') this.onCannotChange();
         const about =
           'fixId' in next ? next.about : 'itemId' in next ? next.itemId : next.routineId;
         const { items = [], routines } = this.#view;
-        const name = [...items, ...routines].find(({ id }) => id === about)?.name;
-        this.onRefused(name ? `${name}: ${explain(error)}` : explain(error), next);
+        const adds = next.kind === 'add' || next.kind === 'track' || next.kind === 'addRoutine';
+        const never = this.#neverAdded.get(about);
+        const name = never ?? [...items, ...routines].find(({ id }) => id === about)?.name;
+        const cannot = error.reason.error === 'cannot_change';
+        if (adds && cannot) this.#neverAdded.set(about, next.name);
+        const why = never === undefined ? explain(error) : CANNOT_CHANGE;
+        dropped.set(why, new Set(dropped.get(why)).add(name ?? ''));
+        this.onRefused(droppedWords(dropped), next);
       } finally {
         clearTimeout(slow);
       }

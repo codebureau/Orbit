@@ -5,10 +5,19 @@ import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { arrivalDay, dealsWith } from '../../shared/src/onItsWay.ts';
 import { checkFact, MOST_PAST } from '../../shared/src/past.ts';
 import { arrivedAbout, isOneOff } from '../../shared/src/supply.ts';
-import { acting, body } from './auth.ts';
-import { afterLast, ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
+import { acting, body, USE } from './auth.ts';
+import {
+  afterLast,
+  ago,
+  changesTo,
+  id,
+  NOT_REPORTED_SINCE,
+  orJustAfter,
+  refuse,
+} from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { FINISHED, wouldClash } from './finished.ts';
+import { isAddedTo, isJoint } from './own.ts';
 
 // Every statement below names the Household, so an id from someone else's never matches.
 const HOUSE_ORDER = 'id = ? AND item_id IN (SELECT id FROM item WHERE household_id = ?)';
@@ -48,6 +57,19 @@ export function registerOrders(
       .prepare(`SELECT given_up FROM item_order WHERE ${OWN_ORDER}`)
       .get(real, household.id);
     return !others && (!joined || own?.given_up === 1);
+  }
+
+  /**
+   * Why someone who can't change things may not take this back, if they may not: it is someone else's,
+   * or someone else has added to it. What they only joined in with is theirs to leave.
+   */
+  function notTheirs(orderId: string, real: string, { person, household }: By) {
+    if (household.canChange || real !== orderId) return undefined;
+    const order = db.prepare(`SELECT * FROM item_order WHERE ${OWN_ORDER}`).get(real, household.id);
+    if (!order) return undefined;
+    if (order.ordered_by !== person.id) return 'cannot_change' as const;
+    const added = !isJoint(db, real) && isAddedTo(db, person.id, 'order', order);
+    return added ? ('added_since' as const) : undefined;
   }
 
   const seen = (given: string) =>
@@ -109,6 +131,7 @@ export function registerOrders(
   }>(
     `${base}/items/:itemId/orders`,
     {
+      config: USE,
       schema: {
         body: { ...body({ id, ago }).body, properties: { id, said: { type: 'object' }, ago } },
       },
@@ -177,19 +200,22 @@ export function registerOrders(
 
   /**
    * It was not ordered after all. If it has since arrived, or been kept, that stands. Undoing only
-   * your own (`everyone` false) also leaves it if someone else ordered it too.
+   * your own (`everyone` false) also leaves it if someone else ordered it too, which is all that
+   * someone who can't change things can do.
    */
   app.delete<{ Params: { orderId: string }; Body: { everyone: boolean; ago: number } }>(
     `${base}/orders/:orderId`,
-    { schema: body({ everyone: { type: 'boolean' }, ago }) },
+    { config: USE, schema: body({ everyone: { type: 'boolean' }, ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const { orderId } = request.params;
-      const { everyone } = request.body;
+      const everyone = request.body.everyone && household.canChange;
       const at = before(request.body.ago);
       const found = transaction(db, () => {
         const real = meaning(request, orderId);
         const own = [real, household.id];
+        const wrong = notTheirs(orderId, real, { person, household });
+        if (wrong) return wrong;
         if (lastToGo(orderId, real, { person, household }) || everyone) {
           db.prepare(
             `UPDATE item_order SET undone_at = ?, undone_by = ?
@@ -200,6 +226,7 @@ export function registerOrders(
           db.prepare(`SELECT 1 FROM item_order WHERE ${HOUSE_ORDER}`).get(...own) !== undefined
         );
       });
+      if (typeof found === 'string') return refuse(reply, found);
       return answer(request, reply, found);
     },
   );
@@ -207,7 +234,7 @@ export function registerOrders(
   /** Takes that back, for the Person who said it, unless it has been ordered again since. */
   app.put<{ Params: { orderId: string }; Body: { ago: number } }>(
     `${base}/orders/:orderId/kept`,
-    { schema: body({ ago }) },
+    { config: USE, schema: body({ ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const own = [meaning(request, request.params.orderId), household.id];
@@ -223,7 +250,7 @@ export function registerOrders(
 
   app.put<{ Params: { orderId: string }; Body: { on: string | null; ago: number } }>(
     `${base}/orders/:orderId/expected`,
-    { schema: body({ on: { type: 'string', nullable: true }, ago }) },
+    { config: USE, schema: body({ on: { type: 'string', nullable: true }, ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const { on } = request.body;
@@ -254,6 +281,7 @@ export function registerOrders(
   }>(
     `${base}/orders/:orderId/facts/:what`,
     {
+      config: USE,
       schema: {
         body: { ...body({ value: {}, ago }).body, properties: { value: {}, was: {}, ago } },
       },
@@ -301,6 +329,7 @@ export function registerOrders(
   app.put<{ Params: { orderId: string }; Body: { daysAgo: number | null; ago: number } }>(
     `${base}/orders/:orderId/arrived`,
     {
+      config: USE,
       schema: body({
         daysAgo: { type: 'integer', minimum: 0, maximum: 365, nullable: true },
         ago,
@@ -332,6 +361,7 @@ export function registerOrders(
   }>(
     `${base}/items/:itemId/got`,
     {
+      config: USE,
       schema: {
         body: {
           ...body({ id, since: {}, orders: {}, ago }).body,
@@ -457,13 +487,15 @@ export function registerOrders(
   /** Undoes the Person's own, unless someone else got it too. */
   app.delete<{ Params: { orderId: string }; Body: { ago: number } }>(
     `${base}/orders/:orderId/got`,
-    { schema: body({ ago }) },
+    { config: USE, schema: body({ ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const { orderId } = request.params;
       const at = before(request.body.ago);
-      transaction(db, () => {
+      const wrong = transaction(db, () => {
         const real = meaning(request, orderId);
+        const refused = notTheirs(orderId, real, { person, household });
+        if (refused) return refused;
         const done = db
           .prepare(`SELECT item_id FROM item_order WHERE ${HOUSE_ORDER}`)
           .get(real, household.id);
@@ -480,6 +512,7 @@ export function registerOrders(
           reopen(String(undone.low_id), { ...person, id: String(undone.arrived_by) });
         }
       });
+      if (wrong) return refuse(reply, wrong);
       // Nothing to undo if it turned out to have been got already.
       return answer(request, reply, true);
     },
@@ -491,7 +524,7 @@ export function registerOrders(
    */
   app.delete<{ Params: { orderId: string }; Body: { ago: number } }>(
     `${base}/orders/:orderId/arrived`,
-    { schema: body({ ago }) },
+    { config: USE, schema: body({ ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const own = [meaning(request, request.params.orderId), household.id];

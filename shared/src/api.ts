@@ -13,6 +13,11 @@ export interface Household {
   id: string;
   name: string;
   timeZone: string;
+  /**
+   * Whether this Person can add, edit and remove things, not only use them. Missing from an Orbit from
+   * before it was asked, when everyone could.
+   */
+  canChange?: boolean;
 }
 
 export type Session =
@@ -44,10 +49,11 @@ export interface DeviceCode {
 export interface People {
   people: (Person & {
     canInvite: boolean;
+    canChange: boolean;
     /** False if they used an invitation, but their phone never heard that it worked. */
     opened: boolean;
   })[];
-  invited: { id: string; name: string; expiresAt: string }[];
+  invited: { id: string; name: string; expiresAt: string; canChange: boolean }[];
 }
 
 /** The code is only ever told to whoever asked for it. */

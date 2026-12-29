@@ -31,6 +31,8 @@ declare module 'fastify' {
   }
   interface FastifyContextConfig {
     public?: boolean;
+    /** Someone who can use things, but not change them, may do this too. Its handler says to what. */
+    use?: boolean;
   }
 }
 
@@ -42,6 +44,9 @@ export interface AuthOptions {
   /** The release running. */
   version?: string;
 }
+
+/** For a route's config. Any other that isn't a GET is refused to someone who can't change things. */
+export const USE = { use: true } as const;
 
 const COOKIE = 'orbit_device';
 const COOKIE_SECONDS = 400 * 24 * 60 * 60; // The longest browsers allow; renewed whenever Orbit opens.
@@ -99,9 +104,9 @@ export function acting(request: FastifyRequest): { person: Person; household: Ho
 }
 
 /**
- * Sign-in, and the two rules every other API route gets without asking: a route needs a signed-in
- * Person unless it is marked public, and one with :householdId only opens for that Person's own
- * Households.
+ * Sign-in, and the rules every other API route gets without asking: a route needs a signed-in Person
+ * unless it is marked public, one with :householdId only opens for that Person's own Households, and
+ * one that changes something there needs a Person who can change things, unless it is marked `use`.
  */
 export function registerAuth(
   app: FastifyInstance,
@@ -152,8 +157,12 @@ export function registerAuth(
     if (!signedIn(db, deviceToken)) {
       return reply.code(401).send({ error: 'signed_out' } satisfies ApiError);
     }
-    if (household && !householdsOf(db, person.id).some(({ id }) => id === household.id)) {
-      return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
+    if (!household) return;
+    request.household = householdsOf(db, person.id).find(({ id }) => id === household.id) ?? null;
+    if (!request.household) return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
+    const looking = request.method === 'GET' || request.method === 'HEAD';
+    if (!looking && !request.routeOptions.config.use && !request.household.canChange) {
+      return reply.code(403).send({ error: 'cannot_change' } satisfies ApiError);
     }
   });
 

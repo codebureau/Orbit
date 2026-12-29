@@ -605,11 +605,13 @@ button {
   /* In the page, so scrolling to the end always shows what it was covering. */
   position: sticky;
   z-index: 1;
-  bottom: max(1rem, env(safe-area-inset-bottom));
+  bottom: 0;
   grid-row: 3;
   display: grid;
   justify-items: center;
   gap: 0.75rem;
+  /* Over the space around the page, so the bar reaches the edges of a phone. */
+  margin: 0 -1.25rem calc(-1 * max(1rem, env(safe-area-inset-bottom)));
   padding-top: 1rem;
   pointer-events: none;
 }
@@ -659,16 +661,45 @@ button {
   -webkit-line-clamp: 2;
 }
 
+/* With nothing to undo it says why something went, all of which matters. */
+.notice .whole {
+  -webkit-line-clamp: 8;
+}
+
 .notice button {
   flex: none;
   text-decoration: underline;
   font-weight: 600;
 }
 
-/* Side by side even in large text, or they would cover what is behind them. */
+.at-hand > [role="status"] {
+  max-width: calc(100% - 2.5rem);
+}
+
+/* Side by side even in large text, or they would cover what is behind them. What is behind shows
+   through, but not enough to make the buttons hard to read. */
 .at-hand .row {
   flex-wrap: nowrap;
   justify-content: center;
+  width: 100%;
+  margin: 0;
+  padding: 0.75rem min(1.25rem, 4vw) max(1rem, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--ring);
+  background: color-mix(in srgb, var(--paper) 85%, transparent);
+  backdrop-filter: blur(10px);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .at-hand .row {
+    background: var(--paper);
+  }
+}
+
+/* The same card may be on home behind it, and only one of them can glide. The panel is already around it. */
+.sheet .card {
+  padding: 0;
+  /* biome-ignore lint/complexity/noImportantStyles: each card names itself in its own style */
+  view-transition-name: none !important;
 }
 
 .at-hand .row button {
@@ -1040,7 +1071,7 @@ button {
 }
 
 /* Stays put, so the way out is never lost. Dragging it down closes the sheet. */
-.sheet header {
+.sheet > header {
   position: sticky;
   z-index: 2;
   top: 0;
@@ -1056,7 +1087,7 @@ button {
 }
 
 /* What is beside the title goes under it where there is little room. */
-.sheet header > div {
+.sheet > header > div {
   display: flex;
   flex: 1;
   flex-wrap: wrap;
@@ -1067,13 +1098,13 @@ button {
 }
 
 /* A thumb is the same size however large the text is. */
-.sheet header .icon {
+.sheet > header .icon {
   width: 48px;
   height: 48px;
   align-self: flex-start;
 }
 
-.sheet header::before {
+.sheet > header::before {
   content: "";
   position: absolute;
   top: 0.5rem;
@@ -1327,7 +1358,7 @@ button {
   }
 }
 
-.sheet header .chip {
+.sheet > header .chip {
   padding-inline: 0.75rem;
   white-space: nowrap;
 }

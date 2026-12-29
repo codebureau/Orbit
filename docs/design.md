@@ -51,6 +51,14 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 - **Change opens a few quick answers in place:** what is likely to be different this time, and the Note.
 - What can be seen on a card can be changed from there, without going through Everything.
 
+- Someone who can only use things sees the same cards without what they can't do: no pencil, no Add, and no
+  Change where all it holds is how something is set up.
+
+## The bar at the bottom
+
+Running low and Add sit on a bar across the bottom, always in the same place. What is behind it shows through
+faintly, so it is clear there is more to see. What Orbit has just done, with Undo, appears above it.
+
 ## Panels
 
 - They slide up from the bottom, over the screen that opened them, and closing goes back to it.
