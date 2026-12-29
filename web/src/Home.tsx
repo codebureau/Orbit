@@ -38,6 +38,8 @@ import { Choices } from './Choices.tsx';
 import { HistorySheet } from './HistorySheet.tsx';
 import { ItemSheet } from './ItemSheet.tsx';
 import { ItemsSheet } from './ItemsSheet.tsx';
+import { LookSheet } from './LookSheet.tsx';
+import { MayChange } from './mayChange.ts';
 import { OneAsk } from './OneAsk.tsx';
 import { Loading, Orbit } from './Orbit.tsx';
 import { OrbitView } from './OrbitView.tsx';
@@ -85,9 +87,11 @@ interface HomeProps {
   household: Household;
   backup?: BackupState;
   onSignedOut: () => void;
+  onCannotChange: () => void;
 }
 
-export function Home({ person, household, backup, onSignedOut }: HomeProps) {
+export function Home({ person, household, backup, onSignedOut, onCannotChange }: HomeProps) {
+  const mayChange = household.canChange !== false;
   const [store] = useState(() => new Store(person, household));
   const { items, routines, waiting, problem } = useSyncExternalStore(store.subscribe, store.view);
   const [open, setOpen] = useState<string>();
@@ -138,8 +142,9 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       setRefused({ text, change });
     };
     store.onSignedOut = onSignedOut;
+    store.onCannotChange = onCannotChange;
     return store.start();
-  }, [store, onSignedOut]);
+  }, [store, onSignedOut, onCannotChange]);
 
   useEffect(() => {
     takeShared().then((text) => text && setEmail({ text }));
@@ -192,6 +197,12 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       setNotice(next);
       setOpen(opened);
       const [first] = [change].flat();
+      // Home, which is where Undo shows.
+      if (!mayChange) {
+        setAbout(undefined);
+        setAboutRoutine(undefined);
+        setPlace(undefined);
+      }
       if (first && 'itemId' in first) setPicked(first.itemId);
       if (first && 'routineId' in first) setPicked(first.routineId);
     };
@@ -252,7 +263,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   ];
   /** The same, for something already here. A Service keeps what it is. */
   function giveBarcode(item: Item, code?: string) {
-    if (!code || item.kind === 'service') return;
+    if (!mayChange || !code || item.kind === 'service') return;
     for (const change of barcodeOf(item.id, code).slice(item.kind ? 1 : 0)) store.do(change);
   }
 
@@ -287,7 +298,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
       setOpen(known.id);
       setPicked(known.id);
     } else if (known) reportItem(known);
-    else report(crypto.randomUUID(), cleanName(name), true, code);
+    else if (mayChange) report(crypto.randomUUID(), cleanName(name), true, code);
   }
 
   const due = routines.flatMap((routine) => {
@@ -875,7 +886,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   );
 
   return (
-    <>
+    <MayChange value={mayChange}>
       {!items && !problem && <Loading />}
       {!items && problem && (
         <div className="calm">
@@ -964,9 +975,11 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             <button className="report" type="button" onClick={() => setReporting(true)}>
               Running low
             </button>
-            <button className="add-new" type="button" onClick={() => setAdding(true)}>
-              Add
-            </button>
+            {mayChange && (
+              <button className="add-new" type="button" onClick={() => setAdding(true)}>
+                Add
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1000,7 +1013,32 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           onClose={closeList}
         />
       )}
-      {shown && (
+      {shown && !mayChange && (
+        <LookSheet
+          name={shown.name}
+          note={shown.order && shown.kind !== 'service' ? shown.note : undefined}
+          onHistory={() => {
+            setAbout(undefined);
+            setHistory({ of: shown });
+          }}
+          onClose={closeAbout}
+        >
+          {cardFor(shown)}
+        </LookSheet>
+      )}
+      {shownRoutine && !mayChange && (
+        <LookSheet
+          name={shownRoutine.name}
+          onHistory={() => {
+            setAboutRoutine(undefined);
+            setHistory({ of: shownRoutine });
+          }}
+          onClose={closeAbout}
+        >
+          {cardOf(shownRoutine.id)}
+        </LookSheet>
+      )}
+      {shown && mayChange && (
         <ItemSheet
           // Not its own id, which changes if someone else had just added it. What is typed stays.
           key={about?.id}
@@ -1051,15 +1089,19 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
         <PhotoSheet
           name={seen.name}
           src={photoAt(household.id, seen.photo)}
-          onChange={() => {
-            setSeeing(undefined);
-            setOnly('photo');
-            setAbout(seen);
-          }}
+          onChange={
+            mayChange
+              ? () => {
+                  setSeeing(undefined);
+                  setOnly('photo');
+                  setAbout(seen);
+                }
+              : undefined
+          }
           onClose={() => setSeeing(undefined)}
         />
       )}
-      {shownRoutine && (
+      {shownRoutine && mayChange && (
         <RoutineSheet
           key={aboutRoutine?.id}
           routine={shownRoutine}
@@ -1130,7 +1172,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           onClose={closeAbout}
         />
       )}
-      {adding && (
+      {adding && mayChange && (
         <AddSheet
           onName={(name) => track(name)}
           onScan={() => {
@@ -1186,7 +1228,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
           onClose={() => setReporting(false)}
         />
       )}
-    </>
+    </MayChange>
   );
 }
 

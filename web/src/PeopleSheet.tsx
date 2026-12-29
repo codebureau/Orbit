@@ -7,10 +7,11 @@ import {
   listPeople,
   Refused,
   removePerson,
+  setCanChange,
   setCanInvite,
 } from './api.ts';
 import { Choices } from './Choices.tsx';
-import { InviteSheet } from './InviteSheet.tsx';
+import { DOES, InviteSheet } from './InviteSheet.tsx';
 import { until } from './invitation.ts';
 import { Sheet } from './Sheet.tsx';
 
@@ -18,6 +19,8 @@ interface Props {
   person: Person;
   household: Household;
   onLeft: () => void;
+  /** What this Person can do themselves may have changed. */
+  onChanged: () => void;
   onClose: () => void;
 }
 
@@ -30,7 +33,7 @@ const isSignedOut = (error: unknown) =>
   error instanceof Refused && error.reason.error === 'signed_out';
 
 /** Who is in the Household, inviting someone, and leaving. */
-export function PeopleSheet({ person, household, onLeft, onClose }: Props) {
+export function PeopleSheet({ person, household, onLeft, onChanged, onClose }: Props) {
   const [known, setKnown] = useState<People>();
   /** The name of someone who needs a new code, or '' for someone new. */
   const [inviting, setInviting] = useState<string>();
@@ -115,6 +118,7 @@ export function PeopleSheet({ person, household, onLeft, onClose }: Props) {
                 <p>
                   {[
                     self && 'You',
+                    !one.canChange && 'Uses things, but can’t change them',
                     one.canInvite && 'Can invite people',
                     !one.opened && 'Hasn’t opened Orbit yet',
                   ]
@@ -144,6 +148,19 @@ export function PeopleSheet({ person, household, onLeft, onClose }: Props) {
                   <button className="chip" type="button" onClick={() => setInviting(one.name)}>
                     New code
                   </button>
+                )}
+                {you?.canInvite && (
+                  <Choices
+                    {...DOES}
+                    label={self ? 'What can you do?' : `What can ${one.name} do?`}
+                    chosen={one.canChange ? 'change' : 'use'}
+                    onChoose={(value) =>
+                      run(async () => {
+                        setKnown(await setCanChange(asking, one.id, value === 'change'));
+                        if (self) onChanged();
+                      })
+                    }
+                  />
                 )}
                 {you?.canInvite && (
                   <Choices
@@ -190,7 +207,10 @@ export function PeopleSheet({ person, household, onLeft, onClose }: Props) {
         <section className="panel" key={one.id} aria-label={`${one.name}, invited`}>
           <div>
             <strong>{one.name}</strong>
-            <p>Invited, until {until(one.expiresAt)}</p>
+            <p>
+              Invited, until {until(one.expiresAt)}
+              {!one.canChange && '. Will use things, but can’t change them'}
+            </p>
           </div>
           {you?.canInvite && (
             <div className="row">

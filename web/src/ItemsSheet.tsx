@@ -9,6 +9,7 @@ import { standing } from '../../shared/src/supply.ts';
 import { topicOf } from '../../shared/src/topics.ts';
 import { typeOf } from '../../shared/src/types.ts';
 import { type Compactness, CompactSwitch } from './Compact.tsx';
+import { useMayChange } from './mayChange.ts';
 import { Sheet } from './Sheet.tsx';
 import { Sort } from './Sort.tsx';
 import { Cue, type Hiding, isAll, Types } from './Types.tsx';
@@ -53,6 +54,7 @@ export function ItemsSheet({
   onHistory,
   onClose,
 }: Props) {
+  const mayChange = useMayChange();
   // Back from one of them, carry on from there.
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -112,7 +114,9 @@ export function ItemsSheet({
         {finding && foundWords(count, because.size - count)}
       </p>
       {/* Not while someone is looking for something. */}
-      {!finding && isAll(showing) && <Sort all={{ items, routines }} onTopic={onTopic} />}
+      {mayChange && !finding && isAll(showing) && (
+        <Sort all={{ items, routines }} onTopic={onTopic} />
+      )}
       <div className={compact ? 'things compact' : 'things'} ref={list}>
         {bought.filter(({ id }) => !paired.has(id)).map((item) => row(item))}
         {pairs.map(({ routine, uses }) => (

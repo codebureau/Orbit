@@ -4,7 +4,7 @@ import type { ApiError } from '../../shared/src/api.ts';
 import { MOST_HALVES } from '../../shared/src/counting.ts';
 import { todayIn } from '../../shared/src/dates.ts';
 import { sameName } from '../../shared/src/names.ts';
-import { acting, body } from './auth.ts';
+import { acting, body, USE } from './auth.ts';
 import { afterLast, ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { wouldClash } from './finished.ts';
@@ -66,6 +66,7 @@ export function registerSetup(
   app.post<{ Params: { itemId: string }; Body: { id: string; days: number; ago: number } }>(
     `${base}/supply`,
     {
+      config: USE,
       schema: body({ id, days: { type: 'integer', minimum: 0, maximum: LONGEST_ORDER_DAYS }, ago }),
     },
     (request, reply) => {
@@ -91,7 +92,10 @@ export function registerSetup(
   /** About how many there are, in halves. */
   app.post<{ Params: { itemId: string }; Body: { id: string; halves: number; ago: number } }>(
     `${base}/count`,
-    { schema: body({ id, halves: { type: 'integer', minimum: 0, maximum: MOST_HALVES }, ago }) },
+    {
+      config: USE,
+      schema: body({ id, halves: { type: 'integer', minimum: 0, maximum: MOST_HALVES }, ago }),
+    },
     (request, reply) => {
       const { person, household } = acting(request);
       const itemId = meaning(request, request.params.itemId);

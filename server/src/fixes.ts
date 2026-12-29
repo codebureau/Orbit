@@ -5,10 +5,11 @@ import { type DateOnly, isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { dealsWith } from '../../shared/src/onItsWay.ts';
 import { arrivedAbout } from '../../shared/src/supply.ts';
-import { acting, body, text } from './auth.ts';
+import { acting, body, text, USE } from './auth.ts';
 import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { FINISHED, wouldClash } from './finished.ts';
+import { yoursOf } from './own.ts';
 
 type Value = string | number | null;
 type Values = Record<string, Value>;
@@ -78,7 +79,8 @@ export function registerFixes(
       return work();
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
-      return reply.code(400).send({ error: error.message } satisfies ApiError);
+      const status = error.message === 'cannot_change' ? 403 : 400;
+      return reply.code(status).send({ error: error.message } satisfies ApiError);
     }
   }
 
@@ -322,6 +324,33 @@ export function registerFixes(
     }
   }
 
+  /** Whether they recorded what this corrects themselves, which needs no permission. */
+  function isTheirs(personId: string, about: string, fix: Fix): boolean {
+    switch (fix.kind) {
+      case 'dates': {
+        const order = get('item_order', about);
+        const yours = order ? yoursOf(db, personId, 'order', order) : [];
+        return (
+          (fix.orderedOn === undefined || yours.includes('ordered')) &&
+          (fix.arrivedOn === undefined || yours.includes('arrived'))
+        );
+      }
+      case 'notSo': {
+        const row = get(RECORDS[fix.what], about);
+        return row !== undefined && yoursOf(db, personId, fix.what, row).includes('it');
+      }
+      case 'notDone':
+        return !db
+          .prepare(
+            `SELECT 1 FROM routine_done
+             WHERE routine_id = ? AND on_date = ? AND undone_at IS NULL AND done_by <> ?`,
+          )
+          .get(about, fix.on, personId);
+      default:
+        return false;
+    }
+  }
+
   /** While a Routine was removed nothing was due and nothing used. */
   function wasAway(routineId: string, removedAt: string, at: Date, timeZone: string) {
     const [from, until] = [todayIn(timeZone, new Date(removedAt)), todayIn(timeZone, at)];
@@ -399,7 +428,7 @@ export function registerFixes(
 
   app.put<{ Params: { fixId: string }; Body: { about: string; fix: Fix; ago: number } }>(
     path,
-    { schema: body({ about: text(80), fix: FIX, ago }) },
+    { config: USE, schema: body({ about: text(80), fix: FIX, ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const { fixId } = request.params;
@@ -424,6 +453,9 @@ export function registerFixes(
                 )),
           );
           if (settled) return true;
+          if (!household.canChange && !isTheirs(person.id, about, fix)) {
+            throw new Refusal('cannot_change');
+          }
           const edits = apply(request, about, fix, at);
           if (!edits) return edits === null;
           if (fix.kind === 'dates') estimateArrival(about, household.timeZone);
@@ -449,12 +481,17 @@ export function registerFixes(
   /** Puts back what the Person's own correction changed, where nothing has changed it since. */
   app.delete<{ Params: { fixId: string }; Body: { ago: number } }>(
     path,
-    { schema: { ...body({ ago }), params: { type: 'object', properties: { fixId: id } } } },
+    {
+      config: USE,
+      schema: { ...body({ ago }), params: { type: 'object', properties: { fixId: id } } },
+    },
     (request, reply) => {
       const { person, household } = acting(request);
       const undo = () => {
         const all = standing(household.id);
         const fix = all.find(({ id: known }) => known === request.params.fixId);
+        const whole = fix?.kind === 'rename' || fix?.kind === 'bringBack';
+        if (whole && !household.canChange) throw new Refusal('cannot_change');
         const undone = db
           .prepare(
             `UPDATE fix SET undone_at = ? WHERE id = ? AND household_id = ? AND fixed_by = ?

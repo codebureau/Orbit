@@ -58,7 +58,9 @@ The checks are independent, so run them at the same time. Use a throwaway `ORBIT
 A new database prints its setup code in the server log.
 
 Every `/api/` route needs a signed-in Person unless marked `public`, and `:householdId` in its address
-is checked before the route runs. Put household data under `/api/households/:householdId/`.
+is checked before the route runs. Put household data under `/api/households/:householdId/`. One that isn't a
+GET is refused to a Person who can only use things unless it is marked `USE`; its handler then checks what
+they may do it to.
 
 Reminders are decided and sent by the server (`server/src/reminders.ts`, ADR-0004); their times and
 wording are pure rules in `shared/src/reminders.ts`. Set `ORBIT_PUSH=off` in any automated run so it

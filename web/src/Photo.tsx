@@ -71,15 +71,18 @@ export function PhotoSheet({
 }: {
   name: string;
   src: string;
-  onChange: () => void;
+  /** Missing for someone who can't change it. */
+  onChange?: () => void;
   onClose: () => void;
 }) {
   return (
     <Sheet title={name} onClose={onClose}>
       <Whole key={src} name={name} src={src} />
-      <button className="quiet" type="button" onClick={onChange}>
-        Change the photo
-      </button>
+      {onChange && (
+        <button className="quiet" type="button" onClick={onChange}>
+          Change the photo
+        </button>
+      )}
     </Sheet>
   );
 }

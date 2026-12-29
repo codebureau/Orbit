@@ -12,6 +12,7 @@ import {
   suggestionWords,
 } from '../../shared/src/suggest.ts';
 import { Choices } from './Choices.tsx';
+import { useMayChange } from './mayChange.ts';
 
 type Without<T> = T extends unknown ? Omit<T, 'id' | 'at'> : never;
 type Doing = Without<ItemChange>;
@@ -41,14 +42,15 @@ interface Question {
   yes?: () => void;
 }
 
-/** Everything worth asking about timing, best first. */
+/** Everything worth asking about timing, best first. How something is set up is only for `mayChange`. */
 function questions({
+  mayChange,
   items,
   routines,
   kept,
   today,
   onPair,
-}: Omit<Props, 'first' | 'onSay'>): Question[] {
+}: Omit<Props, 'first' | 'onSay'> & { mayChange: boolean }): Question[] {
   const arrived = justArrived(items, today).map(({ item, one }): Question => {
     const timing = { kind: 'fact', itemId: item.id, orderId: one.id, what: 'timing' } as const;
     return {
@@ -62,6 +64,7 @@ function questions({
       },
     };
   });
+  if (!mayChange) return arrived;
   const offers = items.flatMap((item): Question[] => {
     const offer = suggest(item);
     if (!offer) return [];
@@ -104,7 +107,7 @@ function questions({
 export function OneAsk({ first, onSay, ...about }: Props) {
   const { items } = about;
   const [shown, setShown] = useState<string>();
-  const all = questions(about);
+  const all = questions({ ...about, mayChange: useMayChange() });
   // It stays until it is answered, so it never changes under someone's thumb.
   const now =
     all.find(({ itemId }) => itemId === first) ?? all.find(({ key }) => key === shown) ?? all[0];

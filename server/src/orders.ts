@@ -5,7 +5,7 @@ import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { arrivalDay, dealsWith } from '../../shared/src/onItsWay.ts';
 import { checkFact, MOST_PAST } from '../../shared/src/past.ts';
 import { arrivedAbout, isOneOff } from '../../shared/src/supply.ts';
-import { acting, body } from './auth.ts';
+import { acting, body, USE } from './auth.ts';
 import { afterLast, ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { FINISHED, wouldClash } from './finished.ts';
@@ -109,6 +109,7 @@ export function registerOrders(
   }>(
     `${base}/items/:itemId/orders`,
     {
+      config: USE,
       schema: {
         body: { ...body({ id, ago }).body, properties: { id, said: { type: 'object' }, ago } },
       },
@@ -177,19 +178,26 @@ export function registerOrders(
 
   /**
    * It was not ordered after all. If it has since arrived, or been kept, that stands. Undoing only
-   * your own (`everyone` false) also leaves it if someone else ordered it too.
+   * your own (`everyone` false) also leaves it if someone else ordered it too, which is all that
+   * someone who can't change things can do.
    */
   app.delete<{ Params: { orderId: string }; Body: { everyone: boolean; ago: number } }>(
     `${base}/orders/:orderId`,
-    { schema: body({ everyone: { type: 'boolean' }, ago }) },
+    { config: USE, schema: body({ everyone: { type: 'boolean' }, ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const { orderId } = request.params;
-      const { everyone } = request.body;
+      const everyone = request.body.everyone && household.canChange;
       const at = before(request.body.ago);
       const found = transaction(db, () => {
         const real = meaning(request, orderId);
         const own = [real, household.id];
+        if (!household.canChange && real === orderId) {
+          const order = db
+            .prepare(`SELECT ordered_by FROM item_order WHERE ${HOUSE_ORDER}`)
+            .get(...own);
+          if (order && order.ordered_by !== person.id) return undefined;
+        }
         if (lastToGo(orderId, real, { person, household }) || everyone) {
           db.prepare(
             `UPDATE item_order SET undone_at = ?, undone_by = ?
@@ -200,6 +208,9 @@ export function registerOrders(
           db.prepare(`SELECT 1 FROM item_order WHERE ${HOUSE_ORDER}`).get(...own) !== undefined
         );
       });
+      if (found === undefined) {
+        return reply.code(403).send({ error: 'cannot_change' } satisfies ApiError);
+      }
       return answer(request, reply, found);
     },
   );
@@ -207,7 +218,7 @@ export function registerOrders(
   /** Takes that back, for the Person who said it, unless it has been ordered again since. */
   app.put<{ Params: { orderId: string }; Body: { ago: number } }>(
     `${base}/orders/:orderId/kept`,
-    { schema: body({ ago }) },
+    { config: USE, schema: body({ ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const own = [meaning(request, request.params.orderId), household.id];
@@ -223,7 +234,7 @@ export function registerOrders(
 
   app.put<{ Params: { orderId: string }; Body: { on: string | null; ago: number } }>(
     `${base}/orders/:orderId/expected`,
-    { schema: body({ on: { type: 'string', nullable: true }, ago }) },
+    { config: USE, schema: body({ on: { type: 'string', nullable: true }, ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const { on } = request.body;
@@ -254,6 +265,7 @@ export function registerOrders(
   }>(
     `${base}/orders/:orderId/facts/:what`,
     {
+      config: USE,
       schema: {
         body: { ...body({ value: {}, ago }).body, properties: { value: {}, was: {}, ago } },
       },
@@ -301,6 +313,7 @@ export function registerOrders(
   app.put<{ Params: { orderId: string }; Body: { daysAgo: number | null; ago: number } }>(
     `${base}/orders/:orderId/arrived`,
     {
+      config: USE,
       schema: body({
         daysAgo: { type: 'integer', minimum: 0, maximum: 365, nullable: true },
         ago,
@@ -332,6 +345,7 @@ export function registerOrders(
   }>(
     `${base}/items/:itemId/got`,
     {
+      config: USE,
       schema: {
         body: {
           ...body({ id, since: {}, orders: {}, ago }).body,
@@ -457,7 +471,7 @@ export function registerOrders(
   /** Undoes the Person's own, unless someone else got it too. */
   app.delete<{ Params: { orderId: string }; Body: { ago: number } }>(
     `${base}/orders/:orderId/got`,
-    { schema: body({ ago }) },
+    { config: USE, schema: body({ ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const { orderId } = request.params;
@@ -491,7 +505,7 @@ export function registerOrders(
    */
   app.delete<{ Params: { orderId: string }; Body: { ago: number } }>(
     `${base}/orders/:orderId/arrived`,
-    { schema: body({ ago }) },
+    { config: USE, schema: body({ ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const own = [meaning(request, request.params.orderId), household.id];

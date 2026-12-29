@@ -174,7 +174,17 @@ Agreed in ADR-0010, and built a part at a time.
 - If a Note mentions someone who can't see it, Orbit asks whoever wrote it whether to share it. It never
   shares it by itself.
 - A linked Item and Routine are shared, Assigned and marked Just me together.
-- Someone who can use but not change can still undo and correct what they recorded themselves.
+
+**Who can do what**
+
+- **Using** something is saying it is Running low and how long it will last, how much is left, Ordered, when
+  it is due, where from and what it cost, Arrived or done. **Changing** it is everything else: adding,
+  editing, removing, setting it up, and moving a Routine's day.
+- Someone who can use but not change can still undo and correct what they recorded themselves, unless
+  someone else has since added to it.
+- They aren't shown what they can't do. The server refuses anything it hasn't been told is using.
+- Someone who can invite people can change this at any time, for themselves too. Anything still waiting on a
+  phone that is no longer allowed is dropped, and Orbit says so.
 
 **Who is reminded**
 

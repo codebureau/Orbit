@@ -3,7 +3,7 @@ import type { ApiError, Household, Person } from '../../shared/src/api.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { LONGEST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
-import { acting, body, text } from './auth.ts';
+import { acting, body, text, USE } from './auth.ts';
 import { afterLast, ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { wouldClash } from './finished.ts';
@@ -149,7 +149,7 @@ export function registerItems(
 
   app.post<{ Params: { itemId: string }; Body: { id: string; ago: number } }>(
     `${base}/items/:itemId/running-low`,
-    { schema: body({ id, ago }) },
+    { config: USE, schema: body({ id, ago }) },
     (request, reply) =>
       answer(
         request,
@@ -168,6 +168,7 @@ export function registerItems(
   app.put<{ Params: { lowId: string }; Body: { days?: number; on?: string; ago: number } }>(
     `${base}/running-low/:lowId/lasts`,
     {
+      config: USE,
       schema: {
         body: { ...body({ ago }).body, properties: { days: days(1), on: { type: 'string' }, ago } },
       },
@@ -203,7 +204,7 @@ export function registerItems(
 
   app.put<{ Params: { lowId: string }; Body: { ago: number } }>(
     `${base}/running-low/:lowId/got-it`,
-    { schema: body({ ago }) },
+    { config: USE, schema: body({ ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const at = before(request.body.ago);
@@ -229,7 +230,7 @@ export function registerItems(
    */
   app.delete<{ Params: { lowId: string }; Body: { ago: number } }>(
     `${base}/running-low/:lowId/got-it`,
-    { schema: body({ ago }) },
+    { config: USE, schema: body({ ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const own = [meaning(request, request.params.lowId), household.id];
@@ -251,28 +252,38 @@ export function registerItems(
 
   /**
    * Undoes a report, unless someone else has reported the same thing: theirs stands. If it also
-   * added the Item, and nobody has reported, ordered or set it up since, that goes too.
+   * added the Item, and nobody has reported, ordered or set it up since, that goes too. Someone who
+   * can't change things can take back only their own.
    */
-  app.delete<{ Params: { lowId: string } }>(`${base}/running-low/:lowId`, (request, reply) => {
-    const { person, household } = acting(request);
-    const at = now().toISOString();
-    const own = [request.params.lowId, household.id];
-    const found = transaction(db, () => {
-      const mine = withdraw(request.params.lowId, household);
-      const shared = db
-        .prepare('SELECT 1 FROM same_as WHERE real_id = ? AND household_id = ? AND withdrawn = 0')
-        .get(...own);
-      if (mine || shared) return true;
-      const row = db
-        .prepare(
-          `UPDATE running_low
+  app.delete<{ Params: { lowId: string } }>(
+    `${base}/running-low/:lowId`,
+    { config: USE },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const at = now().toISOString();
+      const own = [request.params.lowId, household.id];
+      const found = transaction(db, () => {
+        const mine = withdraw(request.params.lowId, household);
+        const shared = db
+          .prepare('SELECT 1 FROM same_as WHERE real_id = ? AND household_id = ? AND withdrawn = 0')
+          .get(...own);
+        if (mine || shared) return true;
+        if (!household.canChange) {
+          const low = db
+            .prepare(`SELECT reported_by FROM running_low WHERE ${OWN_LOW}`)
+            .get(...own);
+          if (low && low.reported_by !== person.id) return undefined;
+        }
+        const row = db
+          .prepare(
+            `UPDATE running_low
            SET undone_at = coalesce(undone_at, ?), undone_by = coalesce(undone_by, ?)
            WHERE ${OWN_LOW} RETURNING item_id, added_item`,
-        )
-        .get(at, person.id, ...own);
-      if (row?.added_item) {
-        db.prepare(
-          `UPDATE item SET removed_at = ?1, removed_by = ?2
+          )
+          .get(at, person.id, ...own);
+        if (row?.added_item) {
+          db.prepare(
+            `UPDATE item SET removed_at = ?1, removed_by = ?2
            WHERE id = ?3 AND removed_at IS NULL AND NOT EXISTS
              (SELECT 1 FROM running_low WHERE item_id = item.id AND undone_at IS NULL)
              AND NOT EXISTS
@@ -282,10 +293,14 @@ export function registerItems(
              AND (photo_set_by IS NULL OR photo_set_by = ?2)
              AND NOT EXISTS
              (SELECT 1 FROM supply_check WHERE item_id = item.id AND undone_at IS NULL AND said_by <> ?2)`,
-        ).run(at, person.id, String(row.item_id));
+          ).run(at, person.id, String(row.item_id));
+        }
+        return row !== undefined;
+      });
+      if (found === undefined) {
+        return reply.code(403).send({ error: 'cannot_change' } satisfies ApiError);
       }
-      return row !== undefined;
-    });
-    return answer(request, reply, found);
-  });
+      return answer(request, reply, found);
+    },
+  );
 }

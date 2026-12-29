@@ -79,7 +79,8 @@ with them, and only the port Orbit is on.
 3. Save, and check that your own phone still opens Orbit.
 4. On the **Machines** page, choose **Share** for the server and send them the link. They install Tailscale,
    make an account and accept.
-5. In Orbit, tap your name, **People in** your home, then **Invite someone**.
+5. In Orbit, tap your name, **People in** your home, then **Invite someone**. Choose whether they can
+   change things or only use them.
 
 To check the limit, have them open another app on the server from their phone. It shouldn't load. Removing
 someone in Orbit doesn't stop sharing the server: do that from the same **Share** menu.

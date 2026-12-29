@@ -58,6 +58,17 @@ export function App() {
     load();
   }, [load]);
 
+  // Someone may have changed what this Person can do. `focus` is for two windows side by side.
+  useEffect(() => {
+    const seen = () => document.visibilityState === 'visible' && refresh().catch(() => undefined);
+    document.addEventListener('visibilitychange', seen);
+    addEventListener('focus', seen);
+    return () => {
+      document.removeEventListener('visibilitychange', seen);
+      removeEventListener('focus', seen);
+    };
+  }, [refresh]);
+
   const signedOut = session !== undefined && session.state !== 'signed_in';
   useEffect(() => {
     if (!signedOut) return;
@@ -126,6 +137,7 @@ export function App() {
           household={household}
           backup={session.backup}
           onSignedOut={load}
+          onCannotChange={load}
         />
       )}
       {sheet === 'person' && (
@@ -144,6 +156,7 @@ export function App() {
           person={session.person}
           household={household}
           onLeft={load}
+          onChanged={load}
           onClose={() => setSheet('person')}
         />
       )}

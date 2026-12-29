@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import type { Household, Invitation } from '../../shared/src/api.ts';
 import { type Asking, explain, invite } from './api.ts';
+import { Choices } from './Choices.tsx';
 import { invitationLink, until } from './invitation.ts';
 import { QrCode } from './QrCode.tsx';
 import { Sheet } from './Sheet.tsx';
@@ -13,20 +14,30 @@ interface Props {
   onClose: () => void;
 }
 
-/** Inviting one person: who it is, then a code for their phone. */
+/** What someone can do in a Household. */
+export const DOES = {
+  hint: 'Using things is saying they are running low, ordered, here or done. Changing them is adding, editing and removing.',
+  options: [
+    { value: 'change', label: 'Use and change things' },
+    { value: 'use', label: 'Only use things' },
+  ],
+} as const;
+
+/** Inviting one person: who it is, what they can do, then a code for their phone. */
 export function InviteSheet({ asking, household, again, onClose }: Props) {
   const [made, setMade] = useState<Invitation>();
+  const [does, setDoes] = useState<'use' | 'change'>('change');
   const [busy, setBusy] = useState(again !== undefined);
   const [problem, setProblem] = useState('');
   const [said, setSaid] = useState('');
   const { personId, householdId } = asking;
 
   const ask = useCallback(
-    async (name: string) => {
+    async (name: string, canChange?: boolean) => {
       setBusy(true);
       setProblem('');
       try {
-        setMade(await invite({ personId, householdId }, name));
+        setMade(await invite({ personId, householdId }, name, canChange));
       } catch (error) {
         setProblem(explain(error));
       }
@@ -41,7 +52,7 @@ export function InviteSheet({ asking, household, again, onClose }: Props) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
-    if (name) ask(name);
+    if (name) ask(name, does === 'change');
   }
 
   async function send({ name, code }: Invitation) {
@@ -91,9 +102,10 @@ export function InviteSheet({ asking, household, again, onClose }: Props) {
               data-first={again ? undefined : ''}
             />
           </label>
+          <Choices {...DOES} label="What can they do?" chosen={does} onChoose={setDoes} />
           <p className="hint">
-            They’ll see everything in {household.name}, and can change it. They’ll get their own
-            reminders.
+            They’ll see everything in {household.name}, and get their own reminders. You can change
+            what they can do later.
           </p>
           <p className="problem" role="alert">
             {problem}

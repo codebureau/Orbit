@@ -38,6 +38,8 @@ const photoText = (change: Change) => (change.kind === 'photo' ? (change.data?.l
 export class Store {
   onRefused: (message: string, change: Change) => void = () => {};
   onSignedOut: () => void = () => {};
+  /** What this Person can do is no longer what this phone thought. */
+  onCannotChange: () => void = () => {};
   readonly #household: Household;
   /** Kept apart for each Person, so nobody's changes are ever sent as someone else's. */
   readonly #key: string;
@@ -141,6 +143,7 @@ export class Store {
         if (!refused || !error.final || !next) break;
         // It can never succeed, usually because someone else got there first.
         latest = false;
+        if (error.reason.error === 'cannot_change') this.onCannotChange();
         const about =
           'fixId' in next ? next.about : 'itemId' in next ? next.itemId : next.routineId;
         const { items = [], routines } = this.#view;

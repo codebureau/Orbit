@@ -6,7 +6,7 @@ import { cleanName, sameName } from '../../shared/src/names.ts';
 import { checkNote } from '../../shared/src/notes.ts';
 import { FURTHEST_MOVE_DAYS, isPattern, isTime } from '../../shared/src/routines.ts';
 import { checkTopic } from '../../shared/src/topics.ts';
-import { acting, body, text } from './auth.ts';
+import { acting, body, text, USE } from './auth.ts';
 import { ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { settleDone } from './fixes.ts';
@@ -415,7 +415,7 @@ export function registerRoutines(
   /** `on` is the day it was for. Everyone who did it is recorded. */
   app.post<{ Params: { routineId: string }; Body: { id: string; on: string; ago: number } }>(
     `${base}/routines/:routineId/done`,
-    { schema: body({ id, on: { type: 'string' }, ago }) },
+    { config: USE, schema: body({ id, on: { type: 'string' }, ago }) },
     (request, reply) => {
       const { on } = request.body;
       if (!isDate(on)) return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
@@ -439,7 +439,7 @@ export function registerRoutines(
   /** Undoes the Person's own. If someone else did it too, it stays done. */
   app.delete<{ Params: { doneId: string }; Body: { ago: number } }>(
     `${base}/routine-done/:doneId`,
-    { schema: body({ ago }) },
+    { config: USE, schema: body({ ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const own = db

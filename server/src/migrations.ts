@@ -402,4 +402,9 @@ export const migrations: readonly string[] = [
     person_id TEXT REFERENCES person (id)
   ) STRICT;
   `,
+  // 24: what someone can do. Everyone could change things until now, and still can.
+  `
+  ALTER TABLE household_person ADD COLUMN can_change INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE invitation ADD COLUMN can_change INTEGER NOT NULL DEFAULT 1;
+  `,
 ];

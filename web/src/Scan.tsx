@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import { readBarcode } from '../../shared/src/barcodes.ts';
+import { useMayChange } from './mayChange.ts';
 import { Sheet } from './Sheet.tsx';
 import type { Step } from './Steps.tsx';
 
@@ -133,6 +134,7 @@ interface SheetProps {
 }
 
 export function ScanSheet({ items, onCode, onName, onClose }: SheetProps) {
+  const mayChange = useMayChange();
   const [code, setCode] = useState<string>();
   const asking = useRef<HTMLParagraphElement>(null);
   // The camera has gone, so carry on from the question.
@@ -150,7 +152,9 @@ export function ScanSheet({ items, onCode, onName, onClose }: SheetProps) {
   return (
     <Sheet title="What is this?" onClose={onClose}>
       <p ref={asking} tabIndex={-1}>
-        That barcode is new to Orbit. Say what it is once, and it will know next time.
+        {mayChange
+          ? 'That barcode is new to Orbit. Say what it is once, and it will know next time.'
+          : 'That barcode is new to Orbit. Someone who can change things has to add it.'}
       </p>
       {items.length > 0 && (
         <div className="row">
@@ -161,22 +165,24 @@ export function ScanSheet({ items, onCode, onName, onClose }: SheetProps) {
           ))}
         </div>
       )}
-      <form
-        className="add"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
-          if (name) onName(name, code);
-        }}
-      >
-        <label className="field">
-          {items.length > 0 ? 'Something else' : 'What is it?'}
-          <input name="name" required maxLength={60} autoComplete="off" />
-        </label>
-        <button className="primary" type="submit">
-          Add
-        </button>
-      </form>
+      {mayChange && (
+        <form
+          className="add"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
+            if (name) onName(name, code);
+          }}
+        >
+          <label className="field">
+            {items.length > 0 ? 'Something else' : 'What is it?'}
+            <input name="name" required maxLength={60} autoComplete="off" />
+          </label>
+          <button className="primary" type="submit">
+            Add
+          </button>
+        </form>
+      )}
     </Sheet>
   );
 }

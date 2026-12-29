@@ -297,3 +297,117 @@ test('leaving works though its answer is lost, and nothing that arrives later is
   expect(await phone.evaluate(() => JSON.stringify(localStorage))).not.toContain('orbit:1:items');
   await phone.context().close();
 });
+
+/** Joins as Sam, with something to use already here. */
+async function withSam(page: Page, browser: Browser, info: TestInfo, thing: string, only: boolean) {
+  await page.goto('/');
+  const { households } = await (await page.request.get('/api/session')).json();
+  const base = `/api/households/${households[0].id}`;
+  const itemId = crypto.randomUUID();
+  await page.request.post(`${base}/tracked`, { data: { id: itemId, name: thing, ago: 0 } });
+  await openPeople(page, 'Alex');
+  await tap(page, 'Invite someone');
+  await sheet(page).getByLabel('What are they called?').fill('Sam');
+  if (only) await tap(page, 'Only use things');
+  await tap(page, 'Invite');
+  const code = await sheet(page).locator('.code').innerText();
+  await tap(page, 'Close');
+  const phone = await otherPhone(browser, info);
+  await joined(phone, code);
+  return { phone, base, itemId };
+}
+
+test('someone who can only use things does, and is offered nothing else', async ({
+  page,
+  browser,
+}, info) => {
+  const { phone, base, itemId } = await withSam(page, browser, info, 'Floor wax', true);
+  await expect(person(page, 'Sam, invited')).toContainText('can’t change them');
+  const card = phone.getByRole('region', { name: 'Floor wax' });
+
+  await expect(phone.getByRole('button', { name: 'Running low', exact: true })).toBeVisible();
+  await expect(phone.getByRole('button', { name: 'Add', exact: true })).toHaveCount(0);
+  await expect(phone.getByRole('button', { name: /^Edit:/ })).toHaveCount(0);
+  await phone.getByRole('button', { name: 'Running low', exact: true }).click();
+  await expect(sheet(phone)).toContainText('Someone who can change things has to add it first');
+  await expect(sheet(phone).getByRole('textbox')).toHaveCount(0);
+  await tap(phone, 'Floor wax');
+  await expect(card.getByText('How long will it last from when you noticed?')).toBeVisible();
+  await expect(card.getByRole('button', { name: /note/ })).toHaveCount(0);
+  await phone.waitForTimeout(450);
+  await card.getByRole('button', { name: 'Ordered: Floor wax' }).click();
+  await expect(phone.getByText('Ordered: Floor wax')).toBeVisible();
+
+  // From Everything there is its card, and what has happened, but nothing to set up.
+  await phone.waitForTimeout(450);
+  await phone.getByRole('button', { name: /^Everything/ }).click();
+  await phone.waitForTimeout(450);
+  await sheet(phone)
+    .getByRole('button', { name: /^Floor wax/ })
+    .click();
+  await expect(sheet(phone)).toHaveAccessibleName('Floor wax');
+  await expect(sheet(phone).getByRole('button', { name: 'Arrived: Floor wax' })).toBeVisible();
+  await phone.screenshot({ path: info.outputPath('look.png'), animations: 'disabled' });
+  await phone.waitForTimeout(450);
+  await sheet(phone)
+    .getByRole('button', { name: /What has happened/ })
+    .click();
+  // Their own can be put right.
+  await phone.waitForTimeout(450);
+  await sheet(phone)
+    .getByRole('button', { name: /^Change: Floor wax, Ordered/ })
+    .click();
+  await tap(phone, 'This didn’t happen');
+  await expect(sheet(phone).getByText('Put right.')).toBeVisible();
+  const { order } = (await (await page.request.get(`${base}/items`)).json()).find(
+    ({ id }: { id: string }) => id === itemId,
+  );
+  expect(order).toBeNull();
+
+  // Once they can change things too, the rest is there without starting again.
+  await phone.keyboard.press('Escape');
+  await phone.goto('/');
+  // Looked up again, now that Sam has joined.
+  await tap(page, 'Close');
+  await tap(page, 'People in Sample House');
+  await tap(page, 'Change Sam’s');
+  await tap(page, 'Use and change things');
+  await expect(person(page, 'Sam')).not.toContainText('can’t change them');
+  await phone.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(phone.getByRole('button', { name: 'Add', exact: true })).toBeVisible();
+  await page.request.put(`${base}/items/${itemId}/removed`, { data: { ago: 0 } });
+});
+
+test('a change made just before it was stopped is refused, and holds nothing up', async ({
+  page,
+  browser,
+}, info) => {
+  const { phone, base, itemId } = await withSam(page, browser, info, 'Shoe polish', false);
+  await expect(phone.getByRole('button', { name: 'Add', exact: true })).toBeVisible();
+  await phone.context().setOffline(true);
+  await phone.getByRole('button', { name: 'Running low', exact: true }).click();
+  await sheet(phone).getByLabel('Something else').fill('Sink plugs');
+  await tap(phone, 'Add');
+  await expect(phone.getByRole('region', { name: 'Sink plugs' })).toBeVisible();
+  await phone.waitForTimeout(450);
+  await phone.getByRole('button', { name: 'Running low', exact: true }).click();
+  await tap(phone, 'Shoe polish');
+
+  // Looked up again, now that Sam has joined.
+  await tap(page, 'Close');
+  await tap(page, 'People in Sample House');
+  await tap(page, 'Change Sam’s');
+  await tap(page, 'Only use things');
+  await expect(person(page, 'Sam')).toContainText('can’t change them');
+  await phone.context().setOffline(false);
+  await expect(phone.getByText('You can use this, but not change it.')).toBeVisible();
+  await expect(phone.getByRole('region', { name: 'Sink plugs' })).toHaveCount(0);
+  await expect(phone.getByRole('button', { name: 'Add', exact: true })).toHaveCount(0);
+  // What they may still do got through.
+  const low = async () =>
+    (await (await page.request.get(`${base}/items`)).json()).find(
+      ({ id }: { id: string }) => id === itemId,
+    ).low;
+  await expect.poll(low).not.toBeNull();
+  await page.request.put(`${base}/items/${itemId}/removed`, { data: { ago: 0 } });
+});

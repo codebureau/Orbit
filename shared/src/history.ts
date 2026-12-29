@@ -13,8 +13,11 @@ export interface Subject {
   removed: boolean;
 }
 
+/** What this Person recorded themselves: `it` if nobody else has said or added to it. */
+export type Yours = 'it' | 'ordered' | 'arrived';
+
 /** One thing that was recorded, or one day a Routine came round. `day` is when, for the order. */
-export type Happened = { id: string; of: Subject; day: DateOnly } & (
+export type Happened = { id: string; of: Subject; day: DateOnly; yours?: Yours[] } & (
   | {
       kind: 'low';
       by: string;

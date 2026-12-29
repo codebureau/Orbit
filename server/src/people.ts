@@ -99,10 +99,9 @@ export function acceptInvitation(db: Db, code: string, now: Date): string | unde
       String(invitation.name),
       now.toISOString(),
     );
-    db.prepare('INSERT INTO household_person (household_id, person_id) VALUES (?, ?)').run(
-      String(invitation.household_id),
-      personId,
-    );
+    db.prepare(
+      'INSERT INTO household_person (household_id, person_id, can_change) VALUES (?, ?, ?)',
+    ).run(String(invitation.household_id), personId, Number(invitation.can_change));
     db.prepare('UPDATE invitation SET person_id = ? WHERE id = ?').run(
       personId,
       String(invitation.id),
@@ -129,7 +128,7 @@ export function signedIn(db: Db, token: string): { person: Person; deviceId: str
 export function householdsOf(db: Db, personId: string): Household[] {
   return db
     .prepare(
-      `SELECT household.id, household.name, household.time_zone FROM household
+      `SELECT household.id, household.name, household.time_zone, can_change FROM household
        JOIN household_person ON household_person.household_id = household.id
        WHERE household_person.person_id = ? ORDER BY household.created_at, household.id`,
     )
@@ -138,5 +137,6 @@ export function householdsOf(db: Db, personId: string): Household[] {
       id: String(row.id),
       name: String(row.name),
       timeZone: String(row.time_zone),
+      canChange: row.can_change === 1,
     }));
 }

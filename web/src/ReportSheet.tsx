@@ -1,5 +1,6 @@
 import type { FormEvent } from 'react';
 import type { Item } from '../../shared/src/api.ts';
+import { useMayChange } from './mayChange.ts';
 import { Sheet } from './Sheet.tsx';
 import { Way } from './Way.tsx';
 
@@ -12,6 +13,7 @@ interface ReportProps {
 }
 
 export function ReportSheet({ items, onPick, onName, onScan, onClose }: ReportProps) {
+  const mayChange = useMayChange();
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
@@ -29,15 +31,19 @@ export function ReportSheet({ items, onPick, onName, onScan, onClose }: ReportPr
           ))}
         </div>
       )}
-      <form className="add" onSubmit={submit}>
-        <label className="field">
-          {items.length > 0 ? 'Something else' : 'What is it?'}
-          <input name="name" required maxLength={60} autoComplete="off" />
-        </label>
-        <button className="primary" type="submit">
-          Add
-        </button>
-      </form>
+      {mayChange ? (
+        <form className="add" onSubmit={submit}>
+          <label className="field">
+            {items.length > 0 ? 'Something else' : 'What is it?'}
+            <input name="name" required maxLength={60} autoComplete="off" />
+          </label>
+          <button className="primary" type="submit">
+            Add
+          </button>
+        </form>
+      ) : (
+        <p>Not here? Someone who can change things has to add it first.</p>
+      )}
       <Way onGo={onScan}>Scan a barcode</Way>
     </Sheet>
   );
