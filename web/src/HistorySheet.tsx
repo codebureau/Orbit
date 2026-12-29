@@ -4,6 +4,7 @@ import { addDays, dayName } from '../../shared/src/dates.ts';
 import { type Happened, type History, historyWords, type Yours } from '../../shared/src/history.ts';
 import { hasTiming, type SaidFact, TIMINGS } from '../../shared/src/past.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
+import { undoFact } from '../../shared/src/shops.ts';
 import { type Asked, Asks } from './Asks.tsx';
 import { type Asking, explain, getHistory } from './api.ts';
 import { Choices } from './Choices.tsx';
@@ -51,7 +52,8 @@ const same = (a: Doing, b: Change) =>
       b.kind === 'fact' &&
       a.orderId === b.orderId &&
       a.what === b.what &&
-      a.value === b.value));
+      a.value === b.value &&
+      (a.what !== 'supplier' || b.what !== 'supplier' || (a.link ?? null) === (b.link ?? null))));
 
 /** What has been recorded, newest first. The phone doesn't keep it, so it needs a connection. */
 export function HistorySheet({
@@ -78,7 +80,7 @@ export function HistorySheet({
   /** The one being put right. */
   const [open, setOpen] = useState<string>();
   /** What was last put right, and how to undo it unless that was the undoing. */
-  const [last, setLast] = useState<{ change: Doing[]; undo?: Doing[] }>();
+  const [last, setLast] = useState<{ change: Doing; undo?: Doing }>();
   const said = useRef<HTMLDivElement>(null);
   /** Only the answer to the latest question counts. */
   const asked = useRef(0);
@@ -107,18 +109,14 @@ export function HistorySheet({
     if (last) said.current?.focus();
   }, [last]);
 
-  function act(change: Doing | Doing[], undo?: Doing | Doing[]) {
-    const all = [change].flat();
+  function act(change: Doing, undo?: Doing) {
     setOpen(undefined);
-    setLast({ change: all, undo: undo && [undo].flat() });
-    for (const one of all) onDo(one);
+    setLast({ change, undo });
+    onDo(change);
   }
 
-  const wrong =
-    last && refused && last.change.some((one) => same(one, refused.change))
-      ? refused.text
-      : undefined;
-  const unsent = last && waiting.some((one) => last.change.some((each) => same(each, one)));
+  const wrong = last && refused && same(last.change, refused.change) ? refused.text : undefined;
+  const unsent = last && waiting.some((one) => same(last.change, one));
   const undo = wrong ? undefined : last?.undo;
   function outcome() {
     if (wrong) return wrong;
@@ -230,7 +228,7 @@ function PutRight({
   today: string;
   isUsed: Props['isUsed'];
   suppliersFor: Props['suppliersFor'];
-  onDo: (change: Doing | Doing[], back: Doing | Doing[]) => void;
+  onDo: (change: Doing, back: Doing) => void;
 }) {
   const mayChange = useMayChange();
   const yours = (what: Yours) => mayChange || one.yours?.includes(what);
@@ -298,12 +296,8 @@ function PutRight({
       const dates = (changes: { orderedOn?: string; arrivedOn?: string | null }) =>
         fix(one.id, { kind: 'dates', ...changes });
       const fact = { kind: 'fact' as const, itemId: one.of.id, orderId: one.id };
-      const before = (what: SaidFact['what']) => ({ what, value: one[what] ?? null }) as SaidFact;
-      const say = (said: SaidFact[]) =>
-        onDo(
-          said.map((each) => ({ ...fact, ...each })),
-          said.map((each) => ({ ...fact, ...before(each.what), was: each.value })),
-        );
+      const say = (said: SaidFact) =>
+        onDo({ ...fact, ...said }, { ...fact, ...undoFact(one, said) });
       const longAgo = addDays(today, -LONG_AGO_DAYS);
       const timing = TIMINGS.find(({ value }) => value === one.timing)?.label;
       const asks: Asked[] = [
@@ -369,7 +363,7 @@ function PutRight({
                     label="Did it come in time?"
                     options={TIMINGS}
                     chosen={one.timing ?? null}
-                    onChoose={(value) => say([{ what: 'timing', value }])}
+                    onChoose={(value) => say({ what: 'timing', value })}
                   />
                 ),
               },

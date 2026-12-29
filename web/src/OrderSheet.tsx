@@ -139,17 +139,19 @@ function Check({
       />
     ),
   });
-  const link = put.includes('link') ? facts.link : only?.link;
+  const link = put.includes('supplier') || !only?.supplier ? facts.link : only.link;
   const [who, where, cost] = factAsks(
     { supplier, link, price },
     services ? 'service' : 'buy',
     known,
-    (said: SaidFact[]) => {
+    (said: SaidFact) => {
+      const { what, value } = said;
       setFacts({
         ...facts,
-        ...Object.fromEntries(said.map(({ what, value }) => [what, value ?? undefined])),
+        [what]: value,
+        ...(what === 'supplier' && { link: said.link }),
       });
-      setPut([...put, ...said.map(({ what }) => what)]);
+      setPut([...put, what]);
     },
   );
   const { orderedOn = today, expectedOn } = facts;

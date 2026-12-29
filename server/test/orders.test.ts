@@ -350,7 +350,8 @@ test.each([
   [{ price: -1 }, 'not_an_answer'],
   [{ price: '24' }, 'not_an_answer'],
   [{ supplier: 'x'.repeat(500) }, 'not_an_answer'],
-  [{ link: 'javascript:alert(1)' }, 'not_an_answer'],
+  [{ supplier: 'Example Teas', link: 'javascript:alert(1)' }, 'not_an_answer'],
+  [{ link: 'https://teas.example.com/' }, 'not_an_answer'],
 ])('an order saying %j is refused, and nothing is recorded', async (said, error) => {
   const reply = await orderSaying(randomUUID(), said);
   expect([reply.statusCode, reply.json()]).toEqual([400, { error }]);

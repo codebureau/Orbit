@@ -148,3 +148,73 @@ test('the email can answer it all, for the thing just ordered', async ({ page })
   await expect(own).not.toContainText('from Example Kitchens');
   await expect(own).toContainText('Where is it from?');
 });
+
+test('ordering a second thing goes to its question, not to the first one', async ({ page }) => {
+  test.setTimeout(30_000);
+  for (const name of ['Cake tin', 'Jam jars']) await (await make(page, name)).low();
+  await page.goto('/');
+  await press(page, 'Cake tin', /^Ordered/);
+  await expect(card(page, 'Cake tin')).toContainText('Where is it from?');
+  await press(page, 'Jam jars', /^Ordered/);
+  await expect(card(page, 'Jam jars')).toContainText('Where is it from?');
+  await expect(card(page, 'Cake tin')).not.toContainText('Where is it from?');
+  expect(
+    await page.evaluate(() =>
+      document.activeElement?.closest('section')?.getAttribute('aria-label'),
+    ),
+  ).toBe('Jam jars');
+
+  // Closed again, Arrived has nothing half asked.
+  await press(page, 'Jam jars', /^Change/);
+  await press(page, 'Jam jars', /^Arrived/);
+  await expect(card(page, 'Jam jars')).toContainText('When did it arrive?');
+  await press(page, 'Jam jars', /^Close/);
+  await expect(card(page, 'Jam jars')).not.toContainText('When did it arrive?');
+});
+
+test('an address given first keeps its place once it has a name, until it is from elsewhere', async ({
+  page,
+}) => {
+  test.setTimeout(40_000);
+  await (await make(page, 'Pie dish')).low();
+  await page.goto('/');
+  const own = card(page, 'Pie dish');
+  const line = (name: RegExp | string) => own.getByRole('button', { name });
+  await press(page, 'Pie dish', /^Ordered/);
+  await press(page, 'Pie dish', /^Change/);
+  await press(page, 'Pie dish', /^Web address/);
+  await own.getByLabel('What is its web address?').fill('https://dishes.example.com/pie?a[b]=1');
+  await press(page, 'Pie dish', 'Save');
+  await expect(line('From dishes.example.com')).toBeVisible();
+  await press(page, 'Pie dish', /^From/);
+  await press(page, 'Pie dish', 'Somewhere else');
+  await own.getByLabel('Where is it from?').fill('Example Dishes');
+  await press(page, 'Pie dish', 'Save');
+  await expect(line('From Example Dishes')).toBeVisible();
+  await expect(line('Web address dishes.example.com')).toBeVisible();
+
+  // What the email's page shows is what is kept.
+  await press(page, 'Pie dish', /^From/);
+  await press(page, 'Pie dish', 'From the email');
+  await sheet(page).getByLabel('Paste the words of the email').fill('Pie dish. Total $14.00');
+  await sheet(page).getByRole('button', { name: 'Read it' }).click();
+  await page.waitForTimeout(450);
+  await sheet(page).getByRole('button', { name: 'From Example Dishes' }).click();
+  await page.waitForTimeout(450);
+  await sheet(page).getByRole('button', { name: 'Somewhere else' }).click();
+  await sheet(page).getByLabel('Where is it from?').fill('Example Ovens');
+  await sheet(page).locator('form').getByRole('button', { name: 'Save' }).click();
+  await expect(sheet(page).getByRole('button', { name: 'Web address (add)' })).toBeVisible();
+  await page.waitForTimeout(450);
+  await sheet(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(own).toContainText('from Example Ovens');
+  await page.waitForLoadState('networkidle');
+  await page.reload();
+  await press(page, 'Pie dish', /^Change/);
+  await expect(line('Web address (add)')).toBeVisible();
+  await expect(line('Cost 14.00')).toBeVisible();
+
+  // Large text still fits inside the card.
+  await page.addStyleTag({ content: 'html{font-size:200%!important}' });
+  expect(await own.evaluate((it) => it.scrollWidth - it.clientWidth)).toBeLessThanOrEqual(0);
+});

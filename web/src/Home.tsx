@@ -17,6 +17,7 @@ import {
   type Routine,
 } from '../../shared/src/routines.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
+import { supplierFact, undoFact } from '../../shared/src/shops.ts';
 import { deliveryWords, leadChanges } from '../../shared/src/suggest.ts';
 import { attention, isOneOff, isWhenever } from '../../shared/src/supply.ts';
 import { sharing, topicOf, topicsIn } from '../../shared/src/topics.ts';
@@ -493,11 +494,6 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
 
   /** What someone has checked from an order email. It adds to an order already On its way. */
   function orderedBy({ items: all, supplier, link, price, orderedOn, expectedOn, put }: Checked) {
-    const every: SaidFact[] = [
-      ...(supplier ? [{ what: 'supplier' as const, value: supplier }] : []),
-      ...(link ? [{ what: 'link' as const, value: link }] : []),
-      ...(typeof price === 'number' ? [{ what: 'price' as const, value: price }] : []),
-    ];
     const each = all.map(({ id: itemId, order }): { said: Doing[]; back: () => Doing[] } => {
       if (!order) {
         const orderId = crypto.randomUUID();
@@ -515,10 +511,18 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       }
       const orderId = order.id;
       // What someone has already said stands, unless this Person changed it themselves.
-      const facts = every.filter(
-        ({ what, value }) =>
-          order[what] !== value && (order[what] === undefined || put.includes(what)),
-      );
+      const from =
+        put.includes('supplier') || !order.supplier
+          ? supplierFact(order, supplier ? { supplier, link } : null)
+          : undefined;
+      const costs =
+        price !== undefined &&
+        price !== (order.price ?? null) &&
+        (put.includes('price') || typeof order.price !== 'number');
+      const facts: SaidFact[] = [
+        ...(from ? [from] : []),
+        ...(costs ? [{ what: 'price' as const, value: price }] : []),
+      ];
       return {
         said: [
           ...facts.map((fact) => ({ kind: 'fact' as const, itemId, orderId, ...fact })),
@@ -529,10 +533,12 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           const now = store.view().items?.find(({ id }) => id === itemId)?.order;
           const still = expectedOn && now?.id === orderId && now.expectedOn === expectedOn;
           return [
-            ...facts.map(({ what, value }) => {
-              const was = order[what] ?? null;
-              return { kind: 'fact', itemId, orderId, what, value: was, was: value } as Doing;
-            }),
+            ...facts.map((fact) => ({
+              kind: 'fact' as const,
+              itemId,
+              orderId,
+              ...undoFact(order, fact),
+            })),
             ...(still
               ? [{ kind: 'expected' as const, itemId, orderId, on: order.expectedOn }]
               : []),
@@ -611,11 +617,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
         act({ kind: 'expected', itemId: item.id, orderId: item.order.id, on }, undefined, '')
       }
       known={knownFor(item)}
-      onFacts={(facts) =>
-        act(
-          facts.map((fact) => ({ kind: 'fact', itemId: item.id, orderId: item.order.id, ...fact })),
-        )
-      }
+      onFact={(fact) => act({ kind: 'fact', itemId: item.id, orderId: item.order.id, ...fact })}
       fresh={item.id === askedOf}
       justNow={item.id === orderedLast}
       skipped={skipped}

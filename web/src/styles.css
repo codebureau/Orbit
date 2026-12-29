@@ -809,8 +809,7 @@ button {
 }
 
 /* Away from what is likely to be wanted. */
-.apart {
-  justify-self: start;
+.card > .apart {
   margin-top: 0.5rem;
 }
 

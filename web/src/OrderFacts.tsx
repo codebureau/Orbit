@@ -7,7 +7,7 @@ import {
   readPrice,
   type SaidFact,
 } from '../../shared/src/past.ts';
-import { readSupplier, siteOf, supplierFacts } from '../../shared/src/shops.ts';
+import { readSupplier, siteOf, supplierFact } from '../../shared/src/shops.ts';
 import type { Asked } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
 
@@ -45,7 +45,7 @@ export function FromAsk({
   const [typed, setTyped] = useState('');
   const [problem, setProblem] = useState('');
   // With nothing to choose from there is only the one thing to do.
-  const first = !chosen && known.names.length === 0;
+  const [first] = useState(!chosen && known.names.length === 0);
   const typing = tapped || first;
   const label = service ? 'Who is it with?' : 'Where is it from?';
 
@@ -229,14 +229,14 @@ export function factAsks(
   facts: Facts,
   kind: string | null,
   known: Known,
-  onFacts: (facts: SaidFact[]) => void,
+  onFact: (fact: SaidFact) => void,
   onEmail?: () => void,
 ): [from: Asked, link: Asked, cost: Asked] {
   const { supplier, link, price } = facts;
   const service = kind === 'service';
-  const say = (folded: () => void) => (said: SaidFact[]) => {
+  const say = (folded: () => void) => (said: SaidFact | undefined) => {
     folded();
-    if (said.length > 0) onFacts(said);
+    if (said) onFact(said);
   };
   return [
     {
@@ -249,7 +249,7 @@ export function factAsks(
           chosen={supplier}
           known={known}
           onEmail={onEmail}
-          onChoose={(value) => say(folded)(supplierFacts(facts, value))}
+          onChoose={(value) => say(folded)(supplierFact(facts, value))}
         />
       ),
     },
@@ -260,7 +260,10 @@ export function factAsks(
       ask: (folded) => (
         <LinkAsk
           chosen={link}
-          onChoose={(value) => say(folded)([{ what: 'link', value }])}
+          onChoose={(value) => {
+            const name = supplier ?? (value ? readSupplier(value, known.links)?.supplier : null);
+            say(folded)(name ? supplierFact(facts, { supplier: name, link: value }) : undefined);
+          }}
           onSame={folded}
         />
       ),
@@ -272,7 +275,7 @@ export function factAsks(
       ask: (folded) => (
         <PriceAsk
           chosen={price}
-          onChoose={(value) => say(folded)([{ what: 'price', value }])}
+          onChoose={(value) => say(folded)({ what: 'price', value })}
           onSame={folded}
         />
       ),

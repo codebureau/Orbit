@@ -11,6 +11,7 @@ import { addDays, type DateOnly, daysFrom, todayIn } from '../../shared/src/date
 import { type Facts, MOST_PAST, type Past } from '../../shared/src/past.ts';
 import type { Away } from '../../shared/src/routines.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
+import { olderShop } from '../../shared/src/shops.ts';
 import { arrivedAbout, type SupplyEvent, supplyFrom } from '../../shared/src/supply.ts';
 import type { Db } from './db.ts';
 import { FINISHED } from './finished.ts';
@@ -178,7 +179,7 @@ function pastOrders(
   answered: Map<string, PastAnswers>,
 ): { past: Map<string, Past[]>; shops: Map<string, NonNullable<Item['shop']>> } {
   const past = new Map<string, Past[]>();
-  const shops = new Map<string, NonNullable<Item['shop']>>();
+  const every = new Map<string, Pick<Facts, 'supplier' | 'link'>[]>();
   for (const row of db
     .prepare(
       `SELECT item_order.* FROM item_order JOIN item ON item.id = item_id
@@ -187,15 +188,8 @@ function pastOrders(
     )
     .all(id)) {
     const own = past.get(String(row.item_id)) ?? [];
-    const { supplier = null, link } = facts.get(String(row.id)) ?? {};
-    if (
-      link &&
-      own.length >= MOST_PAST &&
-      !shops.has(String(row.item_id)) &&
-      !own.some((one) => one.link)
-    ) {
-      shops.set(String(row.item_id), { supplier, link });
-    }
+    const { supplier, link } = facts.get(String(row.id)) ?? {};
+    every.set(String(row.item_id), [...(every.get(String(row.item_id)) ?? []), { supplier, link }]);
     if (own.length >= MOST_PAST) continue;
     past.set(String(row.item_id), [
       ...own,
@@ -209,6 +203,11 @@ function pastOrders(
         ...facts.get(String(row.id)),
       },
     ]);
+  }
+  const shops = new Map<string, NonNullable<Item['shop']>>();
+  for (const [itemId, all] of every) {
+    const older = olderShop(all);
+    if (older) shops.set(itemId, older);
   }
   return { past, shops };
 }

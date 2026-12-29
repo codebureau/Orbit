@@ -11,7 +11,7 @@ import {
   routineStanding,
 } from '../../shared/src/routines.ts';
 import { type Advice, duration, LONGEST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
-import { shopFor, supplierFacts } from '../../shared/src/shops.ts';
+import { shopFor, supplierFact } from '../../shared/src/shops.ts';
 import { oneOffBy, standing, usually } from '../../shared/src/supply.ts';
 import { type Type, typeOf } from '../../shared/src/types.ts';
 import { type Asked, Asks } from './Asks.tsx';
@@ -419,7 +419,7 @@ interface ComingProps extends Common {
   onArrived: (daysAgo: number | null) => void;
   onNotOrdered: () => void;
   known: Known;
-  onFacts: (facts: SaidFact[]) => void;
+  onFact: (fact: SaidFact) => void;
   /** Whether it was ordered today and is the one to ask about, and only just, so it is shown. */
   fresh: boolean;
   justNow: boolean;
@@ -454,7 +454,7 @@ export function ComingCard({
   onArrived,
   onNotOrdered,
   known,
-  onFacts,
+  onFact,
   fresh,
   justNow,
   skipped,
@@ -505,7 +505,7 @@ export function ComingCard({
   };
   const asks = [
     day,
-    ...factAsks(item.order, item.kind, known, onFacts, onEmail),
+    ...factAsks(item.order, item.kind, known, onFact, onEmail),
     ...(service || !mayChange ? [] : [takes]),
   ];
   const question = open || asking ? undefined : toAsk(item, { fresh, mayChange, skipped });
@@ -524,28 +524,33 @@ export function ComingCard({
         service={service}
         known={known}
         onEmail={onEmail}
-        onChoose={(value) => onFacts(supplierFacts(item.order, value))}
+        onChoose={(value) => {
+          const said = supplierFact(item.order, value);
+          if (said) onFact(said);
+        }}
       />
     ),
     cost: () => (
       <PriceAsk
-        onChoose={(value) => onFacts([{ what: 'price', value }])}
+        onChoose={(value) => onFact({ what: 'price', value })}
         onSame={() => onSkip('cost')}
       />
     ),
     lead: () => takes.ask(nothing),
   };
 
+  const left = toAsk(item, { fresh: true, mayChange, skipped }) !== undefined;
   // The button just used has gone, so carry on from the next question, or from the card.
   const place = useRef<HTMLDivElement>(null);
   const was = useRef(justNow ? undefined : question);
   useEffect(() => {
-    const moved = was.current !== question;
+    // Unless it is another card that is asking now.
+    const moved = was.current !== question && (question || !left);
     if (moved && document.activeElement === document.body) {
       place.current?.focus({ preventScroll: true });
     }
     was.current = question;
-  }, [question]);
+  }, [question, left]);
 
   return (
     <Card
@@ -557,6 +562,10 @@ export function ComingCard({
       note={service ? item.note : null}
       noted={Boolean(item.note)}
       {...common}
+      onToggle={() => {
+        setAsking(false);
+        common.onToggle();
+      }}
       photo={service && common.photo}
       asking={asking || (justNow && question !== undefined)}
       questions={
@@ -586,9 +595,11 @@ export function ComingCard({
           {asking && !(open && late) && when}
           {/* It may be someone else's. Their own is in what has happened. */}
           {open && mayChange && (
-            <button className="quiet apart" type="button" onClick={onNotOrdered}>
-              {service ? 'Not booked after all' : 'Not ordered after all'}
-            </button>
+            <div className="row apart">
+              <button className="quiet" type="button" onClick={onNotOrdered}>
+                {service ? 'Not booked after all' : 'Not ordered after all'}
+              </button>
+            </div>
           )}
         </>
       }

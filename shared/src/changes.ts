@@ -7,6 +7,7 @@ import { arrivalDay, dealsWith } from './onItsWay.ts';
 import { type Facts, MOST_PAST, type Past, type SaidFact } from './past.ts';
 import { newRoutine, type Once, type Part, type Remind, type Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
+import { olderShop } from './shops.ts';
 import { afterCounting, afterGetting, afterSaying, arrivedAbout, isOneOff } from './supply.ts';
 
 interface Kept {
@@ -80,6 +81,8 @@ export type ItemChange = Kept & { itemId: string } & (
         orderId: string;
         /** Only to undo: what it was changed to. If it is no longer that, it stands. */
         was?: string | number | null;
+        /** The same, for the address given with who it is from. */
+        wasLink?: string | null;
       } & SaidFact)
     /** `everyone`: it wasn't ordered at all, rather than only not by this Person. */
     | { kind: 'undoOrdered'; orderId: string; everyone: boolean }
@@ -172,7 +175,11 @@ function applyFix({ items, routines }: Everything, { about, fix }: FixChange & {
   });
 }
 
-const withPast = ({ past = [] }: Item, one: Past) => [one, ...past].slice(0, MOST_PAST);
+function withPast({ past = [], shop }: Item, one: Past): Pick<Item, 'past' | 'shop'> {
+  const all = [one, ...past];
+  const older = olderShop([...all, ...(shop ? [shop] : [])]);
+  return { past: all.slice(0, MOST_PAST), shop: older };
+}
 const pastOf = (
   { id, orderedOn, supplier, link, price }: NonNullable<Item['order']>,
   arrivedOn: string | null,
@@ -376,6 +383,11 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
     case 'fact': {
       const said = <T extends { id: string }>(one: T): T => {
         if (one.id !== change.orderId) return one;
+        if (change.what === 'supplier') {
+          const { supplier: _, link: __, ...rest } = one as T & Facts;
+          const { value: supplier, link } = change;
+          return { ...rest, ...(supplier && { supplier, ...(link && { link }) }) } as unknown as T;
+        }
         const { [change.what]: _, ...rest } = one as T & Facts;
         return (change.value === null ? rest : { ...rest, [change.what]: change.value }) as T;
       };
@@ -409,7 +421,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
           order: null,
           low: dealtWith ? null : item.low,
           supply: afterGetting(dealtWith ? item : { ...item, low: null }, arrived),
-          past: withPast(item, pastOf(item.order, arrivedOn, item.kind)),
+          ...withPast(item, pastOf(item.order, arrivedOn, item.kind)),
         };
       });
     case 'got':
@@ -418,7 +430,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         ...item,
         low: null,
         supply: afterGetting(item, day),
-        past: withPast(item, {
+        ...withPast(item, {
           id: change.orderId,
           orderedOn: day,
           arrivedOn: day,

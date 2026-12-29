@@ -17,8 +17,8 @@ export interface Facts {
 /** `unsure` is a real answer too: it was asked, and nobody could say. */
 export type Timing = 'inTime' | 'ranOut' | 'early' | 'unsure';
 export type SaidFact =
-  | { what: 'supplier'; value: string | null }
-  | { what: 'link'; value: string | null }
+  /** With its address, or without one it has none. Together, so one can't be left with another's. */
+  | { what: 'supplier'; value: string | null; link?: string | null }
   | { what: 'price'; value: number | null }
   | { what: 'timing'; value: Timing | null };
 
@@ -76,9 +76,14 @@ export function justArrived(items: Item[], today: DateOnly): { item: Item; one: 
 /** Only a web address, so opening it can never do anything but open a page. */
 function checkLink(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > LINK_LENGTH) return undefined;
-  const url = URL.parse(value);
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return undefined;
+  }
   // A sign-in name before the address can make it look like somewhere else.
-  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return undefined;
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password) return undefined;
   return url.href.length <= LINK_LENGTH ? url.href : undefined;
 }
 
