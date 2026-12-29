@@ -127,7 +127,9 @@ built around that moment.
 
 ### Notifications
 
-- **Daily summary** at 8am by default; nothing is sent when there is nothing to say.
+- **Daily summary** at 8am by default; nothing is sent when there is nothing to say. An Item given more than
+  a week's notice is mentioned when it is first brought up, every two weeks after that, then every day in the
+  last week before its Act by date. The app shows it all along.
 - **Last-day nudge** at 6pm by default, on the Act by date, if not dealt with.
 - Then quiet: overdue shows in the app only.
 - Times are per Person and follow the Household's time zone, including daylight saving.

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Item } from '../src/api.ts';
-import { instantOf } from '../src/dates.ts';
+import { addDays, daysFrom, instantOf } from '../src/dates.ts';
 import { askArrived } from '../src/onItsWay.ts';
 import { dueNow, nudge, ownReminders, routinesInSummary, summary } from '../src/reminders.ts';
 import type { Routine } from '../src/routines.ts';
@@ -219,4 +219,35 @@ test('the moment a time on the wall comes, west and east, and when it is skipped
   expect(['2026-10-03T15:30:00.000Z', '2026-10-03T16:30:00.000Z']).toContain(
     at('Australia/Sydney', '2026-10-04', 2.5),
   );
+});
+
+/** The days left to act on which each morning's summary mentions it. */
+function mornings(one: Item, from: string, askedFor = false): number[] {
+  const actBy = '2026-04-17';
+  return Array.from({ length: 70 }, (_, i) => addDays(from, i)).flatMap((day) =>
+    summary([one], day, askedFor) ? [daysFrom(day, actBy)] : [],
+  );
+}
+
+test('with plenty of notice it is mentioned at first, every two weeks, then daily in the last week', () => {
+  // Needed by 20 April, 3 days to arrive, so Act by is the 17th. Across the end of daylight saving.
+  const low = { id: 'low', noticedOn: '2026-02-20', lastsDays: 59, neededOn: '2026-04-20' };
+  const needed = { ...item('Cat treatment', null), low };
+  const week = [6, 5, 4, 3, 2, 1, 0];
+  const days = (soon?: number) => mornings({ ...needed, ...(soon && { soon }) }, '2026-02-15');
+  expect(days()).toEqual(week);
+  expect(days(3)).toEqual([2, 1, 0]);
+  expect(days(14)).toEqual([13, ...week]);
+  expect(days(21)).toEqual([20, ...week]);
+  expect(days(30)).toEqual([29, 15, ...week]);
+  expect(days(60)).toEqual([59, 45, 31, 17, ...week]);
+  // The nudge is as it was.
+  expect(nudge({ ...needed, soon: 30 }, '2026-04-17')?.title).toBe('Last day for Cat treatment');
+});
+
+test('what isn’t mentioned that morning isn’t counted, unless it was asked for again', () => {
+  const plenty = { ...item('Bin bags', 30), soon: 30 };
+  expect(summary([plenty, item('Tea', 7)], today)?.title).toBe('Tea: order by Friday');
+  expect(summary([plenty], today)).toBeUndefined();
+  expect(summary([plenty], today, true)?.title).toMatch(/^Bin bags: order by/);
 });
