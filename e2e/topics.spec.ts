@@ -162,3 +162,42 @@ test('Orbit can too, and nothing is wider than a small screen', async ({ page },
     'false',
   );
 });
+
+test('once nothing is to do with what was picked, everything is back', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Everything/ }).click();
+  const only = sheet(page).getByRole('group', { name: 'Only what is to do with' });
+  await only.getByRole('button', { name: 'Pets' }).click();
+  await expect(names(page)).toHaveText(['Kitten biscuits']);
+  await sheet(page)
+    .getByRole('button', { name: /^Kitten biscuits/ })
+    .click();
+  await said(page).click();
+  await pick(page, 'Caravan');
+  await expect(said(page)).toContainText('Caravan');
+  await page.waitForTimeout(450);
+  await pick(page, 'Close');
+  await expect(sheet(page).getByRole('button', { name: 'All', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(await names(page).count()).toBeGreaterThan(5);
+});
+
+test('it goes along when something turns out to be done on set days', async ({ page }) => {
+  const { households } = await (await page.request.get('/api/session')).json();
+  const home = `/api/households/${households[0].id}`;
+  const id = crypto.randomUUID();
+  await page.request.post(`${home}/tracked`, { data: { id, name: 'Awning check', ago: 0 } });
+  // Even nothing in particular, or it would be asked again.
+  const reply = await page.request.put(`${home}/items/${id}/answers/topic`, {
+    data: { value: '', ago: 0 },
+  });
+  expect(reply.ok()).toBe(true);
+  await page.goto('/');
+  await openThing(page, 'Awning check');
+  const sent = page.waitForRequest(/\/routines\/[^/]+\/topic$/);
+  await pick(page, 'Something done on set days');
+  // Someone else may have added the same Routine and said what it is to do with.
+  expect((await sent).postDataJSON()).toMatchObject({ value: '', ifNone: true });
+});

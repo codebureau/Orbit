@@ -19,7 +19,7 @@ import {
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { deliveryWords, leadChanges } from '../../shared/src/suggest.ts';
 import { attention, isOneOff, isWhenever } from '../../shared/src/supply.ts';
-import { partners, topicOf, topicsIn } from '../../shared/src/topics.ts';
+import { sharing, topicOf, topicsIn } from '../../shared/src/topics.ts';
 import { typeOf } from '../../shared/src/types.ts';
 import { AddSheet } from './AddSheet.tsx';
 import { UNREACHABLE } from './api.ts';
@@ -709,16 +709,28 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
   const all = { items: items ?? [], routines };
   const isShown = (thing: Item | Routine, { hidden, topic }: Showing) =>
     !hidden.includes(typeOf(thing)) && (!topic || sameName(topicOf(thing, all) ?? '', topic));
-  const showing = (thing: Item | Routine) => isShown(thing, circlingOf);
+  const topics = topicsIn(all);
+  /** The last thing to do with it may since be to do with something else. */
+  const still = ({ hidden, topic }: Showing): Showing => ({
+    hidden,
+    topic: topics.find((name) => sameName(name, topic ?? '')),
+  });
+  const circlingNow = still(circlingOf);
+  const listingNow = still(listingOf);
+  const showing = (thing: Item | Routine) => isShown(thing, circlingNow);
   const sky = circling
-    ? orbit({ items: items.filter(showing), routines: routines.filter(showing) }, clock, picked)
+    ? orbit(
+        { items: items.filter(showing), routines: routines.filter(showing) },
+        clock,
+        picked,
+        routines,
+      )
     : { planets: [], more: 0, resting: 0 };
   const isPicked = ({ id, moons }: Planet) => [{ id }, ...moons].some((one) => one.id === picked);
   const chosen = sky.planets.find(isPicked) ?? sky.planets[0];
   // Kept even if something more urgent turns up, so a card never changes under someone's thumb.
   if (circling && chosen && !isPicked(chosen)) setPicked(chosen.id);
   const together = chosen ? [chosen.id, ...chosen.moons.map(({ id }) => id)] : [];
-  const topics = topicsIn(all);
   const unseen = (chosen: Showing) => {
     const of = (some: (Item | Routine)[]) => some.filter((one) => !isShown(one, chosen)).length;
     return {
@@ -766,9 +778,9 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
     setPlace(undefined);
   }
 
-  /** Of both halves of a pair, so it stays said if they are ever parted. */
+  /** Of both halves of a pair, so none is left saying something else if they are parted later. */
   function sayTopic(thing: Item | Routine, topic: string) {
-    for (const one of [thing, ...partners(thing, all)]) {
+    for (const one of sharing(thing, all)) {
       if ('parts' in one) store.do({ kind: 'topic', routineId: one.id, value: topic });
       else store.do({ kind: 'answer', itemId: one.id, question: 'topic', value: topic });
     }
@@ -885,7 +897,7 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             {quiet ? 'All quiet' : needsYou(needed)}
           </h1>
           {connection}
-          <Types showing={circlingOf} onShow={setCirclingOf} {...unseen(circlingOf)} />
+          <Types showing={circlingNow} onShow={setCirclingOf} {...unseen(circlingNow)} />
           <OrbitView
             planets={sky.planets}
             clock={clock}
@@ -972,10 +984,10 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             setAboutRoutine(routine);
           }}
           at={place?.id}
-          showing={listingOf}
+          showing={listingNow}
           onShow={setListingOf}
-          isShown={(thing) => isShown(thing, listingOf)}
-          unseen={unseen(listingOf)}
+          isShown={(thing) => isShown(thing, listingNow)}
+          unseen={unseen(listingNow)}
           words={words}
           onWords={setWords}
           compact={compact}
@@ -1007,7 +1019,8 @@ export function Home({ person, household, backup, onSignedOut }: HomeProps) {
             store.do({ kind: 'addRoutine', routineId, name: shown.name });
             for (const kind of ['note', 'topic'] as const) {
               const value = shown[kind];
-              if (value) store.do({ kind, routineId, value, ifNone: true });
+              // Nothing in particular was said too.
+              if (typeof value === 'string') store.do({ kind, routineId, value, ifNone: true });
             }
             setAbout(undefined);
             setAboutRoutine({ id: routineId, name: shown.name });

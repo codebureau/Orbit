@@ -2,7 +2,14 @@ import { expect, test } from 'vitest';
 import type { Everything, Item } from '../src/api.ts';
 import { found } from '../src/find.ts';
 import type { Routine } from '../src/routines.ts';
-import { checkTopic, likelyTopic, topicChoices, topicOf, topicsIn } from '../src/topics.ts';
+import {
+  checkTopic,
+  likelyTopic,
+  sharing,
+  topicChoices,
+  topicOf,
+  topicsIn,
+} from '../src/topics.ts';
 
 const item = (name: string, topic?: string, changes: Partial<Item> = {}): Item => ({
   id: name,
@@ -52,8 +59,17 @@ test('a pair shares it, whichever half it was said of', () => {
   const treats = routine('Treatment', undefined, ['Tablets']);
   expect(topicOf(treats, all([said], [treats]))).toBe('Pets');
   expect(topicOf(tablets, all([tablets], [{ ...treats, topic: 'Pets' }]))).toBe('Pets');
-  // Its own comes first, even if that is nothing in particular.
-  expect(topicOf(item('Tablets', ''), all([], [{ ...treats, topic: 'Pets' }]))).toBe('');
+  // Said differently before they were linked, they still agree. Nothing in particular counts too.
+  for (const topic of ['Health', '']) {
+    const pair = all(
+      [said, item('Wipes', 'Home')],
+      [{ ...routine('T', topic, ['Tablets', 'Wipes']) }],
+    );
+    for (const one of [...pair.items, ...pair.routines]) expect(topicOf(one, pair)).toBe(topic);
+  }
+  // Saying it of one reaches all of them.
+  const three = all([tablets, item('Wipes')], [routine('T', undefined, ['Tablets', 'Wipes'])]);
+  expect(sharing(tablets, three).map(({ name }) => name)).toEqual(['T', 'Tablets', 'Wipes']);
   // Something several use says nothing about any of them.
   const other = routine('Other', undefined, ['Tablets']);
   expect(topicOf(treats, all([said], [treats, other]))).toBeUndefined();
@@ -72,6 +88,8 @@ test('the likeliest is what was said of similar things, then what its name usual
   const none = all([]);
   expect(likelyTopic(item('Cat litter'), none)).toBe('Pets');
   expect(likelyTopic(item('Winter tyres'), none)).toBe('Car');
+  expect(likelyTopic(item('Batteries'), none)).toBe('Home');
+  expect(likelyTopic(item('Toothbrushes'), none)).toBe('Bathroom');
   expect(likelyTopic(item('Dish soap'), none)).toBe('Kitchen'); // Its first word says most.
   expect(likelyTopic(item('Printer ink'), none)).toBeUndefined();
   expect(likelyTopic(item('Catalogue'), none)).toBeUndefined();

@@ -20,17 +20,21 @@ export function checkTopic(value: unknown): string | null | undefined {
 type Thing = Item | Routine;
 const isRoutine = (thing: Thing): thing is Routine => 'parts' in thing;
 
-/** What is one need with it: the Routine it is only for, or what only that Routine uses. */
-export function partners(thing: Thing, { items, routines }: Everything): Thing[] {
-  if (isRoutine(thing)) return onlyFor(thing, items, routines);
-  const [routine, ...others] = usedBy(thing.id, routines);
-  return routine && others.length === 0 ? [routine] : [];
+/** All that is one need with it, itself too: a Routine, then what only that Routine uses. */
+export function sharing(thing: Thing, { items, routines }: Everything): Thing[] {
+  const [routine, ...others] = isRoutine(thing) ? [thing] : usedBy(thing.id, routines);
+  if (!routine || others.length > 0) return [thing];
+  return [routine, ...onlyFor(routine, items, routines)];
 }
 
-/** What it is to do with. A pair shares it, whichever half it was said of. */
+/**
+ * What it is to do with. Those that are one need share it, whichever it was said of. If different
+ * things were said before they were linked, the Routine's counts, so they never disagree.
+ */
 export function topicOf(thing: Thing, all: Everything): string | undefined {
-  const said = [thing, ...partners(thing, all)].map(({ topic }) => topic);
-  return said.find((topic) => typeof topic === 'string');
+  return sharing(thing, all)
+    .map(({ topic }) => topic)
+    .find((topic) => typeof topic === 'string');
 }
 
 /** Those in use, most used first. */
@@ -64,7 +68,12 @@ const wordsOf = (name: string) =>
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter((word) => word.length > 2)
-    .map((word) => word.replace(/(?<!s)s$/, ''));
+    .map((word) =>
+      word
+        .replace(/ies$/, 'y')
+        .replace(/(?<=ch|sh|ss|x)es$/, '')
+        .replace(/(?<!s)s$/, ''),
+    );
 
 const suppliersOf = (thing: Thing) =>
   isRoutine(thing)
