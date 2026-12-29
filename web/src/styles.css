@@ -239,6 +239,12 @@ button {
   gap: 0.75rem;
 }
 
+/* As tall as a browser lets it be, so the box stays above the keyboard however few are found. */
+.sheet:has(.finding) {
+  align-content: start;
+  min-height: calc(100% - 6px - 2em);
+}
+
 .sheet::backdrop {
   background: rgb(10 14 28 / 45%);
 }
@@ -844,6 +850,27 @@ button {
 .types-hidden {
   margin: 0;
   color: var(--ink-soft);
+}
+
+/* Why it was found, when its name doesn't say. */
+.fact .because {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+
+.found {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+/* Always there, so that what it says next is read out. */
+.found:empty {
+  margin-top: -0.75rem;
+}
+
+.sheet .types {
+  margin: 0;
 }
 
 /* Everything Orbit keeps track of. */

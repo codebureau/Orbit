@@ -3,11 +3,13 @@ const FLICK_PX = 30;
 const FLICK_SPEED = 0.5;
 const GOING_MS = 180;
 
-/** Whether something has been typed there that closing would lose. */
+/** Whether something has been typed there that closing would lose. Words to find something by are not kept. */
 export const isTyping = (within: Element) =>
-  [...within.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].some(
-    (field) => field.value !== field.defaultValue,
-  );
+  [
+    ...within.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      'input:not([type="search"]), textarea',
+    ),
+  ].some((field) => field.value !== field.defaultValue);
 
 /** Follows a finger down from where it was put. Let go far enough or fast enough down, it closes. */
 export function dragDown(element: HTMLElement, start: PointerEvent, close: () => void): void {

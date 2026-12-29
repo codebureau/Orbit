@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import type { Clock } from '../../shared/src/dates.ts';
+import { found, WORTH_FINDING } from '../../shared/src/find.ts';
 import { onlyFor } from '../../shared/src/pairs.ts';
 import { type Routine, routineStanding } from '../../shared/src/routines.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
@@ -15,6 +16,9 @@ interface Props extends Compactness, Hiding {
   items: Item[];
   routines: Routine[];
   clock: Clock;
+  /** What to find something by. */
+  words: string;
+  onWords: (words: string) => void;
   /** How many of the hidden there are, and how many of those need someone. */
   unseen: { count: number; needing: number };
   /** The one last opened from here. */
@@ -35,6 +39,8 @@ export function ItemsSheet({
   hidden,
   onHide,
   unseen,
+  words,
+  onWords,
   at,
   compact,
   onCompact,
@@ -47,8 +53,16 @@ export function ItemsSheet({
     if (at) list.current?.querySelector<HTMLElement>(`[data-id="${at}"]`)?.focus();
   }, [at]);
 
-  const seen = hidden.includes('repeats') ? [] : routines;
-  const bought = items.filter((item) => !hidden.includes(typeOf(item)));
+  const because = new Map<string, string | undefined>();
+  for (const thing of [...items, ...routines]) {
+    const match = found(thing, words);
+    if (match) because.set(thing.id, match.because);
+  }
+  const shows = (thing: Item | Routine) => because.has(thing.id) && !hidden.includes(typeOf(thing));
+  const seen = routines.filter(shows);
+  const bought = items.filter(shows);
+  const finding = words.trim() !== '';
+  const count = seen.length + bought.length;
   const pairs = seen.map((routine) => ({ routine, uses: onlyFor(routine, bought, routines) }));
   const paired = new Set(pairs.flatMap(({ uses }) => uses.map(({ id }) => id)));
 
@@ -63,6 +77,7 @@ export function ItemsSheet({
       <strong>{item.name}</strong>
       <Cue type={typeOf(item)} />
       <span className="stands">{sentence(standing(item, clock.today))}</span>
+      {because.get(item.id) && <span className="because">{because.get(item.id)}</span>}
     </button>
   );
 
@@ -72,7 +87,26 @@ export function ItemsSheet({
       aside={<CompactSwitch compact={compact} onCompact={onCompact} />}
       onClose={onClose}
     >
+      {(finding || items.length + routines.length >= WORTH_FINDING) && (
+        <div className="field finding">
+          <input
+            type="search"
+            aria-label="Find by name or note"
+            placeholder="Find by name or note"
+            autoComplete="off"
+            enterKeyHint="search"
+            maxLength={60}
+            value={words}
+            onChange={(event) => onWords(event.currentTarget.value)}
+            // The keyboard covers what was found.
+            onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+          />
+        </div>
+      )}
       <Types hidden={hidden} onHide={onHide} {...unseen} />
+      <p className="found" role="status">
+        {finding && foundWords(count, because.size - count)}
+      </p>
       <div className={compact ? 'things compact' : 'things'} ref={list}>
         {bought.filter(({ id }) => !paired.has(id)).map((item) => row(item))}
         {pairs.map(({ routine, uses }) => (
@@ -86,6 +120,9 @@ export function ItemsSheet({
               <strong>{routine.name}</strong>
               <Cue type="repeats" />
               <span className="stands">{sentence(routineStanding(routine, clock))}</span>
+              {because.get(routine.id) && (
+                <span className="because">{because.get(routine.id)}</span>
+              )}
             </button>
             {uses.map((item) => row(item, true))}
           </Fragment>
@@ -94,4 +131,10 @@ export function ItemsSheet({
       <Way onGo={onHistory}>What has happened</Way>
     </Sheet>
   );
+}
+
+/** What was found may be of a type that is hidden. */
+function foundWords(count: number, hidden: number): string {
+  const here = count === 0 ? 'Nothing found' : `${count} found`;
+  return hidden > 0 ? `${here}, and ${hidden} more in what is hidden.` : `${here}.`;
 }
