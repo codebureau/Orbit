@@ -9,6 +9,8 @@ export interface Facts {
   supplier?: string | null;
   /** In hundredths, with no currency: a Household only ever means its own. */
   price?: number | null;
+  /** Where it was ordered, to go back to. A web address, exactly as someone gave it. */
+  link?: string | null;
   /** How its timing went. Only for one that has arrived. */
   timing?: Timing | null;
 }
@@ -16,6 +18,7 @@ export interface Facts {
 export type Timing = 'inTime' | 'ranOut' | 'early' | 'unsure';
 export type SaidFact =
   | { what: 'supplier'; value: string | null }
+  | { what: 'link'; value: string | null }
   | { what: 'price'; value: number | null }
   | { what: 'timing'; value: Timing | null };
 
@@ -34,6 +37,7 @@ export interface Past extends Facts {
 /** How many each Item keeps on the phone. */
 export const MOST_PAST = 6;
 export const SUPPLIER_LENGTH = 40;
+export const LINK_LENGTH = 1000;
 const MOST_PRICE = 100_000_00;
 
 export const TIMINGS: { value: Timing; label: string }[] = [
@@ -69,6 +73,15 @@ export function justArrived(items: Item[], today: DateOnly): { item: Item; one: 
     .sort((a, b) => day(b.one).localeCompare(day(a.one)));
 }
 
+/** Only a web address, so opening it can never do anything but open a page. */
+function checkLink(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > LINK_LENGTH) return undefined;
+  const url = URL.parse(value);
+  // A sign-in name before the address can make it look like somewhere else.
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return undefined;
+  return url.href.length <= LINK_LENGTH ? url.href : undefined;
+}
+
 /** The fact as it should be kept, or undefined if it isn't one. Null takes it back. */
 export function checkFact(what: string, value: unknown): string | number | null | undefined {
   if (what === 'supplier') {
@@ -76,7 +89,8 @@ export function checkFact(what: string, value: unknown): string | number | null 
     const name = typeof value === 'string' ? cleanName(value) : '';
     return name && name.length <= SUPPLIER_LENGTH ? name : undefined;
   }
-  if (value === null) return what === 'price' || what === 'timing' ? null : undefined;
+  if (value === null) return ['link', 'price', 'timing'].includes(what) ? null : undefined;
+  if (what === 'link') return checkLink(value);
   if (what === 'timing') return TIMINGS.find((one) => one.value === value)?.value;
   if (what !== 'price') return undefined;
   return Number.isInteger(value) && Number(value) >= 0 && Number(value) <= MOST_PRICE
@@ -98,8 +112,15 @@ export function readPrice(typed: string): number | undefined {
 
 export const priceName = (price: number) => (price / 100).toFixed(2);
 
-/** Where things have come from, this Item's own first, each once as it was last typed. */
-export function suppliers(item: Pick<Item, 'id'>, items: Item[]): string[] {
+/**
+ * Where things have come from, each once as it was last typed: this Item's own first, then those of
+ * anything `alike`, such as of the same Topic.
+ */
+export function suppliers(
+  item: Pick<Item, 'id'>,
+  items: Item[],
+  alike: (other: Item) => boolean = () => false,
+): string[] {
   const from = ({ order, past = [] }: Item) =>
     [...(order ? [order] : []), ...past].flatMap(({ supplier, orderedOn }) =>
       supplier ? [{ supplier, orderedOn }] : [],
@@ -107,8 +128,9 @@ export function suppliers(item: Pick<Item, 'id'>, items: Item[]): string[] {
   const newest = (all: Item[]) =>
     all.flatMap(from).sort((a, b) => b.orderedOn.localeCompare(a.orderedOn));
   const own = newest(items.filter(({ id }) => id === item.id));
-  const others = newest(items.filter(({ id }) => id !== item.id));
-  return [...own, ...others]
+  const others = items.filter(({ id }) => id !== item.id);
+  const near = newest(others.filter(alike));
+  return [...own, ...near, ...newest(others)]
     .map(({ supplier }) => supplier)
     .filter((name, at, all) => all.findIndex((other) => sameName(other, name)) === at);
 }

@@ -59,6 +59,7 @@ export interface SaidOrder {
   orderedOn?: DateOnly;
   expectedOn?: DateOnly;
   supplier?: string;
+  link?: string;
   price?: number;
 }
 
@@ -173,7 +174,7 @@ function applyFix({ items, routines }: Everything, { about, fix }: FixChange & {
 
 const withPast = ({ past = [] }: Item, one: Past) => [one, ...past].slice(0, MOST_PAST);
 const pastOf = (
-  { id, orderedOn, supplier, price }: NonNullable<Item['order']>,
+  { id, orderedOn, supplier, link, price }: NonNullable<Item['order']>,
   arrivedOn: string | null,
   kind: Item['kind'],
 ): Past => ({
@@ -182,6 +183,7 @@ const pastOf = (
   arrivedOn,
   ...(kind === 'service' && { booked: true as const }),
   ...(supplier && { supplier }),
+  ...(link && { link }),
   ...(typeof price === 'number' && { price }),
 });
 function withoutPast({ past, ...item }: Item, orderId: string): Item {

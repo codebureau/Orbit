@@ -6,6 +6,7 @@ import { applyTo, type Change, type Fix } from '../../shared/src/changes.ts';
 import { todayIn } from '../../shared/src/dates.ts';
 import { type History, historyWords } from '../../shared/src/history.ts';
 import { summary } from '../../shared/src/reminders.ts';
+import { shopFor } from '../../shared/src/shops.ts';
 import { buildApp } from '../src/app.ts';
 import { type Db, openDb } from '../src/db.ts';
 import { createDeviceCode, redeemDeviceCode, setUp } from '../src/people.ts';
@@ -123,6 +124,47 @@ test('who an order is from and what it cost are kept from On its way to the hist
   expect((await told(litter))[0]).toMatch(/2 days before\. 42\.50 \(said by Sam\)\.$/);
 });
 
+const SHOP = 'https://pets.example.com/litter?size=15';
+
+test('where something was ordered is kept, however many orders ago', async () => {
+  const id = await order();
+  await say(id, 'supplier', 'Example Pets');
+  await say(id, 'link', SHOP, { cookie: sam });
+  expect((await item()).order).toMatchObject({ supplier: 'Example Pets', link: SHOP });
+  await arrive(id);
+  expect(shopFor(await item())).toEqual({
+    link: SHOP,
+    site: 'pets.example.com',
+    name: 'Example Pets',
+  });
+  // Said once is enough, so what has happened doesn't repeat it.
+  expect((await told(litter)).join()).not.toContain('example.com');
+  for (let n = 1; n <= 7; n += 1) {
+    on(`2026-02-${10 + n}`);
+    const next = await order();
+    await say(next, 'supplier', 'Example Pets');
+    await arrive(next);
+    expect(shopFor(await item())?.link).toBe(SHOP);
+  }
+  expect((await item()).past?.some(({ link }) => link)).toBe(false);
+  expect((await item()).shop).toEqual({ supplier: 'Example Pets', link: SHOP });
+});
+
+test.each([
+  'javascript:alert(1)',
+  'data:text/html,hello',
+  'ftp://example.com',
+  'https://example.com@elsewhere.example.net/',
+  'example',
+  '',
+  42,
+  `https://example.com/${'x'.repeat(1000)}`,
+])('%j is not a web address to keep', async (value) => {
+  const id = await order();
+  await say(id, 'link', value, { status: 400 });
+  expect((await item()).order).not.toHaveProperty('link');
+});
+
 test('a late answer doesn’t replace a newer one, and nonsense is refused', async () => {
   const id = await order();
   on('2026-02-04');
@@ -152,6 +194,11 @@ test('the phone shows the last few orders the same as the server', async () => {
     await both({ kind: 'fact', orderId, what: 'supplier', value: 'Example Pets' }, () =>
       say(orderId, 'supplier', 'Example Pets'),
     );
+    if (n > 1) {
+      await both({ kind: 'fact', orderId, what: 'link', value: SHOP }, () =>
+        say(orderId, 'link', SHOP),
+      );
+    }
     on(`2026-02-${11 + 2 * n}`);
     await both({ kind: 'arrived', orderId, daysAgo: n % 2 ? null : 0 }, () =>
       arrive(orderId, n % 2 ? null : 0),

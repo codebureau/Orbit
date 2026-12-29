@@ -160,9 +160,10 @@ test('a name with nothing to see in it is refused where it is typed', async ({ p
   const { id, send } = await make(page, 'Tea');
   await send('POST', `/items/${id}/orders`, { id: randomUUID() });
   await page.goto('/');
-  await card(page, 'Tea').getByRole('button', { name: 'Somewhere else' }).click();
+  // Nowhere has been used before, so there is only the box.
+  await expect(card(page, 'Tea').getByRole('button', { name: 'Somewhere else' })).toHaveCount(0);
   await card(page, 'Tea').getByLabel('Where is it from?').fill('\u200b');
   await card(page, 'Tea').getByRole('button', { name: 'Save' }).click();
   await wait(page);
-  await expect(card(page, 'Tea')).toContainText('That needs a name.');
+  await expect(card(page, 'Tea')).toContainText('That needs a name, or a web address.');
 });

@@ -141,14 +141,14 @@ export function registerOrders(
       const at = before(request.body.ago);
       const given = request.body.id;
       const today = todayIn(household.timeZone, at);
-      const { orderedOn = today, expectedOn, supplier, price } = request.body.said ?? {};
+      const { orderedOn = today, expectedOn, supplier, link, price } = request.body.said ?? {};
       const fits = isDate(orderedOn) && orderedOn <= today;
       const comes =
         expectedOn === undefined || (isDate(expectedOn) && expectedOn >= String(orderedOn));
       if (!fits || !comes) {
         return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
       }
-      const facts = Object.entries({ supplier, price }).flatMap(([what, value]) =>
+      const facts = Object.entries({ supplier, link, price }).flatMap(([what, value]) =>
         value === undefined ? [] : [{ what, value: checkFact(what, value) }],
       );
       if (facts.some(({ value }) => value === undefined)) {

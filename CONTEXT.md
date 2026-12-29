@@ -81,7 +81,7 @@ The moment the person acted on an Item and is now waiting for it. Shown as "Book
 _Avoid_: Purchased, completed
 
 **Supplier**:
-Who an order is from, or who a service is with. Only a name, and only if someone says it.
+Who an order is from, or who a service is with. A name, and the web address it was ordered at if someone gives it. Only what someone says.
 _Avoid_: Shop, vendor, store, merchant
 
 **On its way**:

@@ -5,13 +5,14 @@ import { readOrderEmail } from '../../shared/src/orderEmail.ts';
 import type { SaidFact } from '../../shared/src/past.ts';
 import { type Asked, Asks } from './Asks.tsx';
 import { DayAsk } from './DayAsk.tsx';
-import { factAsks } from './OrderFacts.tsx';
+import { factAsks, type Known } from './OrderFacts.tsx';
 import { Sheet } from './Sheet.tsx';
 
 /** What a Person says was ordered, after checking it. */
 export interface Checked {
   items: Item[];
   supplier?: string | null;
+  link?: string | null;
   price?: number | null;
   orderedOn?: DateOnly;
   expectedOn?: DateOnly;
@@ -22,8 +23,10 @@ export interface Checked {
 interface Props {
   /** Shared from another app, so it needn't be pasted. */
   shared?: string;
+  /** The one it is for, where someone has said. */
+  about?: Item;
   items: Item[];
-  suppliers: string[];
+  known: Known;
   today: DateOnly;
   timeZone: string;
   onOrdered: (order: Checked) => void;
@@ -61,15 +64,21 @@ export function OrderSheet({ shared, ...props }: Props) {
 
 function Check({
   text,
+  about,
   items,
-  suppliers,
+  known,
   today,
   timeZone,
   onOrdered,
   onClose,
 }: Omit<Props, 'shared'> & { text: string }) {
-  const [read] = useState(() => readOrderEmail(text, { items, suppliers, today, timeZone }));
-  const [chosen, setChosen] = useState(() => read.found.map(({ itemId }) => itemId));
+  const [read] = useState(() =>
+    readOrderEmail(text, { items, suppliers: known.names, today, timeZone }),
+  );
+  const [chosen, setChosen] = useState(() => {
+    const found = read.found.map(({ itemId }) => itemId);
+    return about && !found.includes(about.id) ? [about.id] : found;
+  });
   const [facts, setFacts] = useState<Omit<Checked, 'items' | 'put'>>(() => ({
     supplier: read.supplier,
     price: read.price,
@@ -77,9 +86,10 @@ function Check({
     expectedOn: read.expectedOn,
   }));
   const [put, setPut] = useState<Checked['put']>([]);
-  const found = read.found.length;
+  const found =
+    read.found.length + (about && !read.found.some(({ itemId }) => itemId === about.id) ? 1 : 0);
   /** Those it doesn't mention, once asked for. */
-  const [all, setAll] = useState(read.found.length === 0);
+  const [all, setAll] = useState(read.found.length === 0 && !about);
 
   // The button just used has gone, so carry on from the first it brought.
   const list = useRef<HTMLDivElement>(null);
@@ -98,19 +108,22 @@ function Check({
   const only = picked.length === 1 ? picked[0]?.order : undefined;
   const supplier = put.includes('supplier') ? facts.supplier : (only?.supplier ?? facts.supplier);
   const price = put.includes('price') ? facts.price : (only?.price ?? facts.price);
-  const isFound = ({ id }: Item) => read.found.some(({ itemId }) => itemId === id);
+  const isFound = ({ id }: Item) =>
+    id === about?.id || read.found.some(({ itemId }) => itemId === id);
   const shown = [...items.filter(isFound), ...(all ? items.filter((item) => !isFound(item)) : [])];
   const toggle = (id: string) =>
     setChosen(chosen.includes(id) ? chosen.filter((one) => one !== id) : [...chosen, id]);
 
   const day = (
     id: 'orderedOn' | 'expectedOn',
-    label: string,
+    fact: string,
+    known: string | undefined,
     question: string,
     from: DateOnly,
   ): Asked => ({
     id,
-    label,
+    fact,
+    known,
     ask: (folded) => (
       <DayAsk
         label={question}
@@ -126,25 +139,30 @@ function Check({
       />
     ),
   });
-  const [who, cost] = factAsks(
-    { supplier, price },
+  const link = put.includes('link') ? facts.link : only?.link;
+  const [who, where, cost] = factAsks(
+    { supplier, link, price },
     services ? 'service' : 'buy',
-    suppliers,
-    ({ what, value }: SaidFact) => {
-      setFacts({ ...facts, [what]: value ?? undefined });
-      setPut([...put, what]);
+    known,
+    (said: SaidFact[]) => {
+      setFacts({
+        ...facts,
+        ...Object.fromEntries(said.map(({ what, value }) => [what, value ?? undefined])),
+      });
+      setPut([...put, ...said.map(({ what }) => what)]);
     },
   );
   const { orderedOn = today, expectedOn } = facts;
-  const asks = [
+  const asks: Asked[] = [
     who,
-    // What it all cost says nothing about each of several things.
-    ...(picked.length > 1 ? [] : [cost]),
+    // What it all cost says nothing about each of several things, nor does where one of them is.
+    ...(picked.length > 1 ? [] : [where, cost]),
     ...(fresh || picked.length === 0
       ? [
           day(
             'orderedOn',
-            `${did} ${dayName(orderedOn, today)}`,
+            did,
+            dayName(orderedOn, today),
             `When was it ${did.toLowerCase()}?`,
             addDays(today, -90),
           ),
@@ -152,7 +170,8 @@ function Check({
       : []),
     day(
       'expectedOn',
-      expectedOn ? `${due} ${dayName(expectedOn, today)}` : 'Which day it comes',
+      due,
+      expectedOn && dayName(expectedOn, today),
       services ? 'When is it booked for?' : 'Which day should it come?',
       orderedOn,
     ),
@@ -163,9 +182,8 @@ function Check({
       {read.cancelled ? (
         <p>This looks like something cancelled or refunded, so Orbit hasn’t read it as an order.</p>
       ) : (
-        read.found.length === 0 && (
-          <p>Orbit couldn’t tell what this is for. Choose it, and check the rest.</p>
-        )
+        read.found.length === 0 &&
+        !about && <p>Orbit couldn’t tell what this is for. Choose it, and check the rest.</p>
       )}
       <fieldset className="choices">
         <legend>What is it for?</legend>
@@ -212,6 +230,7 @@ function Check({
             ...facts,
             items: picked,
             supplier,
+            link: picked.length > 1 ? undefined : link,
             price: picked.length > 1 ? undefined : price,
             put,
           })

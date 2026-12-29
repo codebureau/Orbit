@@ -10,7 +10,7 @@ import { Choices } from './Choices.tsx';
 import { type Compactness, CompactSwitch } from './Compact.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import { useMayChange } from './mayChange.ts';
-import { factAsks } from './OrderFacts.tsx';
+import { factAsks, type Known } from './OrderFacts.tsx';
 import { Sheet } from './Sheet.tsx';
 import type { Store } from './store.ts';
 
@@ -32,7 +32,7 @@ interface Props extends Compactness {
   /** Whether something kept now has its name. */
   isUsed: (removed: Happened['of']) => boolean;
   /** Where things have come from before, likeliest first for this Item. */
-  suppliersFor: (itemId: string) => string[];
+  suppliersFor: (itemId: string) => Known;
   /** Done here, but the server doesn't have it yet. */
   waiting: Change[];
   offline: boolean;
@@ -78,7 +78,7 @@ export function HistorySheet({
   /** The one being put right. */
   const [open, setOpen] = useState<string>();
   /** What was last put right, and how to undo it unless that was the undoing. */
-  const [last, setLast] = useState<{ change: Doing; undo?: Doing }>();
+  const [last, setLast] = useState<{ change: Doing[]; undo?: Doing[] }>();
   const said = useRef<HTMLDivElement>(null);
   /** Only the answer to the latest question counts. */
   const asked = useRef(0);
@@ -107,14 +107,18 @@ export function HistorySheet({
     if (last) said.current?.focus();
   }, [last]);
 
-  function act(change: Doing, undo?: Doing) {
+  function act(change: Doing | Doing[], undo?: Doing | Doing[]) {
+    const all = [change].flat();
     setOpen(undefined);
-    setLast({ change, undo });
-    onDo(change);
+    setLast({ change: all, undo: undo && [undo].flat() });
+    for (const one of all) onDo(one);
   }
 
-  const wrong = last && refused && same(last.change, refused.change) ? refused.text : undefined;
-  const unsent = last && waiting.some((one) => same(last.change, one));
+  const wrong =
+    last && refused && last.change.some((one) => same(one, refused.change))
+      ? refused.text
+      : undefined;
+  const unsent = last && waiting.some((one) => last.change.some((each) => same(each, one)));
   const undo = wrong ? undefined : last?.undo;
   function outcome() {
     if (wrong) return wrong;
@@ -226,7 +230,7 @@ function PutRight({
   today: string;
   isUsed: Props['isUsed'];
   suppliersFor: Props['suppliersFor'];
-  onDo: (change: Doing, back: Doing) => void;
+  onDo: (change: Doing | Doing[], back: Doing | Doing[]) => void;
 }) {
   const mayChange = useMayChange();
   const yours = (what: Yours) => mayChange || one.yours?.includes(what);
@@ -295,16 +299,21 @@ function PutRight({
         fix(one.id, { kind: 'dates', ...changes });
       const fact = { kind: 'fact' as const, itemId: one.of.id, orderId: one.id };
       const before = (what: SaidFact['what']) => ({ what, value: one[what] ?? null }) as SaidFact;
-      const say = (said: SaidFact) =>
-        onDo({ ...fact, ...said }, { ...fact, ...before(said.what), was: said.value });
+      const say = (said: SaidFact[]) =>
+        onDo(
+          said.map((each) => ({ ...fact, ...each })),
+          said.map((each) => ({ ...fact, ...before(each.what), was: each.value })),
+        );
       const longAgo = addDays(today, -LONG_AGO_DAYS);
+      const timing = TIMINGS.find(({ value }) => value === one.timing)?.label;
       const asks: Asked[] = [
         ...(one.got || !yours('ordered')
           ? []
           : [
               {
                 id: 'ordered',
-                label: `${service ? 'Booked' : 'Ordered'} ${dayName(orderedOn, today)}`,
+                fact: service ? 'Booked' : 'Ordered',
+                known: dayName(orderedOn, today),
                 ask: () => (
                   <DayAsk
                     label={service ? 'When was it booked?' : 'When was it ordered?'}
@@ -320,7 +329,8 @@ function PutRight({
           ? [
               {
                 id: 'arrived',
-                label: `${service ? 'Done' : one.got ? 'Got' : 'Arrived'} ${arrivedOn ? dayName(arrivedOn, today) : 'some day'}`,
+                fact: service ? 'Done' : one.got ? 'Got' : 'Arrived',
+                known: arrivedOn ? dayName(arrivedOn, today) : 'Some day',
                 ask: () => (
                   <>
                     <DayAsk
@@ -351,14 +361,15 @@ function PutRight({
           ? [
               {
                 id: 'timing',
-                label: TIMINGS.find(({ value }) => value === one.timing)?.label ?? 'In time?',
-                spoken: 'Did it come in time?',
+                fact: 'In time?',
+                known: timing,
+                spoken: `Did it come in time? ${timing ?? ''}`.trim(),
                 ask: () => (
                   <Choices
                     label="Did it come in time?"
                     options={TIMINGS}
                     chosen={one.timing ?? null}
-                    onChoose={(value) => say({ what: 'timing', value })}
+                    onChoose={(value) => say([{ what: 'timing', value }])}
                   />
                 ),
               },
