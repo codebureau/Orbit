@@ -97,7 +97,7 @@ test('someone sees only the one thing shared with them, until it isn’t', async
 
   await page.reload();
   await page.getByRole('button', { name: 'Edit: Lamp oil' }).click();
-  await expect(await line(page, /^Seen by/)).toContainText(/everyone but Kim/i);
+  await expect(await line(page, /^Seen by/)).toContainText(/not everyone/i);
   await ask(page, /^Seen by/);
   await expect(
     sheet(page).getByRole('button', { name: 'Everyone who sees everything' }),

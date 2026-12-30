@@ -8,7 +8,7 @@ import { arrivedAbout } from '../../shared/src/supply.ts';
 import { acting, address, body, type Seen, text, USE } from './auth.ts';
 import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
-import { FINISHED, wouldClash } from './finished.ts';
+import { backToTwo, FINISHED, wouldClash } from './finished.ts';
 import { yoursOf } from './own.ts';
 import { partIfSeenApart } from './seen.ts';
 import { sightOf } from './sight.ts';
@@ -324,21 +324,25 @@ export function registerFixes(
         if (!kept) return undefined;
         const name = cleanName(fix.name);
         if (!name) throw new Refusal('no_name');
-        if (nameUsed(kept.table, household, name, about)) throw new Refusal('name_used');
+        if (!sameName(name, String(kept.row?.name)) && nameUsed(kept.table, household, name, about))
+          throw new Refusal('name_used');
         return all(edit(kept.table, about, { name }));
       }
       case 'bringBack': {
         if (!kept) return undefined;
         const { table, row } = kept;
         if (!row || newer(row.removed_at)) return null;
-        if (nameUsed(table, household, String(row.name), about)) throw new Refusal('name_used');
+        const since = String(row.removed_at ?? '');
+        if (backToTwo(db, table, { id: about, since }, household, now())) {
+          throw new Refusal('name_used');
+        }
         const edits = all(
           edit(table, about, { removed_at: null, removed_by: null }),
           table === 'routine' && row.removed_at !== null
             ? wasAway(about, String(row.removed_at), at, household.timeZone)
             : undefined,
         );
-        partIfSeenApart(db, about, todayIn(household.timeZone, now()), now());
+        partIfSeenApart(db, about, since, todayIn(household.timeZone, now()), now());
         return edits;
       }
     }
@@ -443,7 +447,13 @@ export function registerFixes(
       return row.arrived_on === null || String(row.ordered_on) <= String(row.arrived_on);
     }
     if (!('name' in one.was) || row.removed_at !== null) return true;
-    return !nameUsed(one.table, household, String(row.name), one.id);
+    if (one.table !== 'item' && one.table !== 'routine') return true;
+    // Two may have had that name before, if not everyone sees both.
+    const last = db
+      .prepare("SELECT max(fixed_at) AS at FROM fix WHERE about = ? AND kind = 'rename'")
+      .get(one.id);
+    const back = { id: one.id, since: String(last?.at ?? ''), name: String(row.name) };
+    return !backToTwo(db, one.table, back, household, now());
   }
 
   app.put<{ Params: { fixId: string }; Body: { about: string; fix: Fix; ago: number } }>(

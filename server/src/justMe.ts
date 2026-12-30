@@ -97,9 +97,15 @@ export function registerJustMe(
         return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
       }
       const own = [household.id, personId, topic] as const;
-      db.prepare(
-        'DELETE FROM topic_shared WHERE household_id = ? AND person_id = ? AND topic = ? COLLATE NOCASE',
-      ).run(...own);
+      const same = db
+        .prepare('SELECT topic FROM topic_shared WHERE household_id = ? AND person_id = ?')
+        .all(household.id, personId)
+        .filter((row) => sameName(String(row.topic), topic));
+      for (const row of same) {
+        db.prepare(
+          'DELETE FROM topic_shared WHERE household_id = ? AND person_id = ? AND topic = ?',
+        ).run(household.id, personId, String(row.topic));
+      }
       if (request.body.value) {
         db.prepare(
           'INSERT INTO topic_shared (household_id, person_id, topic, set_by) VALUES (?, ?, ?, ?)',
@@ -135,6 +141,10 @@ export function registerJustMe(
       (request, reply) => {
         const { person, household } = acting(request);
         const { personId } = request.params;
+        // Nor could they tell who else sees it.
+        if (!seesAll(db, household.id, person.id)) {
+          return reply.code(403).send({ error: 'cannot_change' } satisfies ApiError);
+        }
         const at = before(request.body.ago);
         const all = everythingOf(db, household, now());
         const thingId = meaning(request, request.params.thingId);
@@ -143,6 +153,15 @@ export function registerJustMe(
         // It became just theirs, or that Person left, before this was sent.
         if (thing.justMe || !isHere(db, household.id, personId))
           return answer(request, reply, true);
+        // Marking it Just me, even if since taken back, took back all that was Shared before.
+        const late = linked(thing, all).some((one) => {
+          const table = 'parts' in one ? 'routine' : 'item';
+          const row = db
+            .prepare(`SELECT only_for_set_at AS at FROM ${table} WHERE id = ?`)
+            .get(one.id);
+          return String(row?.at ?? '') > orJustAfter(at);
+        });
+        if (late) return answer(request, reply, true);
         transaction(db, () => {
           for (const one of linked(thing, all)) {
             const isRoutine = 'parts' in one;

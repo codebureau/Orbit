@@ -40,7 +40,8 @@ Orbit and gives no extra powers in the app.
   asked to do just this once stays in sight for a week after, so that it can be corrected.
 - Whoever can invite people sees everything that isn't Just me. They could show themselves the rest anyway,
   and it would only be a hint that there is more.
-- A Topic is shared by someone who sees everything, as only they know what is in it.
+- A Topic, or a thing, is shared by someone who sees everything, as only they know what is in it or who else
+  sees it.
 - Reminders are worked out for each Person from what they can see and what is assigned. This replaces the
   last consequence of ADR-0007 for a Routine that is assigned: only that Person is reminded at its own time.
 - One new notification: a Routine that is assigned and still not done can tell everyone who can see it, once,

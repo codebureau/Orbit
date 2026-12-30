@@ -6,12 +6,13 @@ import { changesFrom, MOST_PORTION_HALVES } from '../../shared/src/counting.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { checkNote } from '../../shared/src/notes.ts';
-import { clashes, named } from '../../shared/src/pairs.ts';
+import { named } from '../../shared/src/pairs.ts';
 import { FURTHEST_MOVE_DAYS, isPattern, isTime } from '../../shared/src/routines.ts';
 import { checkTopic } from '../../shared/src/topics.ts';
 import { acting, adding, address, body, text, USE } from './auth.ts';
 import { ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
+import { backToTwo } from './finished.ts';
 import { settleDone } from './fixes.ts';
 import { isHere } from './itemsOf.ts';
 import { routinesOf } from './routinesOf.ts';
@@ -71,7 +72,7 @@ export function registerRoutines(
           sameAs(given, household, known.id);
           return true;
         }
-        return (
+        const added =
           db
             .prepare(
               `INSERT INTO routine (id, household_id, name, created_at, created_by, only_for)
@@ -84,8 +85,24 @@ export function registerRoutines(
               at.toISOString(),
               person.id,
               request.body.justMe ? person.id : null,
-            ).changes > 0
-        );
+            ).changes > 0;
+        if (added && insteadOf && !request.body.justMe) {
+          // It is the same thing, so whoever it was Shared with, or added it, still sees it.
+          const old = meaning(request, insteadOf);
+          db.prepare(
+            `INSERT INTO shared_with (routine_id, person_id, value, set_at, set_by)
+             SELECT ?, person_id, value, set_at, set_by FROM shared_with WHERE item_id = ?`,
+          ).run(given, old);
+          db.prepare(
+            `INSERT INTO shared_with (routine_id, person_id, value, set_at, set_by)
+             SELECT ?1, created_by, 1, ?3, ?4 FROM item
+               JOIN household_person ON household_person.household_id = item.household_id
+                 AND person_id = created_by
+               WHERE item.id = ?2 AND only_for IS NULL AND created_by <> ?4
+             ON CONFLICT DO UPDATE SET value = 1`,
+          ).run(given, old, at.toISOString(), person.id);
+        }
+        return added;
       });
       return answer(request, reply, found);
     },
@@ -597,14 +614,14 @@ export function registerRoutines(
       const { person, household } = acting(request);
       const own = [meaning(request, request.params.routineId), household.id];
       const known = transaction(db, () => {
-        const row = db.prepare(`SELECT name, only_for FROM routine WHERE ${OWN}`).get(...own);
+        const row = db.prepare(`SELECT removed_at FROM routine WHERE ${OWN}`).get(...own);
         if (!row) return false;
-        const back = { name: String(row.name), justMe: row.only_for ? (true as const) : undefined };
-        if (routinesOf(db, household, now()).some((other) => clashes(other, back))) return true;
+        const since = String(row.removed_at ?? '');
+        if (backToTwo(db, 'routine', { id: String(own[0]), since }, household, now())) return true;
         db.prepare(
           `UPDATE routine SET removed_at = NULL, removed_by = NULL WHERE ${OWN} AND removed_by = ?`,
         ).run(...own, person.id);
-        partIfSeenApart(db, String(own[0]), todayIn(household.timeZone, now()), now());
+        partIfSeenApart(db, String(own[0]), since, todayIn(household.timeZone, now()), now());
         return true;
       });
       return answer(request, reply, known);

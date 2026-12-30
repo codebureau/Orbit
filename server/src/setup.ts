@@ -3,12 +3,11 @@ import { checkAnswer, LONGEST_ORDER_DAYS } from '../../shared/src/answers.ts';
 import type { ApiError } from '../../shared/src/api.ts';
 import { MOST_HALVES } from '../../shared/src/counting.ts';
 import { todayIn } from '../../shared/src/dates.ts';
-import { clashes } from '../../shared/src/pairs.ts';
 import { acting, body, USE } from './auth.ts';
 import { afterLast, ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
-import { wouldClash } from './finished.ts';
-import { isHere, itemsOf } from './itemsOf.ts';
+import { backToTwo, wouldClash } from './finished.ts';
+import { isHere } from './itemsOf.ts';
 import { partIfSeenApart } from './seen.ts';
 
 const HOUSE_ITEM = 'id = ? AND household_id = ?';
@@ -153,14 +152,14 @@ export function registerSetup(
     const { person, household } = acting(request);
     const own = [meaning(request, request.params.itemId), household.id];
     const known = transaction(db, () => {
-      const item = db.prepare(`SELECT name, only_for FROM item WHERE ${HOUSE_ITEM}`).get(...own);
+      const item = db.prepare(`SELECT removed_at FROM item WHERE ${HOUSE_ITEM}`).get(...own);
       if (!item) return false;
-      const back = { name: String(item.name), justMe: item.only_for ? (true as const) : undefined };
-      if (itemsOf(db, household, now()).some((other) => clashes(other, back))) return true;
+      const since = String(item.removed_at ?? '');
+      if (backToTwo(db, 'item', { id: String(own[0]), since }, household, now())) return true;
       db.prepare(
         `UPDATE item SET removed_at = NULL, removed_by = NULL WHERE ${HOUSE_ITEM} AND removed_by = ?`,
       ).run(...own, person.id);
-      partIfSeenApart(db, String(own[0]), todayIn(household.timeZone, now()), now());
+      partIfSeenApart(db, String(own[0]), since, todayIn(household.timeZone, now()), now());
       return true;
     });
     return answer(request, reply, known);

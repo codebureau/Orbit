@@ -123,7 +123,7 @@ export function itemsOf(
        LEFT JOIN item_order ON item_order.item_id = item.id
          AND item_order.arrived_at IS NULL AND item_order.undone_at IS NULL
        WHERE item.household_id = ? AND item.removed_at IS NULL AND NOT ${FINISHED} AND ${SEEN}
-       ORDER BY item.name COLLATE NOCASE, item.id`,
+       ORDER BY item.name COLLATE NOCASE, item.created_at, item.id`,
     )
     .all(householdId, viewer)
     .filter((row) => row.only_for !== null || sees(String(row.id)))

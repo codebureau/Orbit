@@ -1,6 +1,5 @@
 import type { Everything, Item } from '../../shared/src/api.ts';
 import { sameName } from '../../shared/src/names.ts';
-import { linked } from '../../shared/src/pairs.ts';
 import type { Routine } from '../../shared/src/routines.ts';
 import { topicOf } from '../../shared/src/topics.ts';
 import type { Db } from './db.ts';
@@ -22,17 +21,28 @@ export const seesAll = (db: Db, householdId: string, personId: string): boolean 
 /**
  * Whether a Person sees each thing, apart from what is Just me. If not everything, it is what they added, is
  * Assigned to them, or is Shared with them alone or by its Topic, and all that any of it is linked with.
+ * What they removed themselves they could see, and may want back.
  */
-export function sightOf(db: Db, householdId: string, personId: string, now: Date): Sees {
+export function sightOf(
+  db: Db,
+  householdId: string,
+  personId: string,
+  now: Date,
+  groups = () => groupsOf(db, householdId),
+): Sees {
   if (seesAll(db, householdId, personId)) return everything;
   const since = new Date(now.getTime() - AFTER_DAYS * 86_400_000).toISOString();
-  const own = new Set(
+  const seen = new Set(
     db
       .prepare(
-        `SELECT id FROM item WHERE household_id = ?1 AND created_by = ?2
-         UNION SELECT id FROM routine WHERE household_id = ?1 AND (created_by = ?2 OR assigned = ?2)
+        `SELECT id FROM item WHERE household_id = ?1 AND (created_by = ?2 OR removed_by = ?2)
+         UNION SELECT id FROM routine
+           WHERE household_id = ?1 AND (created_by = ?2 OR assigned = ?2 OR removed_by = ?2)
          UNION SELECT coalesce(item_id, routine_id) FROM shared_with WHERE person_id = ?2 AND value = 1
-         UNION SELECT routine_id FROM routine_turn WHERE assigned = ?2 AND on_date >= substr(?3, 1, 10)
+         UNION SELECT turn.routine_id FROM routine_turn AS turn
+           LEFT JOIN routine_once AS moved USING (routine_id, on_date)
+           WHERE assigned = ?2
+             AND max(turn.on_date, coalesce(to_date, turn.on_date)) >= substr(?3, 1, 10)
          UNION SELECT item_id FROM item_answer WHERE question = 'assigned' AND value = ?2
          UNION SELECT item_id FROM item_answer AS said WHERE question = 'assignedOnce' AND value = ?2
            AND NOT EXISTS (SELECT 1 FROM item_order WHERE item_id = said.item_id
@@ -45,15 +55,49 @@ export function sightOf(db: Db, householdId: string, personId: string, now: Date
     .prepare('SELECT topic FROM topic_shared WHERE household_id = ? AND person_id = ?')
     .all(householdId, personId)
     .map(({ topic }) => String(topic));
-  const all = outline(db, householdId);
-  const seen = new Set(own);
-  for (const thing of [...all.items, ...all.routines]) {
-    const topic = topicOf(thing, all);
-    const shared = topic && topics.some((one) => sameName(one, topic));
-    if (!own.has(thing.id) && !shared) continue;
-    for (const { id } of linked(thing, all)) seen.add(id);
+  for (const { ids, topics: its } of groups()) {
+    const shared = its.some((topic) => topics.some((one) => sameName(one, topic)));
+    if (shared || ids.some((id) => seen.has(id))) for (const id of ids) seen.add(id);
   }
   return (id) => seen.has(id);
+}
+
+/** Those that are linked, however far apart, and every Topic any of them has. */
+interface Group {
+  ids: string[];
+  topics: string[];
+}
+
+/** Everything, each with all it is linked with. Asked of every request, so nothing is compared with all the rest. */
+function groupsOf(db: Db, householdId: string): Group[] {
+  const { items, routines } = outline(db, householdId);
+  const beside = new Map<string, (Item | Routine)[]>();
+  const put = (id: string, one: Item | Routine) =>
+    beside.get(id)?.push(one) ?? beside.set(id, [one]);
+  const itemsById = new Map(items.map((item) => [item.id, item]));
+  for (const routine of routines) {
+    for (const { itemId } of routine.portions ?? []) {
+      const item = itemsById.get(itemId);
+      if (!item) continue;
+      put(itemId, routine);
+      put(routine.id, item);
+    }
+  }
+  const done = new Set<string>();
+  return [...items, ...routines].flatMap((first) => {
+    if (done.has(first.id)) return [];
+    const group = new Set<Item | Routine>([first]);
+    // What is added on the way is gone through too.
+    for (const one of group) for (const other of beside.get(one.id) ?? []) group.add(other);
+    for (const { id } of group) done.add(id);
+    const those = [...group];
+    const all: Everything = {
+      items: those.filter((one): one is Item => !('parts' in one)),
+      routines: those.filter((one): one is Routine => 'parts' in one),
+    };
+    const topics = those.flatMap((one) => topicOf(one, all) ?? []);
+    return [{ ids: those.map(({ id }) => id), topics: [...new Set(topics)] }];
+  });
 }
 
 /** Everything that hasn't been removed: only what each is to do with, and what uses what. */
@@ -95,12 +139,17 @@ function outline(db: Db, householdId: string): Everything {
 
 /** For each thing, who it is Shared with alone, and which of those who don't see everything see it. */
 export function sharedAmong(db: Db, householdId: string, now: Date) {
+  let known: Group[] | undefined;
+  const groups = () => {
+    known ??= groupsOf(db, householdId);
+    return known;
+  };
   const some = db
     .prepare('SELECT person_id FROM household_person WHERE household_id = ? AND sees_all = 0')
     .all(householdId)
     .map(({ person_id }) => ({
       id: String(person_id),
-      sees: sightOf(db, householdId, String(person_id), now),
+      sees: sightOf(db, householdId, String(person_id), now, groups),
     }));
   if (some.length === 0) return () => ({});
   const alone = db

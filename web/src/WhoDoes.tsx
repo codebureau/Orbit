@@ -254,8 +254,8 @@ function SharedAsk({
       )}
       {anyway.length > 0 && (
         <p className="hint">
-          {names} {anyway.length > 1 ? 'see' : 'sees'} it too: they added it, it is theirs to do, or
-          its Topic is shared with them.
+          {names} {anyway.length > 1 ? 'see' : 'sees'} it too: they added it, it is theirs to do,
+          its Topic is shared with them, or the same goes for something it is linked with.
         </p>
       )}
     </>
@@ -309,7 +309,7 @@ export const everyone = ({ people = [] }: Everything, me: string) =>
     ? 'Everyone who sees everything'
     : 'Everyone';
 
-/** Who sees something that isn't Just me, by name only if some don't see everything. */
+/** Who sees something that isn't Just me. Not by name, as a longer line would move what is asked below it. */
 function seenNow({ seenBy }: Item | Routine, all: Everything, me: string): string {
   const { people = [] } = all;
   // Not known to someone who doesn't see everything themselves.
@@ -317,8 +317,7 @@ function seenNow({ seenBy }: Item | Routine, all: Everything, me: string): strin
   if (people.every(({ id, seesSome }) => !seesSome || seenBy.includes(id))) {
     return 'everyone';
   }
-  const not = people.filter(({ id, seesSome }) => seesSome && !seenBy.includes(id));
-  return `everyone but ${not.map(({ name }) => name).join(' and ')}`;
+  return 'not everyone';
 }
 
 const lower = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);

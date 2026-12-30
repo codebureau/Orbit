@@ -3,7 +3,7 @@ import type { Everything, Item, Person } from './api.ts';
 import { changesFrom, countOn, inUse, type Portion, usesOf } from './counting.ts';
 import { type DateOnly, todayIn } from './dates.ts';
 import { stillMatters } from './heldUp.ts';
-import { cleanName } from './names.ts';
+import { cleanName, sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
 import { clashes, linked, named } from './pairs.ts';
 import { type Facts, latest, type Past, type SaidFact } from './past.ts';
@@ -233,7 +233,9 @@ function applyFix(
     const name = fix.kind === 'rename' && cleanName(fix.name);
     const own = all.find(({ id }) => id === about);
     const used =
-      name && all.some((one) => one.id !== about && clashes(one, { name, justMe: own?.justMe }));
+      name &&
+      !sameName(name, own?.name ?? '') &&
+      all.some((one) => one.id !== about && clashes(one, { name, justMe: own?.justMe }));
     return name && !used ? all.map((one) => (one.id === about ? { ...one, name } : one)) : all;
   };
   return joined({

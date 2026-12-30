@@ -384,3 +384,166 @@ test('no longer theirs to see before they could be told of it, they aren’t', a
     'Sam ordered Soap',
   ]);
 });
+
+const HOUR = 3_600_000;
+const later = (ms: number) => {
+  clock = new Date(clock.getTime() + ms);
+};
+
+test('just this once and then moved, it is theirs until a week after the day it moved to', async () => {
+  const id = uuid();
+  await ok('POST', '/routines', alex, { id, name: 'Window clean', ago: 0 });
+  await ok('PUT', `/routines/${id}/parts/${uuid()}`, alex, {
+    version: uuid(),
+    name: null,
+    every: 12,
+    unit: 'week',
+    startsOn: '2026-03-05',
+    ago: 0,
+  });
+  await ok('PUT', `/routines/${id}/reminder`, alex, { daysBefore: 0, at: '09:00', ago: 0 });
+  await ok('PUT', `/routines/${id}/assigned/2026-03-05`, alex, { value: kimsId, ago: 0 });
+  await ok('PUT', `/routines/${id}/once/2026-03-05`, alex, {
+    to: '2026-03-25',
+    parts: null,
+    ago: 0,
+  });
+  clock = sydney('2026-03-24', '12:00');
+  expect(await kimSees()).toEqual(['Window clean']);
+  // Given over two weeks before, it is still only theirs.
+  expect(await at('2026-03-25', '09:00')).toEqual(['kim: Window clean: today']);
+  clock = sydney('2026-03-31', '12:00');
+  expect(await kimSees()).toEqual(['Window clean']);
+  clock = sydney('2026-04-03', '12:00');
+  expect(await kimSees()).toEqual([]);
+});
+
+test('Shared, or no longer, while one half was gone, bringing it back doesn’t say so of the other', async () => {
+  const [food, fern] = [await track('Fern food'), await routine('Fern feeding')];
+  await uses(fern, food);
+  await share('routines', fern);
+  const gone = async (what: string, method: 'PUT' | 'DELETE') => {
+    later(HOUR);
+    await ok(method, `/${what}/removed`, alex, method === 'PUT' ? { ago: 0 } : undefined);
+    later(HOUR);
+  };
+  // Nothing said meanwhile, so nothing changes.
+  await gone(`routines/${fern}`, 'PUT');
+  await gone(`routines/${fern}`, 'DELETE');
+  expect(await kimSees()).toEqual(['Fern feeding', 'Fern food']);
+
+  await gone(`routines/${fern}`, 'PUT');
+  await share('items', food, false);
+  await gone(`routines/${fern}`, 'DELETE');
+  expect(await kimSees()).toEqual(['Fern feeding']);
+  await share('routines', fern, false);
+  await uses(fern, food);
+  await gone(`items/${food}`, 'PUT');
+  await share('routines', fern);
+  await gone(`items/${food}`, 'DELETE');
+  expect(await kimSees()).toEqual(['Fern feeding']);
+});
+
+test('what it used to use isn’t told, not even that there was something', async () => {
+  const [food, fern] = [await track('Fern food'), await routine('Fern feeding')];
+  const portion = uuid();
+  const said = { version: uuid(), name: 'First fern', itemId: food, halves: 2, ago: 0 };
+  await ok('PUT', `/routines/${fern}/portions/${portion}`, alex, said);
+  clock = sydney('2026-03-05', '09:00');
+  await ok('POST', `/routines/${fern}/done`, alex, { id: uuid(), on: '2026-03-05', ago: 0 });
+  clock = sydney('2026-03-06', '09:00');
+  await ok('DELETE', `/routines/${fern}/portions/${portion}`, alex, { ago: 0 });
+  await share('routines', fern);
+  expect(JSON.stringify(await everything())).toContain('First fern');
+  const text = JSON.stringify(await everything(kim));
+  expect(text).toContain('Fern feeding');
+  for (const hidden of ['First fern', food]) expect(text).not.toContain(hidden);
+});
+
+test('what they remove themselves they can bring back, however it was theirs to see', async () => {
+  const tea = await track('Tea');
+  await topic('items', tea, 'Kitchen');
+  await ok('PUT', `/people/${kimsId}/topics`, alex, { topic: 'Kitchen', value: true });
+  // Sent again, as the first answer may be lost.
+  for (let time = 0; time < 2; time++) await ok('PUT', `/items/${tea}/removed`, kim, { ago: 0 });
+  await ok('DELETE', `/items/${tea}/removed`, kim);
+  expect(await kimSees()).toEqual(['Tea']);
+  await ok('PUT', `/people/${kimsId}/topics`, alex, { topic: 'Kitchen', value: false });
+  expect(await kimSees()).toEqual([]);
+});
+
+test('what turns out to be a Routine is still seen by whoever saw it', async () => {
+  const [shared, added] = [await track('Window clean'), await track('Gutter clean', kim)];
+  await share('items', shared);
+  for (const [name, insteadOf] of [
+    ['Window clean', shared],
+    ['Gutter clean', added],
+  ] as const) {
+    await ok('POST', '/routines', alex, { id: uuid(), name, insteadOf, ago: 0 });
+  }
+  expect((await everything(kim)).routines.map(({ name }) => name)).toEqual([
+    'Gutter clean',
+    'Window clean',
+  ]);
+});
+
+test('one of two of a name can be removed and brought back, renamed and named again', async () => {
+  const [tea] = [await track('Tea'), await track('Tea', kim)];
+  later(HOUR);
+  await ok('PUT', `/items/${tea}/removed`, alex, { ago: 0 });
+  await ok('DELETE', `/items/${tea}/removed`, alex);
+  expect(names(await everything())).toEqual(['Tea', 'Tea']);
+  await ok('PUT', `/items/${tea}/removed`, alex, { ago: 0 });
+  const fix = (about: string, what: object, fixId = uuid()) =>
+    call('PUT', `/fixes/${fixId}`, alex, { about, fix: what, ago: 0 });
+  later(HOUR);
+  expect((await fix(tea, { kind: 'bringBack' })).statusCode).toBe(200);
+  expect((await fix(tea, { kind: 'rename', name: 'tea' })).statusCode).toBe(200);
+  const renamed = uuid();
+  later(HOUR);
+  expect((await fix(tea, { kind: 'rename', name: 'Mint tea' }, renamed)).statusCode).toBe(200);
+  await ok('DELETE', `/fixes/${renamed}`, alex, { ago: 0 });
+  expect(names(await everything())).toEqual(['Tea', 'tea']);
+  // One added since still stands in its way.
+  await ok('PUT', `/items/${tea}/removed`, alex, { ago: 0 });
+  later(HOUR);
+  const sams = (await everything()).items[0]?.id;
+  await ok('PUT', `/items/${sams}/removed`, alex, { ago: 0 });
+  later(HOUR);
+  await track('Tea');
+  expect((await fix(tea, { kind: 'bringBack' })).json().error).toBe('name_used');
+});
+
+test('only someone who sees everything says who else sees something', async () => {
+  const tea = await track('Tea', kim);
+  expect((await share('items', tea, true, kim)).json().error).toBe('cannot_change');
+});
+
+test('Shared before it was marked Just me but sent after, it isn’t Shared', async () => {
+  const tea = await track('Tea');
+  later(HOUR);
+  await justMe('items', tea);
+  await justMe('items', tea, false);
+  await share('items', tea, true, alex, 600);
+  expect(await kimSees()).toEqual([]);
+  await share('items', tea);
+  expect(await kimSees()).toEqual(['Tea']);
+});
+
+test('a Topic stops being Shared whatever its capitals', async () => {
+  await topic('items', await track('Tea'), 'Café');
+  await ok('PUT', `/people/${kimsId}/topics`, alex, { topic: 'Café', value: true });
+  expect(await kimSees()).toEqual(['Tea']);
+  await ok('PUT', `/people/${kimsId}/topics`, alex, { topic: 'CAFÉ', value: false });
+  expect(await kimSees()).toEqual([]);
+});
+
+test('Shared with them again, they are reminded again', async () => {
+  const bins = await routine('Bins');
+  await share('routines', bins);
+  await at('2026-03-04', '19:00');
+  await share('routines', bins, false);
+  expect(await at('2026-03-04', '19:05')).toEqual(['kim: No longer due']);
+  await share('routines', bins);
+  expect(await at('2026-03-04', '19:10')).toEqual(['kim: Bins: tomorrow']);
+});

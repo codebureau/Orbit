@@ -200,6 +200,7 @@ test('said to be only once again by someone else, it stays done', async () => {
 test('its name is free once done, and undoing never makes two of one name', async () => {
   const id = randomUUID();
   await finish(id);
+  later(60);
   const again = await oneOff('fix the gate latch', 'any');
   expect(await undo(id)).toMatchObject([{ id: again }]);
   expect(await happened()).toHaveLength(1);
@@ -209,6 +210,7 @@ test('the same is so of a booking', async () => {
   const id = randomUUID();
   await book(id);
   await arrive(id);
+  later(60);
   const again = await oneOff('Fix the gate latch', 'any');
   expect(await unarrive(id)).toMatchObject([{ id: again }]);
   expect(await happened()).toMatchObject([{ id, arrived: true }]);
@@ -311,6 +313,7 @@ test('no way of bringing it back makes two of one name', async () => {
   await items('POST', `/items/${latch}/running-low`, { id: lowId, ago: 0 });
   await items('PUT', `/running-low/${lowId}/got-it`, { ago: 0 });
   // Its name is free, even for something being renamed.
+  later(60);
   const other = await oneOff('Mend the gate', 'any');
   const rename = { about: other, fix: { kind: 'rename', name: 'Fix the gate latch' }, ago: 0 };
   expect(await items('PUT', `/fixes/${randomUUID()}`, rename)).toMatchObject([{ id: other }]);

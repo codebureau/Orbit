@@ -277,7 +277,9 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     const { id: about, justMe } = thing;
     const name = cleanName(given);
     if (!name) return 'That needs a name.';
-    if (others.some((other) => other.id !== about && clashes(other, { name, justMe }))) {
+    // It may be one of two already, if not everyone sees both.
+    const same = sameName(name, thing.name);
+    if (!same && others.some((other) => other.id !== about && clashes(other, { name, justMe }))) {
       return 'Something else already has that name.';
     }
     setRefused(undefined);
@@ -1491,9 +1493,11 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           }}
           problem={refusedAbout(shownRoutine.id)}
           onRename={(name) => {
-            const same = routines.some(
-              (one) => one.id !== shownRoutine.id && clashes(one, { ...shownRoutine, name }),
-            );
+            const same =
+              !sameName(name, shownRoutine.name) &&
+              routines.some(
+                (one) => one.id !== shownRoutine.id && clashes(one, { ...shownRoutine, name }),
+              );
             if (!same && cleanName(name)) keepRoutine(shownRoutine);
             return rename(shownRoutine, routines, name);
           }}

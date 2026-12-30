@@ -25,11 +25,14 @@ export function routinesOf(
     .all(householdId, since);
   const portions = db
     .prepare(
-      `SELECT * FROM routine_portion WHERE ${own}
+      `SELECT *, (SELECT only_for FROM item WHERE id = item_id) AS only_for
+       FROM routine_portion WHERE ${own}
          AND item_id IN (SELECT id FROM item WHERE ${SEEN}) AND (until_on IS NULL OR (until_on > ? AND until_on > from_on))
        ORDER BY rowid`,
     )
-    .all(householdId, viewer, since);
+    .all(householdId, viewer, since)
+    // Nor what only used to be used, by its id.
+    .filter((row) => row.only_for !== null || sees(String(row.item_id)));
   const once = db
     .prepare(
       `SELECT * FROM routine_once WHERE ${own} AND max(on_date, to_date) >= ? ORDER BY on_date`,
@@ -49,7 +52,11 @@ export function routinesOf(
     .all(householdId, since);
   const turns = db
     .prepare(
-      `SELECT * FROM routine_turn WHERE ${own} AND assigned IS NOT NULL AND on_date >= ?
+      // One moved to later is still for whoever it was given to.
+      `SELECT * FROM routine_turn WHERE ${own} AND assigned IS NOT NULL
+         AND max(on_date, coalesce((SELECT to_date FROM routine_once AS moved
+           WHERE moved.routine_id = routine_turn.routine_id
+             AND moved.on_date = routine_turn.on_date), on_date)) >= ?
        ORDER BY on_date`,
     )
     .all(householdId, since);
@@ -71,7 +78,7 @@ export function routinesOf(
   return db
     .prepare(
       `SELECT * FROM routine WHERE household_id = ? AND removed_at IS NULL AND ${SEEN}
-       ORDER BY name COLLATE NOCASE, id`,
+       ORDER BY name COLLATE NOCASE, created_at, id`,
     )
     .all(householdId, viewer)
     .filter((row) => row.only_for !== null || sees(String(row.id)))
