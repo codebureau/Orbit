@@ -36,12 +36,14 @@ async function call<T>(
   body?: object,
   personId?: string,
   giveUp = GIVE_UP_MS,
+  justMe?: true,
 ): Promise<T> {
   const response = await fetch(url, {
     method,
     headers: {
       ...(body && { 'Content-Type': 'application/json' }),
       ...(personId && { 'Orbit-Person': personId, 'Orbit-Answer': 'everything' }),
+      ...(justMe && { 'Orbit-Just-Me': 'yes' }),
     },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(giveUp),
@@ -85,6 +87,8 @@ export const setUp = (details: { code: string; personName: string; householdName
 export interface Asking {
   personId: string;
   householdId: string;
+  /** The server refuses if everyone sees what this is about. */
+  justMe?: true;
 }
 
 async function ask(asking: Asking, path: string, method?: string, body?: object, giveUp?: number) {
@@ -95,6 +99,7 @@ async function ask(asking: Asking, path: string, method?: string, body?: object,
     body,
     asking.personId,
     giveUp,
+    asking.justMe,
   );
   // A server from before Routines answers with only the Items.
   return Array.isArray(answer) ? { items: answer, routines: [] } : answer;
@@ -205,7 +210,8 @@ function sendRoutineChange(send: Sending, change: RoutineChange, ago: number) {
 
 /** Sends one change. Answers with everything as it now is. */
 export function sendChange(asking: Asking, change: Change): Promise<Everything> {
-  const send: Sending = (method, path, body) => ask(asking, path, method, body);
+  const from = { ...asking, justMe: change.private };
+  const send: Sending = (method, path, body) => ask(from, path, method, body);
   const ago = since(change.at);
   if ('fixId' in change) {
     const path = `/fixes/${change.fixId}`;
@@ -359,6 +365,9 @@ export function explain(error: unknown): string {
   }
   if (reason === 'others_too') {
     return 'Someone else has recorded something about that, so everyone still sees it.';
+  }
+  if (reason === 'seen_by_all') {
+    return 'Everyone sees that now, so what you said about it since was not sent.';
   }
   if (reason === 'seen_apart') {
     return 'One of those is just for you and the other isn’t, so they can’t go together.';

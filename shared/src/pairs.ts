@@ -40,6 +40,25 @@ export function linked(thing: Item | Routine, { items, routines }: Everything): 
 export const seenTogether = (one: Pick<Item, 'justMe'>, other: Pick<Item, 'justMe'>) =>
   Boolean(one.justMe) === Boolean(other.justMe);
 
+/**
+ * What someone means by a name. What is only theirs is never taken for what everyone sees, or what they
+ * said of it next would be said to everyone. The other way round nothing gets out.
+ */
+export function named<T extends Pick<Item, 'name' | 'justMe'>>(
+  things: T[],
+  name: string,
+  justMe = false,
+): T | undefined {
+  const those = things.filter((one) => sameName(one.name, name));
+  return those.find((one) => Boolean(one.justMe) === justMe) ?? (justMe ? undefined : those[0]);
+}
+
+/** Whether the same people would see two of one name. */
+export const clashes = (
+  one: Pick<Item, 'name' | 'justMe'>,
+  other: Pick<Item, 'name' | 'justMe'>,
+): boolean => sameName(one.name, other.name) && seenTogether(one, other);
+
 /** Whether it is set up enough to come round. */
 export const comesRound = ({ parts }: Pick<Routine, 'parts'>) => parts.some(({ until }) => !until);
 

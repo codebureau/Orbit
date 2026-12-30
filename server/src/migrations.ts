@@ -476,6 +476,8 @@ export const migrations: readonly string[] = [
   ALTER TABLE routine ADD COLUMN only_for TEXT REFERENCES person (id);
   ALTER TABLE routine ADD COLUMN only_for_set_at TEXT;
   ALTER TABLE routine ADD COLUMN only_for_set_by TEXT REFERENCES person (id);
+  -- Whose id it was. Not known for those from before.
+  ALTER TABLE same_as ADD COLUMN said_by TEXT REFERENCES person (id);
   `,
   // 31: who has left, and the devices they had, so that what only they saw is there if they come back
   `

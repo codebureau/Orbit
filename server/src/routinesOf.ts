@@ -23,10 +23,11 @@ export function routinesOf(
     .all(householdId, since);
   const portions = db
     .prepare(
-      `SELECT * FROM routine_portion WHERE ${own} AND (until_on IS NULL OR (until_on > ? AND until_on > from_on))
+      `SELECT * FROM routine_portion WHERE ${own}
+         AND item_id IN (SELECT id FROM item WHERE ${SEEN}) AND (until_on IS NULL OR (until_on > ? AND until_on > from_on))
        ORDER BY rowid`,
     )
-    .all(householdId, since);
+    .all(householdId, viewer, since);
   const once = db
     .prepare(
       `SELECT * FROM routine_once WHERE ${own} AND max(on_date, to_date) >= ? ORDER BY on_date`,

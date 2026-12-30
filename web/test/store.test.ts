@@ -22,7 +22,7 @@ const report = { kind: 'report', itemId: 'tea', lowId: 'low' } as const;
 const gotIt = { kind: 'gotIt', itemId: 'tea', lowId: 'low' } as const;
 
 type Answer = { status: number; body: unknown } | 'lost';
-let sent: { method: string; path: string; body?: Record<string, unknown> }[];
+let sent: { method: string; path: string; body?: Record<string, unknown>; justMe: boolean }[];
 let answer: (method: string, path: string) => Answer | Promise<Answer>;
 const fine = (): Answer => ({ status: 200, body: [tea] });
 
@@ -39,7 +39,12 @@ beforeEach(() => {
   answer = fine;
   vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
     const method = init.method ?? 'GET';
-    sent.push({ method, path, body: init.body ? JSON.parse(String(init.body)) : undefined });
+    sent.push({
+      method,
+      path,
+      body: init.body ? JSON.parse(String(init.body)) : undefined,
+      justMe: new Headers(init.headers).has('Orbit-Just-Me'),
+    });
     const reply = await answer(method, path);
     if (reply === 'lost') throw new TypeError('Failed to fetch');
     return new Response(JSON.stringify(reply.body), { status: reply.status });
@@ -124,6 +129,48 @@ test('a refused change is dropped and explained, and the rest still go', async (
     expect.objectContaining({ kind: 'report' }),
   );
   expect(store.view()).toEqual({ items: [tea], routines: [], waiting: [], problem: undefined });
+});
+
+test('what is said of something once it is Just me says so, in case that is refused', async () => {
+  const store = new Store(alex, home);
+  await store.sync();
+  lose();
+  const note = (value: string) =>
+    store.do({ kind: 'answer', itemId: 'tea', question: 'note', value });
+  note('Two boxes');
+  store.do({ kind: 'justMe', itemId: 'tea', value: true });
+  note('A hamper');
+  store.do({ kind: 'justMe', itemId: 'tea', value: false });
+  note('Three boxes');
+  store.do({ kind: 'track', itemId: 'foil', name: 'Foil', justMe: true });
+  store.do({ kind: 'answer', itemId: 'foil', question: 'kind', value: 'buy' });
+  await store.sync();
+  sent = [];
+  const refused = vi.fn();
+  store.onRefused = refused;
+  answer = (method, path) => {
+    if (method === 'GET') return fine();
+    const last = sent.at(-1);
+    if (last?.body?.value === true) return { status: 400, body: { error: 'others_too' } };
+    const seen = last?.justMe && path.includes('/tea/');
+    return seen ? { status: 400, body: { error: 'seen_by_all' } } : fine();
+  };
+  await store.sync();
+  const those = changes().map(({ body, justMe }) => [body?.value ?? body?.name, justMe]);
+  expect(those).toEqual([
+    ['Two boxes', false],
+    [true, false],
+    ['A hamper', true],
+    [false, false],
+    ['Three boxes', false],
+    ['Foil', false],
+    ['buy', true],
+  ]);
+  expect(refused).toHaveBeenLastCalledWith(
+    expect.stringContaining('what you said about it since was not sent'),
+    expect.anything(),
+  );
+  expect(store.view().waiting).toEqual([]);
 });
 
 test('something done while another is being sent is sent next, and never lost', async () => {

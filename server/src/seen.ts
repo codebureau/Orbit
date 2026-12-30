@@ -10,12 +10,12 @@ export type Home = Pick<Household, 'id' | 'timeZone'> & { viewer: string };
 export const SEEN = '(only_for IS NULL OR only_for = ?)';
 
 /**
- * Whether any of these ids is of something someone else marked Just me, or of anything recorded about
- * it. Asked of every request, so that no address has to remember to.
+ * Who sees each thing that any of these ids is of, or is of anything recorded about: one Person, or null
+ * for everyone. Asked of every request, so that no address has to remember to.
  */
-export function isHidden(db: Db, personId: string, ids: string[]): boolean {
-  if (ids.length === 0) return false;
-  const row = db
+export function whoSees(db: Db, ids: string[]): (string | null)[] {
+  if (ids.length === 0) return [];
+  return db
     .prepare(
       `WITH given (id) AS (SELECT value FROM json_each(?1)),
          -- What each stands for, if someone had done the same thing, and what a correction is about.
@@ -34,12 +34,11 @@ export function isHidden(db: Db, personId: string, ids: string[]): boolean {
            UNION SELECT routine_id FROM routine_away WHERE id IN (SELECT id FROM meant)
            UNION SELECT routine_id FROM routine_part WHERE version IN (SELECT id FROM meant)
            UNION SELECT routine_id FROM routine_portion WHERE version IN (SELECT id FROM meant))
-       SELECT 1 FROM (
-         SELECT id, only_for FROM item UNION ALL SELECT id, only_for FROM routine)
-       WHERE only_for <> ?2 AND id IN (SELECT id FROM things)`,
+       SELECT only_for FROM item WHERE id IN (SELECT id FROM things)
+       UNION SELECT only_for FROM routine WHERE id IN (SELECT id FROM things)`,
     )
-    .get(JSON.stringify(ids), personId);
-  return row !== undefined;
+    .all(JSON.stringify(ids))
+    .map(({ only_for }) => (only_for === null ? null : String(only_for)));
 }
 
 /** No id is longer, so there is no need to look through a photo. */
@@ -71,17 +70,21 @@ export function usedByOthers(db: Db, householdId: string, personId: string): Set
            WHERE undone_at IS NULL AND value IS NOT NULL AND ${by('set_by')}
          UNION SELECT item_id FROM supply_check WHERE undone_at IS NULL AND ${by('said_by')}
          UNION SELECT item_id FROM held_up WHERE undone_at IS NULL AND ${by('said_by')}
-         UNION SELECT id FROM routine WHERE ${by(
-           'created_by',
-           'remind_set_by',
-           'cut_off_set_by',
-           'note_set_by',
-           'topic_set_by',
-           'assigned_set_by',
-           'tell_set_by',
-         )}
-         UNION SELECT routine_id FROM routine_part WHERE ${by('set_by')}
-         UNION SELECT routine_id FROM routine_portion WHERE ${by('set_by')}
+         UNION SELECT id FROM routine WHERE ${by('created_by')}
+           OR (remind_days_before IS NOT NULL AND ${by('remind_set_by')})
+           OR (cut_off IS NOT NULL AND ${by('cut_off_set_by')})
+           OR (note IS NOT NULL AND ${by('note_set_by')})
+           OR (topic IS NOT NULL AND ${by('topic_set_by')})
+           OR (assigned IS NOT NULL AND ${by('assigned_set_by')})
+           OR (tell_at IS NOT NULL AND ${by('tell_set_by')})
+         UNION SELECT routine_id FROM routine_part WHERE ${by('set_by', 'ended_by')}
+         UNION SELECT routine_id FROM routine_portion WHERE ${by('set_by', 'ended_by')}
+         -- They did the same as was already done: added it, said it was low, ordered it, or said it was done.
+         UNION SELECT coalesce(low.item_id, item_order.item_id, done.routine_id, real_id) FROM same_as
+           LEFT JOIN running_low AS low ON low.id = real_id
+           LEFT JOIN item_order ON item_order.id = real_id
+           LEFT JOIN routine_done AS done ON done.id = real_id
+           WHERE withdrawn = 0 AND ${by('said_by')}
          UNION SELECT routine_id FROM routine_once WHERE ${by('set_by')}
          UNION SELECT routine_id FROM routine_turn WHERE assigned IS NOT NULL AND ${by('set_by')}
          UNION SELECT routine_id FROM routine_done WHERE undone_at IS NULL AND ${by('done_by')}

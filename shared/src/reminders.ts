@@ -307,7 +307,10 @@ export function noLongerNeeded(routine: Routine, on: DateOnly, clock: Clock): Me
 }
 
 /** For one that has been removed, or moved to another day. */
-export const notDue = (name: string): Message => ({ title: `${name}: no longer due`, body: '' });
+export const notDue = (name: string): Message => ({
+  title: name ? `${name}: no longer due` : 'No longer due',
+  body: '',
+});
 
 /** For whoever was reminded before someone else took it on. */
 export const takenOn = (name: string, by: string): Message => ({

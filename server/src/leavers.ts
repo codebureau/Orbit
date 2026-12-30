@@ -12,13 +12,10 @@ const keptSince = (now: Date) => new Date(now.getTime() - KEPT_DAYS * 86_400_000
  * has yet to take them out. Does nothing for someone who has already gone, so the days don't start again.
  */
 export function noteLeaving(db: Db, householdId: string, personId: string, now: Date): void {
-  const noted = db
-    .prepare(
-      `INSERT OR REPLACE INTO leaver (household_id, person_id, left_at)
+  db.prepare(
+    `INSERT OR REPLACE INTO leaver (household_id, person_id, left_at)
        SELECT household_id, person_id, ? FROM household_person WHERE household_id = ? AND person_id = ?`,
-    )
-    .run(now.toISOString(), householdId, personId);
-  if (noted.changes === 0) return;
+  ).run(now.toISOString(), householdId, personId);
   db.prepare(
     `INSERT OR REPLACE INTO leaver_device (token_hash, person_id, left_at)
      SELECT token_hash, person_id, ? FROM device WHERE person_id = ?`,

@@ -8,6 +8,10 @@ test.use({ serviceWorkers: 'block', viewport: { width: 320, height: 720 } });
 
 const card = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 const sheet = (page: Page) => page.getByRole('dialog');
+const day = (from: number) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(
+    new Date(Date.now() + from * 24 * 60 * 60 * 1000),
+  );
 /** Two taps in one place are taken as one, so each waits. */
 const pause = (page: Page) => page.waitForTimeout(450);
 const homeOf = async (page: Page) => {
@@ -180,7 +184,7 @@ test('someone leaving can share what only they saw, and has the rest again if th
   await expect(ribbon).toHaveAttribute('aria-pressed', 'false');
   await ribbon.click();
   await expect(ribbon).toHaveAttribute('aria-pressed', 'true');
-  await sheet(phone).getByText('is kept for 30 days').scrollIntoViewIfNeeded();
+  await sheet(phone).getByText('for 30 days, then deleted').scrollIntoViewIfNeeded();
   await phone.screenshot({ path: info.outputPath('leaving.png'), animations: 'disabled' });
   await sheet(phone).getByRole('button', { name: 'Leave', exact: true }).click();
   await expect(phone.getByRole('heading', { name: 'Sign in this device' })).toBeVisible();
@@ -215,11 +219,66 @@ test('removing someone says what goes with them, whether or not there is any', a
   await sheet(page).getByRole('button', { name: 'Remove from Sample House' }).click();
   await expect(sheet(page).getByText('Anything they marked Just me')).toBeVisible();
   await expect(sheet(page).getByText('Share any of these')).toHaveCount(0);
-  await sheet(page).getByText('is kept for 30 days').scrollIntoViewIfNeeded();
+  await sheet(page).getByText('for 30 days, then deleted').scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('removing.png'), animations: 'disabled' });
   await page.addStyleTag({ content: 'html { font-size: 200% }' });
-  await sheet(page).getByText('is kept for 30 days').scrollIntoViewIfNeeded();
+  await sheet(page).getByText('for 30 days, then deleted').scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('removing-large.png'), animations: 'disabled' });
+  await phone.context().close();
+});
+
+test('it stays just for one Person, whatever everyone sees of the same name', async ({
+  page,
+  browser,
+}, info) => {
+  await page.addInitScript(() => Object.assign(globalThis, { BarcodeDetector: undefined }));
+  await page.goto('/');
+  const phone = await samsPhone(page, browser, info);
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Everything/ })).toContainText('0 things');
+  // This phone hasn't heard of what Sam adds.
+  await send(phone, 'POST', '/tracked', { id: randomUUID(), name: 'Ribbon' });
+  await send(phone, 'POST', '/routines', { id: randomUUID(), name: 'Ribbon' });
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await sheet(page).getByLabel('Something to keep track of').fill('Ribbon');
+  await sheet(page).getByRole('button', { name: 'Just me' }).click();
+  await sheet(page).getByRole('button', { name: 'Add', exact: true }).click();
+  await sheet(page).getByRole('button', { name: 'Something I buy' }).click();
+  await expect(sheet(page).getByText('Is it for something done on set days?')).toBeVisible();
+  await pause(page);
+  await sheet(page).getByRole('button', { name: 'Something new' }).click();
+  await pause(page);
+  await sheet(page).getByRole('button', { name: 'Always the same' }).click();
+  await pause(page);
+  await sheet(page).getByRole('button', { name: 'Every month' }).click();
+  await sheet(page).getByLabel('When is it next?').fill(day(20));
+  await sheet(page).getByRole('button', { name: 'Save' }).click();
+  await pause(page);
+  await sheet(page).getByRole('button', { name: 'Close' }).click();
+
+  await openEverything(page);
+  const all = sheet(page).getByRole('button', { name: /^Ribbon/ });
+  await expect(all).toHaveCount(4);
+  await expect(all.filter({ hasText: 'Just me' })).toHaveCount(2);
+  await sheet(page).getByRole('button', { name: 'Close' }).click();
+
+  // Said before the barcode is, it still goes for what that turns out to be.
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await sheet(page).getByRole('button', { name: 'Just me' }).click();
+  await sheet(page).getByRole('button', { name: 'Scan a barcode' }).click();
+  await sheet(page).getByLabel('The number under the bars').fill('2000000000046');
+  await sheet(page).getByRole('button', { name: 'Use it' }).click();
+  await sheet(page)
+    .getByLabel(/What is it|Something else/)
+    .fill('Foil');
+  await sheet(page).getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(await line(page, /^Seen by/)).toContainText(/just me/i);
+
+  const headers = { 'orbit-answer': 'everything' };
+  const seen = await phone.request.get(`${await homeOf(phone)}/items`, { headers });
+  const { items, routines } = await seen.json();
+  expect(items).toMatchObject([{ name: 'Ribbon', kind: null }]);
+  expect(routines).toMatchObject([{ name: 'Ribbon', parts: [] }]);
   await phone.context().close();
 });
 

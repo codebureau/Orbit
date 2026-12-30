@@ -229,10 +229,10 @@ export function PeopleSheet({ person, household, onLeft, onChanged, onClose }: P
                     )}
                     {/* The same words whether or not there is any, as that is theirs alone to know. */}
                     <p>
-                      Anything {self ? 'still' : 'they'} marked Just me is kept for 30 days, where
-                      nobody sees it, then deleted. {self ? 'You get' : 'They get'} it back by
-                      joining again before then, with the same name, on{' '}
-                      {self ? 'this device' : 'a device they use now'}.
+                      Anything {self ? 'still' : 'they'} marked Just me is kept, unseen, for 30
+                      days, then deleted. Joining again on{' '}
+                      {self ? 'this device' : 'a device they use now'}, as{' '}
+                      {self ? person.name : one.name}, brings it back.
                     </p>
                     <div className="row">
                       <button

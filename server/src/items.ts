@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import type { ApiError, Person } from '../../shared/src/api.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { LONGEST_HELD_UP_DAYS, WHY_LENGTH } from '../../shared/src/heldUp.ts';
-import { cleanName, sameName } from '../../shared/src/names.ts';
+import { cleanName } from '../../shared/src/names.ts';
+import { named } from '../../shared/src/pairs.ts';
 import { LONGEST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { acting, adding, body, type Seen, text, USE } from './auth.ts';
 import {
@@ -114,7 +115,7 @@ export function registerItems(
         // A repeat of an earlier request, perhaps after it was removed, must not add it again.
         const seen = db.prepare('SELECT 1 FROM item WHERE id = ? AND household_id = ?');
         if (seen.get(given, who.household.id) || meaning(request, given) !== given) return true;
-        const known = itemsOf(db, who.household, now()).find((item) => sameName(item.name, name));
+        const known = named(itemsOf(db, who.household, now()), name, request.body.justMe);
         if (known) sameAs(given, who.household, known.id);
         return known !== undefined || newItem(who, request.body, name, before(request.body.ago));
       });
@@ -138,7 +139,7 @@ export function registerItems(
         const seen = db.prepare(`SELECT 1 FROM running_low WHERE ${OWN_LOW}`);
         const { lowId } = request.body;
         if (seen.get(lowId, who.household.id) || meaning(request, lowId) !== lowId) return true;
-        const known = itemsOf(db, who.household, now()).find((item) => sameName(item.name, name));
+        const known = named(itemsOf(db, who.household, now()), name, request.body.justMe);
         if (known) sameAs(request.body.id, who.household, known.id);
         if (known) return report(who, request.body.lowId, known.id, false, at);
         const added = newItem(who, request.body, name, at);

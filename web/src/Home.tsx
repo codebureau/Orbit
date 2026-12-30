@@ -8,7 +8,7 @@ import { verb } from '../../shared/src/heldUp.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
 import { orbit, type Planet } from '../../shared/src/orbit.ts';
-import { comesRound, seenTogether, usedBy } from '../../shared/src/pairs.ts';
+import { clashes, comesRound, named, usedBy } from '../../shared/src/pairs.ts';
 import { type SaidFact, suppliers } from '../../shared/src/past.ts';
 import {
   adviseRoutine,
@@ -132,7 +132,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     return Array.isArray(kept) ? kept : [];
   });
   /** What a barcode is being scanned for. */
-  const [scanning, setScanning] = useState<'low' | 'add'>();
+  const [scanning, setScanning] = useState<'low' | 'add' | 'addJustMe'>();
   const [listing, setListing] = useState(false);
   const [compact, setCompact] = useState(() => load('compact') === true);
   /** What was opened from Everything, when closing it goes back there. */
@@ -150,13 +150,13 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   /** The last Item someone here said had arrived. */
   const [cameLast, setCameLast] = useState<string>();
   /** The Item whose sheet is open. */
-  const [about, setAbout] = useState<Pick<Item, 'id' | 'name'>>();
+  const [about, setAbout] = useState<Pick<Item, 'id' | 'name' | 'justMe'>>();
   /** Only its note or photo, from its card. */
   const [only, setOnly] = useState<'note' | 'photo'>();
   /** The Item whose photo is showing. */
   const [seeing, setSeeing] = useState<string>();
   const [aboutRoutine, setAboutRoutine] = useState<
-    Pick<Routine, 'id' | 'name'> & { start?: Start }
+    Pick<Routine, 'id' | 'name' | 'justMe'> & { start?: Start }
   >();
   /** What has happened, to one Item or Routine or to everything. */
   const [history, setHistory] = useState<{ of?: { id: string; name: string } }>();
@@ -266,10 +266,11 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   };
 
   /** Answers with what is wrong with the name, if anything. */
-  function rename(about: string, others: { id: string; name: string }[], given: string) {
+  function rename(thing: Item | Routine, others: (Item | Routine)[], given: string) {
+    const { id: about, justMe } = thing;
     const name = cleanName(given);
     if (!name) return 'That needs a name.';
-    if (others.some((other) => other.id !== about && sameName(other.name, name))) {
+    if (others.some((other) => other.id !== about && clashes(other, { name, justMe }))) {
       return 'Something else already has that name.';
     }
     setRefused(undefined);
@@ -337,7 +338,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
 
   /** Someone typing the name of an Item they already have means that Item. */
   function reportNamed(name: string, code?: string) {
-    const known = items?.find((item) => sameName(item.name, name));
+    const known = named(items ?? [], name);
     if (known) giveBarcode(known, code);
     // It can't run low, but when it needs doing by can be changed.
     if (known && isOneOff(known)) {
@@ -699,7 +700,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     chosen?: Routine,
     on?: string,
   ) {
-    const known = chosen ?? routines.find((one) => sameName(one.name, name));
+    const known = chosen ?? routines.find((one) => clashes(one, { name, justMe }));
     const routineId = known?.id ?? crypto.randomUUID();
     const uses = known && usedBy(itemId, [known]).length > 0;
     // One that uses something else, or only has the same name, is asked about.
@@ -709,11 +710,11 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     setAboutRoutine({
       id: routineId,
       name: known?.name ?? name,
+      ...(justMe && { justMe }),
       ...(!uses && {
         start: {
           on,
           fresh: !known,
-          ...(justMe && { justMe }),
           ...(sure ? { itemId } : { ask: 'uses' }),
         },
       }),
@@ -968,33 +969,34 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     setPlace(undefined);
   }
 
-  /** Something to keep track of that isn't Running low. Naming a known Item means that one. */
-  function track(name: string, code?: string, justMe = false) {
-    const known = items?.find((item) => sameName(item.name, name));
+  /**
+   * Something to keep track of that isn't Running low. Naming a known Item means that one, unless this is
+   * just for them and everyone sees that.
+   */
+  function track(name: string, code?: string, onlyMe = false) {
+    const known = named(items ?? [], name, onlyMe);
+    const justMe = onlyMe ? { justMe: true as const } : {};
     const itemId = known?.id ?? crypto.randomUUID();
     setAdding(false);
-    const routine = routines.find((one) => sameName(one.name, name));
+    const routine = named(routines, name, onlyMe);
     if (routine && !known) return setAboutRoutine(routine);
     if (known) giveBarcode(known, code);
     else {
-      store.do({ kind: 'track', itemId, name: cleanName(name), ...(justMe && { justMe }) });
+      store.do({ kind: 'track', itemId, name: cleanName(name), ...justMe });
       if (code) for (const change of barcodeOf(itemId, code)) store.do(change);
     }
-    setAbout({ id: itemId, name: known?.name ?? cleanName(name) });
+    setAbout(known ?? { id: itemId, name: cleanName(name), ...justMe });
   }
 
   /**
-   * Something a Routine uses. Nothing if that is the name of something that needs doing, which can't be
-   * used up, or of something other people see and this isn't for them, or the other way round.
+   * Something a Routine uses, seen by the same people. Nothing if that is the name of something that needs
+   * doing, which can't be used up.
    */
   function newItem(name: string, routine: Routine): string | undefined {
-    const known = items?.find((item) => sameName(item.name, name));
-    if (known) {
-      const fits = known.kind !== 'service' && seenTogether(known, routine);
-      return fits ? known.id : undefined;
-    }
-    const itemId = crypto.randomUUID();
     const { justMe } = routine;
+    const known = items?.find((item) => clashes(item, { name, justMe }));
+    if (known) return known.kind === 'service' ? undefined : known.id;
+    const itemId = crypto.randomUUID();
     store.do({ kind: 'track', itemId, name: cleanName(name), ...(justMe && { justMe }) });
     store.do({ kind: 'answer', itemId, question: 'kind', value: 'buy' });
     return itemId;
@@ -1073,8 +1075,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   // By name if someone else had just added it: the server keeps theirs.
   const shown =
     about &&
-    (items?.find((item) => item.id === about.id) ??
-      items?.find((item) => sameName(item.name, about.name)));
+    (items?.find((item) => item.id === about.id) ?? named(items ?? [], about.name, about.justMe));
   // Gone, so it mustn't open by itself if it ever comes back.
   if (about && items && !shown) {
     setAbout(undefined);
@@ -1083,11 +1084,11 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   const shownRoutine =
     aboutRoutine &&
     (routines.find(({ id }) => id === aboutRoutine.id) ??
-      routines.find(({ name }) => sameName(name, aboutRoutine.name)) ??
+      named(routines, aboutRoutine.name, aboutRoutine.justMe) ??
       (aboutRoutine.start?.fresh
         ? {
             ...newRoutine(aboutRoutine.id, aboutRoutine.name),
-            ...(aboutRoutine.start.justMe && { justMe: true as const }),
+            ...(aboutRoutine.justMe && { justMe: true as const }),
           }
         : undefined));
   if (aboutRoutine && !shownRoutine) {
@@ -1397,10 +1398,10 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
               if (typeof value === 'string') store.do({ kind, routineId, value, ifNone: true });
             }
             setAbout(undefined);
-            setAboutRoutine({ id: routineId, name: shown.name });
+            setAboutRoutine({ id: routineId, name: shown.name, ...(justMe && { justMe }) });
           }}
           problem={refusedAbout(shown.id)}
-          onRename={(name) => rename(shown.id, items ?? [], name)}
+          onRename={(name) => rename(shown, items ?? [], name)}
           onHistory={() => {
             setAbout(undefined);
             setHistory({ of: shown });
@@ -1470,10 +1471,10 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           problem={refusedAbout(shownRoutine.id)}
           onRename={(name) => {
             const same = routines.some(
-              (one) => one.id !== shownRoutine.id && sameName(one.name, name),
+              (one) => one.id !== shownRoutine.id && clashes(one, { ...shownRoutine, name }),
             );
             if (!same && cleanName(name)) keepRoutine(shownRoutine);
-            return rename(shownRoutine.id, routines, name);
+            return rename(shownRoutine, routines, name);
           }}
           onHistory={() => {
             setAboutRoutine(undefined);
@@ -1520,9 +1521,9 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
         <AddSheet
           shared={isShared(all)}
           onName={(name, justMe) => track(name, undefined, justMe)}
-          onScan={() => {
+          onScan={(justMe) => {
             setAdding(false);
-            setScanning('add');
+            setScanning(justMe ? 'addJustMe' : 'add');
           }}
           onEmail={() => {
             setAdding(false);
@@ -1551,13 +1552,13 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             if (!known) return false;
             setScanning(undefined);
             if (scanning === 'low') reportNamed(known.name);
-            else track(known.name);
+            else setAbout(known);
             return true;
           }}
           onName={(name, code) => {
             setScanning(undefined);
             if (scanning === 'low') reportNamed(name, code);
-            else track(name, code);
+            else track(name, code, scanning === 'addJustMe');
           }}
           onClose={() => setScanning(undefined)}
         />

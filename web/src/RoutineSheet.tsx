@@ -58,8 +58,6 @@ export interface Start {
   itemId?: string;
   /** The question to begin with, for one already set up. */
   ask?: string;
-  /** It is for something only this Person sees. */
-  justMe?: true;
   /** Nobody has said anything about it yet, so it isn't kept until they do. */
   fresh?: boolean;
 }
