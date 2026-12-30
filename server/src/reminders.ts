@@ -461,7 +461,7 @@ export function isGone(db: Db, reminderId: string, deviceId: string, now: Date):
 export async function clearReminders(db: Db, clock: () => Date, send: Send): Promise<void> {
   const showing = db
     .prepare(
-      `SELECT reminder.*, routine.name, told_parts, time_zone, device_id, endpoint, p256dh, auth
+      `SELECT reminder.*, routine.name, routine.only_for, told_parts, time_zone, device_id, endpoint, p256dh, auth
        FROM reminder_device
        JOIN reminder ON reminder.id = reminder_id
        JOIN routine ON routine.id = routine_id
@@ -485,7 +485,8 @@ export async function clearReminders(db: Db, clock: () => Date, send: Send): Pro
       const message = routine
         ? (noLongerNeeded(routine, String(row.on_date), clockIn(household.timeZone, now)) ??
           (other && takenOn(routine.name, other.name)))
-        : notDue(String(row.name));
+        : // Not by name if they can't see it now, as it may have a new one.
+          notDue(row.only_for === null || row.only_for === row.person_id ? String(row.name) : '');
       const [on, device] = [String(row.on_date), String(row.device_id)];
       const swapped = routine && !message && partsOn(routine, on) !== row.told_parts;
       if (!message && !swapped) return;

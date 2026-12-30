@@ -19,7 +19,7 @@ import {
   setUp,
   signedIn,
 } from './people.ts';
-import { idsIn, isHidden } from './seen.ts';
+import { idsIn, whoSees } from './seen.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -179,8 +179,13 @@ export function registerAuth(
       return reply.code(403).send({ error: 'cannot_change' } satisfies ApiError);
     }
     // The same answer as if there were no such thing.
-    if (isHidden(db, person.id, idsIn([request.params, request.query, request.body]))) {
+    const seers = whoSees(db, idsIn([request.params, request.query, request.body]));
+    if (seers.some((id) => id !== null && id !== person.id)) {
       return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
+    }
+    // Said when the phone showed it as Just me, so it isn't to be said to everyone.
+    if (request.headers['orbit-just-me'] !== undefined && seers.includes(null)) {
+      return reply.code(400).send({ error: 'seen_by_all' } satisfies ApiError);
     }
   });
 

@@ -148,10 +148,14 @@ const SEEN_BY = [
   { value: 'me', label: JUST_ME },
 ] as const;
 
+const ONLY_ME =
+  'Just me: nobody else sees it in Orbit. Whoever runs the server could still read it there.';
+
 /** Who sees something that is being added. */
 export const SeesNew = ({ justMe, onJustMe }: { justMe: boolean } & Pick<Props, 'onJustMe'>) => (
   <Choices
     label="Who sees it?"
+    hint={ONLY_ME}
     options={SEEN_BY}
     chosen={justMe ? 'me' : 'everyone'}
     onChoose={(value) => onJustMe(value === 'me')}
@@ -182,7 +186,7 @@ function SeesAsk({
       hint={
         thing.justMe
           ? `Everyone would also see what has happened to it.${goes}`
-          : `Just me: nobody else sees it in Orbit. Whoever runs the server could still read it there.${goes}`
+          : `${ONLY_ME}${goes}`
       }
       options={SEEN_BY}
       chosen={thing.justMe ? 'me' : 'everyone'}

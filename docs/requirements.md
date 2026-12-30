@@ -202,8 +202,10 @@ Agreed in ADR-0010, and built a part at a time.
   shares it by itself.
 - A linked Item and Routine are shared, Assigned and marked Just me together. One marked Just me can't be
   linked with one that isn't.
-- Something can be marked Just me as it is added, or later if nobody else here has recorded anything about it
-  or been asked to do it, as it would be taken from them. Nobody else is told.
+- Something can be marked Just me as it is added, or later if nothing that anybody else here recorded about it
+  still stands and none of them is asked to do it, as it would be taken from them. Nobody else is told.
+- If the phone and server disagree, such as when someone else used it first, nothing said of it since as Just
+  me is sent. Orbit says so. Something added as Just me never becomes what everyone sees of that name.
 - Marking it says that whoever runs the server could still read it. Showing it to everyone again also shows
   what has happened to it.
 

@@ -3,9 +3,9 @@ import type { Everything, Item, Person } from './api.ts';
 import { changesFrom, countOn, inUse, type Portion, usesOf } from './counting.ts';
 import { type DateOnly, todayIn } from './dates.ts';
 import { stillMatters } from './heldUp.ts';
-import { cleanName, sameName } from './names.ts';
+import { cleanName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
-import { linked } from './pairs.ts';
+import { clashes, linked, named } from './pairs.ts';
 import { type Facts, latest, type Past, type SaidFact } from './past.ts';
 import { newRoutine, type Once, type Part, type Remind, type Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
@@ -16,6 +16,8 @@ interface Kept {
   id: string;
   /** When they did it, by the phone's clock (milliseconds). */
   at: number;
+  /** Only this Person saw what it is about when they did it, so it is not for anyone else. */
+  private?: true;
 }
 
 /** Something a Person did, kept on their phone until the server has it. */
@@ -208,14 +210,16 @@ function applyFix(
   { items, routines, ...rest }: Everything,
   { about, fix }: FixChange & { kind: 'fix' },
 ) {
-  const named = <T extends { id: string; name: string }>(all: T[]) => {
+  const renamed = <T extends Item | Routine>(all: T[]) => {
     const name = fix.kind === 'rename' && cleanName(fix.name);
-    const used = name && all.some((one) => one.id !== about && sameName(one.name, name));
+    const own = all.find(({ id }) => id === about);
+    const used =
+      name && all.some((one) => one.id !== about && clashes(one, { name, justMe: own?.justMe }));
     return name && !used ? all.map((one) => (one.id === about ? { ...one, name } : one)) : all;
   };
   return joined({
     ...rest,
-    items: named(items).map((all): Item => {
+    items: renamed(items).map((all): Item => {
       const item = fix.kind === 'notSo' ? withoutPast(all, about) : redated(all, about, fix);
       const { low, order } = item;
       if (order?.id === about) {
@@ -226,7 +230,7 @@ function applyFix(
       }
       return low?.id === about && fix.kind === 'notSo' ? { ...item, low: null } : item;
     }),
-    routines: named(routines).map((routine) =>
+    routines: renamed(routines).map((routine) =>
       routine.id === about && fix.kind === 'notDone'
         ? { ...routine, done: routine.done.filter((on) => on !== fix.on) }
         : routine,
@@ -302,7 +306,7 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
     });
   switch (change.kind) {
     case 'addRoutine':
-      if (all.some(({ name }) => sameName(name, change.name))) return all;
+      if (named(all, change.name, change.justMe)) return all;
       return [
         ...all,
         { ...newRoutine(change.routineId, change.name), ...(change.justMe && { justMe: true }) },
@@ -357,9 +361,7 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
     case 'removeRoutine':
       return all.filter(({ id }) => id !== change.routineId);
     case 'undoRemoveRoutine':
-      return all.some(({ name }) => sameName(name, change.routine.name))
-        ? all
-        : [...all, change.routine];
+      return all.some((one) => clashes(one, change.routine)) ? all : [...all, change.routine];
   }
 }
 
@@ -382,7 +384,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
   const goes = items.some((item) => item.id === change.itemId && isOneOff(item));
   const without = () => items.filter((item) => item.id !== change.itemId);
   const putBack = (back: Item) =>
-    items.some((item) => sameName(item.name, back.name)) ? items : [...items, back];
+    items.some((item) => clashes(item, back)) ? items : [...items, back];
 
   const blank = ({ name, justMe }: { name: string; justMe?: true }): Item => ({
     id: change.itemId,
@@ -404,7 +406,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
 
   switch (change.kind) {
     case 'add': {
-      const known = items.find((item) => sameName(item.name, change.name));
+      const known = named(items, change.name, change.justMe);
       if (known) {
         const low = lowFor(known, change.lowId);
         return items.map((item) => (item === known ? { ...item, low } : item));
@@ -588,9 +590,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
             },
       );
     case 'track':
-      return items.some((item) => sameName(item.name, change.name))
-        ? items
-        : [...items, blank(change)];
+      return named(items, change.name, change.justMe) ? items : [...items, blank(change)];
     case 'answer':
       return edit((item) => ({ ...item, [change.question]: change.value }));
     case 'photo':

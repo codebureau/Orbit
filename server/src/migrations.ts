@@ -476,5 +476,7 @@ export const migrations: readonly string[] = [
   ALTER TABLE routine ADD COLUMN only_for TEXT REFERENCES person (id);
   ALTER TABLE routine ADD COLUMN only_for_set_at TEXT;
   ALTER TABLE routine ADD COLUMN only_for_set_by TEXT REFERENCES person (id);
+  -- Whose id it was. Not known for those from before.
+  ALTER TABLE same_as ADD COLUMN said_by TEXT REFERENCES person (id);
   `,
 ];

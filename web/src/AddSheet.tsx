@@ -7,7 +7,7 @@ interface Props {
   /** Whether there is anyone else to see it. */
   shared: boolean;
   onName: (name: string, justMe: boolean) => void;
-  onScan: () => void;
+  onScan: (justMe: boolean) => void;
   onEmail: () => void;
   onClose: () => void;
 }
@@ -24,7 +24,7 @@ export function AddSheet({ shared, onName, onScan, onEmail, onClose }: Props) {
   return (
     <Sheet title="Add something" onClose={onClose}>
       {/* Above, because the phone's keyboard may cover what is below. */}
-      <Way onGo={onScan}>Scan a barcode</Way>
+      <Way onGo={() => onScan(justMe)}>Scan a barcode</Way>
       <Way onGo={onEmail}>From an order email</Way>
       <form className="add" onSubmit={submit}>
         <label className="field">

@@ -329,7 +329,7 @@ test('one already planned, or put off, says nothing once it is marked', async ()
   sent = [];
   await at('2026-03-04', '19:05');
   // What still shows on Sam's phone is quietly taken away.
-  expect(sent.map(({ to, push }) => `${to}: ${push.title}`)).toEqual(['sam: Bins: no longer due']);
+  expect(sent.map(({ to, push }) => `${to}: ${push.title}`)).toEqual(['sam: No longer due']);
   expect(await at('2026-03-04', '21:00')).toEqual([]);
 });
 
@@ -381,6 +381,148 @@ test('a Routine and what it uses are marked together, and only joined if both ar
   expect((await justMe('routines', bins)).json()).toEqual({ error: 'others_too' });
 });
 
+test('added Just me, it is never taken for what everyone sees of that name', async () => {
+  const [theirs, bins] = [await track('Ribbon', sam), await routine('Bins', sam)];
+  const [mine, routineId] = [uuid(), uuid()];
+  await ok('POST', '/tracked', alex, { id: mine, name: 'ribbon', justMe: true, ago: 0 });
+  await ok('PUT', `/items/${mine}/answers/note`, alex, { value: 'A surprise', ago: 0 });
+  await ok('POST', '/routines', alex, { id: routineId, name: 'Bins', justMe: true, ago: 0 });
+  await ok('PUT', `/routines/${routineId}/note`, alex, { value: 'A surprise', ago: 0 });
+  const low = { id: uuid(), name: 'Bins', lowId: uuid(), justMe: true, ago: 0 };
+  await ok('POST', '/items', alex, low);
+  expect(names(await everything(sam))).toEqual(['Bins', 'Ribbon']);
+  expect(JSON.stringify(await everything(sam))).not.toContain('surprise');
+  expect(names(await everything())).toEqual(['Bins', 'Bins', 'Bins', 'Ribbon', 'ribbon']);
+  // Named again it is still theirs alone. Without saying so, it is what everyone sees.
+  const [again, plain] = [uuid(), uuid()];
+  await ok('POST', '/tracked', alex, { id: again, name: 'Ribbon', justMe: true, ago: 0 });
+  await ok('POST', '/tracked', alex, { id: plain, name: 'Ribbon', ago: 0 });
+  const means = db.prepare('SELECT real_id FROM same_as WHERE id = ?');
+  expect([means.get(again)?.real_id, means.get(plain)?.real_id]).toEqual([mine, theirs]);
+  // One removed comes back beside the other.
+  await ok('PUT', `/items/${mine}/removed`, alex, { ago: 0 });
+  await ok('PUT', `/routines/${routineId}/removed`, alex, { ago: 0 });
+  await ok('DELETE', `/items/${mine}/removed`, alex);
+  await ok('DELETE', `/routines/${routineId}/removed`, alex);
+  expect(names(await everything())).toHaveLength(5);
+  expect(bins).not.toBe(routineId);
+});
+
+test('what was said of something as Just me is refused if everyone sees it', async () => {
+  const tea = await track('Tea');
+  const say = (value: string, justMe = true) =>
+    app.inject({
+      method: 'PUT',
+      url: `${home}/items/${tea}/answers/note`,
+      headers: { cookie: alex, ...(justMe && { 'orbit-just-me': 'yes' }) },
+      payload: { value, ago: 0 },
+    });
+  await ok('POST', `/items/${tea}/running-low`, sam, { id: uuid(), ago: 0 });
+  expect((await justMe('items', tea)).json()).toEqual({ error: 'others_too' });
+  const reply = await say('A hamper');
+  expect([reply.statusCode, reply.json()]).toEqual([400, { error: 'seen_by_all' }]);
+  expect(JSON.stringify(await everything(sam))).not.toContain('hamper');
+  expect((await say('Two boxes', false)).statusCode).toBe(200);
+  const soap = await track('Soap', alex, { justMe: true });
+  const own = await app.inject({
+    method: 'PUT',
+    url: `${home}/items/${soap}/answers/note`,
+    headers: { cookie: alex, 'orbit-just-me': 'yes' },
+    payload: { value: 'Lavender', ago: 0 },
+  });
+  expect(own.statusCode).toBe(200);
+});
+
+test('a new name for it never reaches whoever was reminded before', async () => {
+  const bins = await routine('Bins');
+  expect(await at('2026-03-04', '19:00')).toHaveLength(2);
+  await justMe('routines', bins);
+  await ok('PUT', `/fixes/${uuid()}`, alex, {
+    about: bins,
+    fix: { kind: 'rename', name: 'Surprise cake' },
+    ago: 0,
+  });
+  await at('2026-03-04', '19:05');
+  const toSam = sent.filter(({ to }) => to === 'sam').map(({ push }) => push.title);
+  expect(toSam.at(-1)).toBe('No longer due');
+  expect(toSam.join()).not.toContain('cake');
+});
+
+test('what goes with it is marked too, though it was removed', async () => {
+  const [bins, tea] = [await routine('Bins'), await track('Tea')];
+  await uses(bins, tea);
+  await ok('PUT', `/items/${tea}/removed`, alex, { ago: 0 });
+  await justMe('routines', bins);
+  await ok('DELETE', `/items/${tea}/removed`, alex);
+  expect(names(await everything(sam))).toEqual([]);
+  // And shown again too, from the other half.
+  await ok('PUT', `/routines/${bins}/removed`, alex, { ago: 0 });
+  await justMe('items', tea, false);
+  await ok('DELETE', `/routines/${bins}/removed`, alex);
+  expect(names(await everything(sam))).toEqual(['Bins', 'Tea']);
+  // Someone else's half counts, removed or not.
+  const [compost, soap] = [await routine('Compost'), await track('Soap', sam)];
+  await uses(compost, soap);
+  await ok('PUT', `/items/${soap}/removed`, sam, { ago: 0 });
+  expect((await justMe('routines', compost)).json()).toEqual({ error: 'others_too' });
+});
+
+test('a late mark never leaves half of what goes together Just me', async () => {
+  const [bins, tea] = [await routine('Bins'), await track('Tea')];
+  clock = sydney('2026-03-02', '12:00');
+  await justMe('routines', bins);
+  await justMe('routines', bins, false);
+  await uses(bins, tea);
+  clock = sydney('2026-03-02', '12:10');
+  expect((await justMe('items', tea, true, alex, 3600)).statusCode).toBe(200);
+  expect(names(await everything(sam))).toEqual(['Bins', 'Tea']);
+});
+
+test('nobody is sent what it used to use', async () => {
+  const [bins, tea] = [await routine('Bins'), await track('Tea')];
+  const portion = uuid();
+  await ok('PUT', `/routines/${bins}/portions/${portion}`, alex, {
+    version: uuid(),
+    name: null,
+    itemId: tea,
+    halves: 2,
+    ago: 0,
+  });
+  clock = sydney('2026-03-06', '12:00');
+  await ok('DELETE', `/routines/${bins}/portions/${portion}`, alex, { ago: 0 });
+  await justMe('items', tea);
+  expect(JSON.stringify(await everything(sam))).not.toContain(tea);
+  expect(JSON.stringify(await everything())).toContain(portion);
+});
+
+test('it counts that someone else did the same, just after', async () => {
+  const [tea, soap, bins] = [await track('Tea'), await track('Soap'), await routine('Bins')];
+  const foil = await track('Foil');
+  for (const by of [alex, sam]) {
+    await ok('POST', `/items/${tea}/running-low`, by, { id: uuid(), ago: 0 });
+    await ok('POST', `/items/${foil}/orders`, by, { id: uuid(), ago: 0 });
+  }
+  await track('Soap', sam);
+  const { parts = [] } = (await everything(sam)).routines[0] ?? {};
+  await ok('DELETE', `/routines/${bins}/parts/${parts[0]?.id}`, sam, { ago: 0 });
+  for (const [what, id] of [
+    ['items', tea],
+    ['items', foil],
+    ['items', soap],
+    ['routines', bins],
+  ] as const) {
+    expect((await justMe(what, id)).json(), id).toEqual({ error: 'others_too' });
+  }
+});
+
+test('what someone else took back doesn’t count', async () => {
+  const bins = await routine('Bins');
+  for (const value of ['By the gate', null]) {
+    await ok('PUT', `/routines/${bins}/note`, sam, { value, ago: 0 });
+  }
+  expect((await justMe('routines', bins)).statusCode).toBe(200);
+});
+
 test('what was said later stands, whichever arrives first', async () => {
   const tea = await track('Tea');
   clock = sydney('2026-03-02', '12:00');
@@ -413,6 +555,11 @@ test('the phone works out the same as the server', async () => {
   const said = async (...given: Parameters<typeof justMe>) => (await justMe(...given)).json();
   await both({ kind: 'justMe', itemId: tea, value: true }, said('items', tea));
   await both({ kind: 'justMe', routineId: bins, value: false }, said('routines', bins, false));
+  const shared = uuid();
+  await both(
+    { kind: 'track', itemId: shared, name: 'Soap' },
+    ok('POST', '/tracked', alex, { id: shared, name: 'Soap', ago: 0 }),
+  );
   const [soap, compost] = [uuid(), uuid()];
   await both(
     { kind: 'track', itemId: soap, name: 'Soap', justMe: true },

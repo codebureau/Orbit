@@ -10,7 +10,6 @@ import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.t
 import { type Db, transaction } from './db.ts';
 import { FINISHED, wouldClash } from './finished.ts';
 import { yoursOf } from './own.ts';
-import { SEEN } from './seen.ts';
 
 type Value = string | number | null;
 type Values = Record<string, Value>;
@@ -104,18 +103,15 @@ export function registerFixes(
     return changes > 0 ? { table, id: rowId, was: { ...row } as Values, now: values } : undefined;
   }
 
-  const nameUsed = (
-    table: string,
-    { id: householdId, viewer }: Seen,
-    name: string,
-    except: string,
-  ) =>
+  /** By something else that the same people see. */
+  const nameUsed = (table: string, { id: householdId }: Seen, name: string, except: string) =>
     db
       .prepare(
-        `SELECT id, name FROM ${table} WHERE household_id = ? AND removed_at IS NULL AND ${SEEN}
+        `SELECT id, name FROM ${table} WHERE household_id = ? AND removed_at IS NULL
+           AND only_for IS (SELECT only_for FROM ${table} WHERE id = ?)
            ${table === 'item' ? `AND NOT ${FINISHED}` : ''}`,
       )
-      .all(householdId, viewer)
+      .all(householdId, except)
       .some((other) => other.id !== except && sameName(String(other.name), name));
 
   const get = (table: string, rowId: string) =>

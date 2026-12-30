@@ -6,6 +6,7 @@ import { changesFrom, MOST_PORTION_HALVES } from '../../shared/src/counting.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { checkNote } from '../../shared/src/notes.ts';
+import { clashes, named } from '../../shared/src/pairs.ts';
 import { FURTHEST_MOVE_DAYS, isPattern, isTime } from '../../shared/src/routines.ts';
 import { checkTopic } from '../../shared/src/topics.ts';
 import { acting, adding, body, text, USE } from './auth.ts';
@@ -51,7 +52,7 @@ export function registerRoutines(
         // A repeat of an earlier request, perhaps after it was removed, must not add it again.
         const seen = db.prepare(`SELECT 1 FROM routine WHERE ${OWN}`).get(given, household.id);
         if (seen || meaning(request, given) !== given) return true;
-        const known = routinesOf(db, household, now()).find((one) => sameName(one.name, called));
+        const known = named(routinesOf(db, household, now()), called, request.body.justMe);
         if (known) {
           sameAs(given, household, known.id);
           return true;
@@ -567,10 +568,10 @@ export function registerRoutines(
       const { person, household } = acting(request);
       const own = [meaning(request, request.params.routineId), household.id];
       const known = transaction(db, () => {
-        const row = db.prepare(`SELECT name FROM routine WHERE ${OWN}`).get(...own);
+        const row = db.prepare(`SELECT name, only_for FROM routine WHERE ${OWN}`).get(...own);
         if (!row) return false;
-        const others = routinesOf(db, household, now());
-        if (others.some((other) => sameName(other.name, String(row.name)))) return true;
+        const back = { name: String(row.name), justMe: row.only_for ? (true as const) : undefined };
+        if (routinesOf(db, household, now()).some((other) => clashes(other, back))) return true;
         db.prepare(
           `UPDATE routine SET removed_at = NULL, removed_by = NULL WHERE ${OWN} AND removed_by = ?`,
         ).run(...own, person.id);

@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { ApiError, Everything, Household, Item } from '../../shared/src/api.ts';
-import { acting } from './auth.ts';
+import { acting, type Seen } from './auth.ts';
 import type { Db } from './db.ts';
 import { everythingOf, itemsOf } from './itemsOf.ts';
 
@@ -73,13 +73,14 @@ export function changesTo(db: Db, now: () => Date) {
       return row ? String(row.real_id) : given;
     },
 
-    sameAs: (given: string, household: Household, real: string) =>
+    sameAs: (given: string, household: Seen, real: string) =>
       given !== real &&
       db
         .prepare(
-          'INSERT INTO same_as (id, household_id, real_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+          `INSERT INTO same_as (id, household_id, real_id, said_by) VALUES (?, ?, ?, ?)
+           ON CONFLICT DO NOTHING`,
         )
-        .run(given, household.id, real),
+        .run(given, household.id, real, household.viewer),
 
     /** Takes back something someone else had also done. False if `given` was never that. */
     withdraw: (given: string, household: Household): boolean =>
