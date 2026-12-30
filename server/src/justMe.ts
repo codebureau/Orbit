@@ -154,8 +154,22 @@ export function registerJustMe(
         if (thing.justMe || !isHere(db, household.id, personId))
           return answer(request, reply, true);
         // Marking it Just me, even if since taken back, took back all that was Shared before.
-        const late = linked(thing, all).some((one) => {
-          const table = 'parts' in one ? 'routine' : 'item';
+        const those = linked(thing, all).map((one) => ({ id: one.id, isRoutine: 'parts' in one }));
+        // What was removed is still linked if it is brought back, so the same goes for that.
+        const gone = db
+          .prepare(
+            `WITH those (id) AS (SELECT value FROM json_each(?))
+             SELECT routine.id, 1 AS isRoutine FROM routine JOIN routine_portion ON routine_id = routine.id
+               WHERE until_on IS NULL AND removed_at IS NOT NULL AND only_for IS NULL
+                 AND item_id IN (SELECT id FROM those)
+             UNION SELECT item.id, 0 FROM item JOIN routine_portion ON item_id = item.id
+               WHERE until_on IS NULL AND removed_at IS NOT NULL AND only_for IS NULL
+                 AND routine_id IN (SELECT id FROM those)`,
+          )
+          .all(JSON.stringify(those.map(({ id }) => id)))
+          .map((row) => ({ id: String(row.id), isRoutine: row.isRoutine === 1 }));
+        const late = those.some((one) => {
+          const table = one.isRoutine ? 'routine' : 'item';
           const row = db
             .prepare(`SELECT only_for_set_at AS at FROM ${table} WHERE id = ?`)
             .get(one.id);
@@ -163,16 +177,15 @@ export function registerJustMe(
         });
         if (late) return answer(request, reply, true);
         transaction(db, () => {
-          for (const one of linked(thing, all)) {
-            const isRoutine = 'parts' in one;
+          for (const one of [...those, ...gone]) {
             db.prepare(
               `INSERT INTO shared_with (item_id, routine_id, person_id, value, set_at, set_by)
                VALUES (?, ?, ?, ?, ?, ?)
                ON CONFLICT DO UPDATE SET value = excluded.value, set_by = excluded.set_by,
                  set_at = max(set_at, excluded.set_at) WHERE set_at <= ?`,
             ).run(
-              isRoutine ? null : one.id,
-              isRoutine ? one.id : null,
+              one.isRoutine ? null : one.id,
+              one.isRoutine ? one.id : null,
               personId,
               Number(request.body.value),
               at.toISOString(),

@@ -206,18 +206,19 @@ Agreed in ADR-0010, and built a part at a time.
 - A Topic is Shared from People, and goes for what is added to it later. One thing is Shared where it says who
   sees it. Someone who doesn't see everything isn't told who else sees something.
 - What someone can't see isn't hinted at. They may add something of the same name, and then there are two.
-  Whoever sees both can still remove, bring back and rename either.
+  Whoever sees both can still remove, bring back and rename either, as long as someone sees only one.
 - Only someone who sees everything can say who else sees something. Someone who doesn't can still say who does
   what they see, and what it is linked with, if they can change things.
-- What someone removes themselves they can bring back, however they came to see it.
+- What someone removes themselves they can bring back for a week, however they came to see it. What is brought
+  back is linked as it was, so seen by whoever sees what it is linked with.
 - If a Note mentions someone who can't see it, Orbit asks whoever wrote it whether to share it. It never
   shares it by itself.
 - A linked Item and Routine are shared, Assigned and marked Just me together. One marked Just me can't be
   linked with one that isn't.
 - Something can be marked Just me as it is added, or later if nothing that anybody else here recorded about it
   still stands and none of them is asked to do it, as it would be taken from them. Nobody else is told.
-- What was removed is not shown, hidden or shared with the rest. If it is brought back and different people
-  see what it was linked with, they are no longer linked.
+- What was removed is not shown to everyone, or marked Just me, with the rest. If it is brought back and that differs from
+  what it was linked with, they are no longer linked.
 - If the phone and server disagree, such as when someone else used it first, nothing said of it since as Just
   me is sent. Orbit says so. Something added as Just me never becomes what everyone sees of that name.
 - Marking it says that whoever runs the server could still read it. Showing it to everyone again also shows

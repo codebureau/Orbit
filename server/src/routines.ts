@@ -616,12 +616,11 @@ export function registerRoutines(
       const known = transaction(db, () => {
         const row = db.prepare(`SELECT removed_at FROM routine WHERE ${OWN}`).get(...own);
         if (!row) return false;
-        const since = String(row.removed_at ?? '');
-        if (backToTwo(db, 'routine', { id: String(own[0]), since }, household, now())) return true;
+        if (backToTwo(db, 'routine', { id: String(own[0]) }, household, now())) return true;
         db.prepare(
           `UPDATE routine SET removed_at = NULL, removed_by = NULL WHERE ${OWN} AND removed_by = ?`,
         ).run(...own, person.id);
-        partIfSeenApart(db, String(own[0]), since, todayIn(household.timeZone, now()), now());
+        partIfSeenApart(db, String(own[0]), todayIn(household.timeZone, now()), now());
         return true;
       });
       return answer(request, reply, known);

@@ -418,30 +418,76 @@ test('just this once and then moved, it is theirs until a week after the day it 
   expect(await kimSees()).toEqual([]);
 });
 
-test('Shared, or no longer, while one half was gone, bringing it back doesn’t say so of the other', async () => {
+test('what is brought back is linked as it was, and seen by whoever sees the other half now', async () => {
   const [food, fern] = [await track('Fern food'), await routine('Fern feeding')];
-  await uses(fern, food);
   await share('routines', fern);
-  const gone = async (what: string, method: 'PUT' | 'DELETE') => {
+  await uses(fern, food);
+  const both = ['Fern feeding', 'Fern food'];
+  const remove = async (path: string) => {
     later(HOUR);
-    await ok(method, `/${what}/removed`, alex, method === 'PUT' ? { ago: 0 } : undefined);
+    await ok('PUT', `/${path}/removed`, alex, { ago: 0 });
     later(HOUR);
   };
-  // Nothing said meanwhile, so nothing changes.
-  await gone(`routines/${fern}`, 'PUT');
-  await gone(`routines/${fern}`, 'DELETE');
-  expect(await kimSees()).toEqual(['Fern feeding', 'Fern food']);
+  // Twice, as the first answer may be lost.
+  const bringBack = async (path: string) => {
+    for (let time = 0; time < 2; time++) await ok('DELETE', `/${path}/removed`, alex);
+    const [routine] = (await everything()).routines;
+    expect(routine?.portions).toMatchObject([{ itemId: food, until: null }]);
+  };
+  await remove(`items/${food}`);
+  await bringBack(`items/${food}`);
+  expect(await kimSees()).toEqual(both);
 
-  await gone(`routines/${fern}`, 'PUT');
+  // No longer Shared while one was gone, and it isn't Shared again by coming back.
+  await remove(`routines/${fern}`);
+  expect(await kimSees()).toEqual([]);
   await share('items', food, false);
-  await gone(`routines/${fern}`, 'DELETE');
-  expect(await kimSees()).toEqual(['Fern feeding']);
-  await share('routines', fern, false);
-  await uses(fern, food);
-  await gone(`items/${food}`, 'PUT');
+  await bringBack(`routines/${fern}`);
+  expect(await kimSees()).toEqual([]);
+
+  await remove(`items/${food}`);
   await share('routines', fern);
-  await gone(`items/${food}`, 'DELETE');
   expect(await kimSees()).toEqual(['Fern feeding']);
+  await bringBack(`items/${food}`);
+  expect(await kimSees()).toEqual(both);
+});
+
+test('what they removed is theirs to bring back for a week', async () => {
+  const tea = await track('Tea');
+  await topic('items', tea, 'Kitchen');
+  await ok('PUT', `/people/${kimsId}/topics`, alex, { topic: 'Kitchen', value: true });
+  await ok('PUT', `/items/${tea}/removed`, kim, { ago: 0 });
+  later(6 * 24 * HOUR);
+  expect((await call('GET', `/history?of=${tea}`, kim)).statusCode).toBe(200);
+  later(2 * 24 * HOUR);
+  expect((await call('GET', `/history?of=${tea}`, kim)).statusCode).toBe(404);
+});
+
+test('two that the same people see never have one name, however they come back', async () => {
+  await ok('PUT', `/people/${kimsId}/sees-all`, alex, { value: true });
+  const fix = (about: string, what: object, fixId = uuid()) =>
+    call('PUT', `/fixes/${fixId}`, alex, { about, fix: what, ago: 0 });
+  const remove = async (id: string) => {
+    later(HOUR);
+    await ok('PUT', `/items/${id}/removed`, alex, { ago: 0 });
+    later(HOUR);
+  };
+  const first = await track('Tea');
+  await remove(first);
+  const second = await track('Tea');
+  await remove(second);
+  expect((await fix(first, { kind: 'bringBack' })).statusCode).toBe(200);
+  expect((await fix(second, { kind: 'bringBack' })).json().error).toBe('name_used');
+
+  const [toCoffee, toCocoa] = [uuid(), uuid()];
+  await fix(first, { kind: 'rename', name: 'Coffee' }, toCoffee);
+  later(HOUR);
+  await track('Tea');
+  later(HOUR);
+  await fix(first, { kind: 'rename', name: 'Cocoa' }, toCocoa);
+  await call('DELETE', `/fixes/${toCocoa}`, alex, { ago: 0 });
+  expect((await call('DELETE', `/fixes/${toCoffee}`, alex, { ago: 0 })).statusCode).not.toBe(200);
+  expect(names(await everything())).toEqual(['Coffee', 'Tea']);
 });
 
 test('what it used to use isn’t told, not even that there was something', async () => {

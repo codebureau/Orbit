@@ -1,7 +1,7 @@
 import { sameName } from '../../shared/src/names.ts';
 import type { Db } from './db.ts';
 import type { Home } from './seen.ts';
-import { sightOf } from './sight.ts';
+import { sameSight, sightOf } from './sight.ts';
 
 /** Since when an answer has been what it is now, if it is that. Saying it again changes nothing. */
 const since = (question: string, value: string) => `(SELECT min(set_at) FROM past_answer AS said
@@ -22,13 +22,13 @@ export const FINISHED = `EXISTS (SELECT 1 FROM (
   WHERE at >= max(${since('oneOff', '1')}, ${since('kind', "'service'")}))`;
 
 /**
- * Whether bringing something back would make two of one name, as far as this Person can see. Those that were
- * there when it went don't count: they were two already, because not everyone sees both.
+ * Whether bringing something back would make two of one name for the same people. There may be two if someone
+ * sees only one of them.
  */
 export function backToTwo(
   db: Db,
   table: 'item' | 'routine',
-  { id, since, name }: { id: string; since: string; name?: string },
+  { id, name }: { id: string; name?: string },
   { id: householdId, viewer }: Pick<Home, 'id' | 'viewer'>,
   now: Date,
 ): boolean {
@@ -39,34 +39,25 @@ export function backToTwo(
       `SELECT id, name, only_for FROM ${table}
        WHERE household_id = ?1 AND id <> ?2 AND removed_at IS NULL
          ${table === 'item' ? `AND NOT ${FINISHED}` : ''}
-         AND only_for IS (SELECT only_for FROM ${table} WHERE id = ?2)
-         AND (created_at >= ?3 OR only_for_set_at >= ?3 OR EXISTS (SELECT 1 FROM fix
-           WHERE about = ${table}.id AND kind = 'rename' AND undone_at IS NULL AND fixed_at >= ?3))`,
+         AND only_for IS (SELECT only_for FROM ${table} WHERE id = ?2)`,
     )
-    .all(householdId, id, since)
+    .all(householdId, id)
     .some(
       (other) =>
         sameName(String(other.name), String(called)) &&
-        (other.only_for !== null || sees(String(other.id))),
+        (other.only_for !== null ||
+          (sees(String(other.id)) && sameSight(db, householdId, [id, String(other.id)], now))),
     );
 }
 
 /** The same, for an Item that comes back because it isn't finished after all. */
-export function wouldClash(
+export const wouldClash = (
   db: Db,
   itemId: string,
   household: Pick<Home, 'id' | 'viewer'>,
   now: Date,
-): boolean {
-  const item = db
-    .prepare(
-      `SELECT max(coalesce((SELECT max(arrived_at) FROM item_order
-             WHERE item_id = item.id AND undone_at IS NULL), ''),
-           coalesce((SELECT max(got_at) FROM running_low
-             WHERE item_id = item.id AND undone_at IS NULL), '')) AS since
-       FROM item WHERE id = ? AND household_id = ? AND ${FINISHED}`,
-    )
-    .get(itemId, household.id);
-  if (!item) return false;
-  return backToTwo(db, 'item', { id: itemId, since: String(item.since) }, household, now);
-}
+): boolean =>
+  db
+    .prepare(`SELECT 1 FROM item WHERE id = ? AND household_id = ? AND ${FINISHED}`)
+    .get(itemId, household.id) !== undefined &&
+  backToTwo(db, 'item', { id: itemId }, household, now);

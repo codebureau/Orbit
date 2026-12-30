@@ -5,7 +5,7 @@ import { type DateOnly, todayIn } from './dates.ts';
 import { stillMatters } from './heldUp.ts';
 import { cleanName, sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
-import { clashes, linked, named } from './pairs.ts';
+import { clashes, clashesAgain, linked, named } from './pairs.ts';
 import { type Facts, latest, type Past, type SaidFact } from './past.ts';
 import { newRoutine, type Once, type Part, type Remind, type Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
@@ -382,7 +382,7 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
     case 'removeRoutine':
       return all.filter(({ id }) => id !== change.routineId);
     case 'undoRemoveRoutine':
-      return all.some((one) => clashes(one, change.routine)) ? all : [...all, change.routine];
+      return all.some((one) => clashesAgain(one, change.routine)) ? all : [...all, change.routine];
   }
 }
 
@@ -405,7 +405,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
   const goes = items.some((item) => item.id === change.itemId && isOneOff(item));
   const without = () => items.filter((item) => item.id !== change.itemId);
   const putBack = (back: Item) =>
-    items.some((item) => clashes(item, back)) ? items : [...items, back];
+    items.some((item) => clashesAgain(item, back)) ? items : [...items, back];
 
   const blank = ({ name, justMe }: { name: string; justMe?: true }): Item => ({
     id: change.itemId,

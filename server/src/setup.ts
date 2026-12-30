@@ -154,12 +154,11 @@ export function registerSetup(
     const known = transaction(db, () => {
       const item = db.prepare(`SELECT removed_at FROM item WHERE ${HOUSE_ITEM}`).get(...own);
       if (!item) return false;
-      const since = String(item.removed_at ?? '');
-      if (backToTwo(db, 'item', { id: String(own[0]), since }, household, now())) return true;
+      if (backToTwo(db, 'item', { id: String(own[0]) }, household, now())) return true;
       db.prepare(
         `UPDATE item SET removed_at = NULL, removed_by = NULL WHERE ${HOUSE_ITEM} AND removed_by = ?`,
       ).run(...own, person.id);
-      partIfSeenApart(db, String(own[0]), since, todayIn(household.timeZone, now()), now());
+      partIfSeenApart(db, String(own[0]), todayIn(household.timeZone, now()), now());
       return true;
     });
     return answer(request, reply, known);

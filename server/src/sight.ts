@@ -21,7 +21,7 @@ export const seesAll = (db: Db, householdId: string, personId: string): boolean 
 /**
  * Whether a Person sees each thing, apart from what is Just me. If not everything, it is what they added, is
  * Assigned to them, or is Shared with them alone or by its Topic, and all that any of it is linked with.
- * What they removed themselves they could see, and may want back.
+ * What they removed themselves they could see, and may want back for a while.
  */
 export function sightOf(
   db: Db,
@@ -35,9 +35,11 @@ export function sightOf(
   const seen = new Set(
     db
       .prepare(
-        `SELECT id FROM item WHERE household_id = ?1 AND (created_by = ?2 OR removed_by = ?2)
+        `SELECT id FROM item WHERE household_id = ?1
+           AND (created_by = ?2 OR (removed_by = ?2 AND removed_at >= ?3))
          UNION SELECT id FROM routine
-           WHERE household_id = ?1 AND (created_by = ?2 OR assigned = ?2 OR removed_by = ?2)
+           WHERE household_id = ?1
+             AND (created_by = ?2 OR assigned = ?2 OR (removed_by = ?2 AND removed_at >= ?3))
          UNION SELECT coalesce(item_id, routine_id) FROM shared_with WHERE person_id = ?2 AND value = 1
          UNION SELECT turn.routine_id FROM routine_turn AS turn
            LEFT JOIN routine_once AS moved USING (routine_id, on_date)
@@ -69,8 +71,8 @@ interface Group {
 }
 
 /** Everything, each with all it is linked with. Asked of every request, so nothing is compared with all the rest. */
-function groupsOf(db: Db, householdId: string): Group[] {
-  const { items, routines } = outline(db, householdId);
+function groupsOf(db: Db, householdId: string, back = ''): Group[] {
+  const { items, routines } = outline(db, householdId, back);
   const beside = new Map<string, (Item | Routine)[]>();
   const put = (id: string, one: Item | Routine) =>
     beside.get(id)?.push(one) ?? beside.set(id, [one]);
@@ -95,13 +97,15 @@ function groupsOf(db: Db, householdId: string): Group[] {
       items: those.filter((one): one is Item => !('parts' in one)),
       routines: those.filter((one): one is Routine => 'parts' in one),
     };
-    const topics = those.flatMap((one) => topicOf(one, all) ?? []);
+    const said = new Set(those.flatMap(({ topic }) => topic ?? []));
+    // Which one counts only matters if there are several, and takes longer.
+    const topics = said.size > 1 ? those.flatMap((one) => topicOf(one, all) ?? []) : said;
     return [{ ids: those.map(({ id }) => id), topics: [...new Set(topics)] }];
   });
 }
 
-/** Everything that hasn't been removed: only what each is to do with, and what uses what. */
-function outline(db: Db, householdId: string): Everything {
+/** Everything that hasn't been removed, and what may be brought back: only what each is to do with, and what uses what. */
+function outline(db: Db, householdId: string, back: string): Everything {
   const portions = db
     .prepare(
       `SELECT routine_id, item_id FROM routine_portion
@@ -113,16 +117,16 @@ function outline(db: Db, householdId: string): Everything {
     items: db
       .prepare(
         `SELECT id, (SELECT value FROM item_answer WHERE item_id = item.id AND question = 'topic') AS topic
-         FROM item WHERE household_id = ? AND removed_at IS NULL AND only_for IS NULL`,
+         FROM item WHERE household_id = ? AND (removed_at IS NULL OR id = ?) AND only_for IS NULL`,
       )
-      .all(householdId)
+      .all(householdId, back)
       .map((row) => ({ id: String(row.id), ...said(row.topic) }) as Item),
     routines: db
       .prepare(
         `SELECT id, topic FROM routine
-         WHERE household_id = ? AND removed_at IS NULL AND only_for IS NULL`,
+         WHERE household_id = ? AND (removed_at IS NULL OR id = ?) AND only_for IS NULL`,
       )
-      .all(householdId)
+      .all(householdId, back)
       .map(
         (row) =>
           ({
@@ -163,4 +167,21 @@ export function sharedAmong(db: Db, householdId: string, now: Date) {
     seenBy: some.filter(({ sees }) => sees(thingId)).map(({ id }) => id),
     sharedWith: alone.filter(({ id }) => id === thingId).map(({ person_id }) => String(person_id)),
   });
+}
+
+/** Whether exactly the same people would see both, once the first is back. */
+export function sameSight(
+  db: Db,
+  householdId: string,
+  [back, other]: [string, string],
+  now: Date,
+): boolean {
+  const groups = groupsOf(db, householdId, back);
+  return db
+    .prepare('SELECT person_id FROM household_person WHERE household_id = ? AND sees_all = 0')
+    .all(householdId)
+    .every(({ person_id }) => {
+      const sees = sightOf(db, householdId, String(person_id), now, () => groups);
+      return sees(back) === sees(other);
+    });
 }

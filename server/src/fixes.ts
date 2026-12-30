@@ -332,8 +332,7 @@ export function registerFixes(
         if (!kept) return undefined;
         const { table, row } = kept;
         if (!row || newer(row.removed_at)) return null;
-        const since = String(row.removed_at ?? '');
-        if (backToTwo(db, table, { id: about, since }, household, now())) {
+        if (backToTwo(db, table, { id: about }, household, now())) {
           throw new Refusal('name_used');
         }
         const edits = all(
@@ -342,7 +341,7 @@ export function registerFixes(
             ? wasAway(about, String(row.removed_at), at, household.timeZone)
             : undefined,
         );
-        partIfSeenApart(db, about, since, todayIn(household.timeZone, now()), now());
+        partIfSeenApart(db, about, todayIn(household.timeZone, now()), now());
         return edits;
       }
     }
@@ -448,11 +447,7 @@ export function registerFixes(
     }
     if (!('name' in one.was) || row.removed_at !== null) return true;
     if (one.table !== 'item' && one.table !== 'routine') return true;
-    // Two may have had that name before, if not everyone sees both.
-    const last = db
-      .prepare("SELECT max(fixed_at) AS at FROM fix WHERE about = ? AND kind = 'rename'")
-      .get(one.id);
-    const back = { id: one.id, since: String(last?.at ?? ''), name: String(row.name) };
+    const back = { id: one.id, name: String(row.name) };
     return !backToTwo(db, one.table, back, household, now());
   }
 

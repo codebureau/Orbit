@@ -61,29 +61,14 @@ export const usedShared = (db: Db, ids: string[]): boolean =>
  * For something just brought back. Who sees what it went with may have changed meanwhile, and nobody was
  * told that it would go for this too, so they are no longer linked, rather than either being shown or hidden.
  */
-export function partIfSeenApart(
-  db: Db,
-  thingId: string,
-  /** When it was removed. */
-  since: string,
-  today: string,
-  at: Date,
-): void {
+export function partIfSeenApart(db: Db, thingId: string, today: string, at: Date): void {
   db.prepare(
     `UPDATE routine_portion SET until_on = ?1, ended_at = ?2
      WHERE until_on IS NULL AND (routine_id = ?3 OR item_id = ?3) AND EXISTS (
        SELECT 1 FROM routine, item WHERE routine.id = routine_id AND item.id = item_id
          AND routine.removed_at IS NULL AND item.removed_at IS NULL
-         AND (routine.only_for IS NOT item.only_for OR EXISTS (
-           -- Shared, or no longer, while they were apart.
-           SELECT 1 FROM (SELECT person_id, max(set_at) AS said,
-               sum(value AND shared_with.routine_id IS NOT NULL) AS one,
-               sum(value AND shared_with.item_id IS NOT NULL) AS other
-             FROM shared_with
-             WHERE shared_with.routine_id = routine.id OR shared_with.item_id = item.id
-             GROUP BY person_id)
-           WHERE said >= ?4 AND one <> other)))`,
-  ).run(today, at.toISOString(), thingId, since);
+         AND routine.only_for IS NOT item.only_for)`,
+  ).run(today, at.toISOString(), thingId);
 }
 
 /** No id is longer, so there is no need to look through a photo. */

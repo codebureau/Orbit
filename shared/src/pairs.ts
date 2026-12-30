@@ -63,6 +63,14 @@ export const clashes = (
   other: Pick<Item, 'name' | 'justMe'>,
 ): boolean => sameName(one.name, other.name) && seenTogether(one, other);
 
+/** The same, for one brought back. There may be two of a name if someone sees only one of them. */
+export const clashesAgain = (one: Item | Routine, back: Item | Routine): boolean => {
+  const [some = [], others = []] = [one.seenBy, back.seenBy];
+  return (
+    clashes(one, back) && some.length === others.length && some.every((id) => others.includes(id))
+  );
+};
+
 /** Whether it is set up enough to come round. */
 export const comesRound = ({ parts }: Pick<Routine, 'parts'>) => parts.some(({ until }) => !until);
 
