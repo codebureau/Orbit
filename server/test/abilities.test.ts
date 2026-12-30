@@ -181,6 +181,7 @@ test('someone who can only use things is refused everything not known to be usin
     'PUT /orders/:orderId/kept',
     'PUT /people/:personId/can-change',
     'PUT /people/:personId/can-invite',
+    'PUT /people/:personId/sees-all',
     'PUT /running-low/:lowId/got-it',
     'PUT /running-low/:lowId/lasts',
   ]);

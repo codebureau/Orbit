@@ -1,6 +1,7 @@
 import { sameName } from '../../shared/src/names.ts';
 import type { Db } from './db.ts';
 import type { Home } from './seen.ts';
+import { sameSight, sightOf } from './sight.ts';
 
 /** Since when an answer has been what it is now, if it is that. Saying it again changes nothing. */
 const since = (question: string, value: string) => `(SELECT min(set_at) FROM past_answer AS said
@@ -20,17 +21,43 @@ export const FINISHED = `EXISTS (SELECT 1 FROM (
       WHERE item_id = item.id AND undone_at IS NULL AND got_at IS NOT NULL AND not_got = 0)
   WHERE at >= max(${since('oneOff', '1')}, ${since('kind', "'service'")}))`;
 
-/** Whether bringing back this Item, if it is finished, would make two of one name, as far as this Person can see. */
-export function wouldClash(db: Db, itemId: string, { id: householdId }: Pick<Home, 'id'>): boolean {
-  const item = db
-    .prepare(`SELECT name FROM item WHERE id = ? AND household_id = ? AND ${FINISHED}`)
-    .get(itemId, householdId);
-  if (!item) return false;
+/**
+ * Whether bringing something back would make two of one name for the same people. There may be two if someone
+ * sees only one of them.
+ */
+export function backToTwo(
+  db: Db,
+  table: 'item' | 'routine',
+  { id, name }: { id: string; name?: string },
+  { id: householdId, viewer }: Pick<Home, 'id' | 'viewer'>,
+  now: Date,
+): boolean {
+  const called = name ?? db.prepare(`SELECT name FROM ${table} WHERE id = ?`).get(id)?.name;
+  const sees = sightOf(db, householdId, viewer, now);
   return db
     .prepare(
-      `SELECT name FROM item WHERE household_id = ? AND id <> ? AND removed_at IS NULL
-         AND NOT ${FINISHED} AND only_for IS (SELECT only_for FROM item WHERE id = ?)`,
+      `SELECT id, name, only_for FROM ${table}
+       WHERE household_id = ?1 AND id <> ?2 AND removed_at IS NULL
+         ${table === 'item' ? `AND NOT ${FINISHED}` : ''}
+         AND only_for IS (SELECT only_for FROM ${table} WHERE id = ?2)`,
     )
-    .all(householdId, itemId, itemId)
-    .some(({ name }) => sameName(String(name), String(item.name)));
+    .all(householdId, id)
+    .some(
+      (other) =>
+        sameName(String(other.name), String(called)) &&
+        (other.only_for !== null ||
+          (sees(String(other.id)) && sameSight(db, householdId, [id, String(other.id)], now))),
+    );
 }
+
+/** The same, for an Item that comes back because it isn't finished after all. */
+export const wouldClash = (
+  db: Db,
+  itemId: string,
+  household: Pick<Home, 'id' | 'viewer'>,
+  now: Date,
+): boolean =>
+  db
+    .prepare(`SELECT 1 FROM item WHERE id = ? AND household_id = ? AND ${FINISHED}`)
+    .get(itemId, household.id) !== undefined &&
+  backToTwo(db, 'item', { id: itemId }, household, now);

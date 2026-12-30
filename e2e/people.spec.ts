@@ -175,7 +175,9 @@ test('someone else can be left in charge, and then anyone can leave', async ({
   await tap(page, 'Close');
   await tap(page, 'Change Sam’s');
   await tap(page, 'Yes');
-  await expect(person(page, 'Sam')).toContainText('Can invite people');
+  await expect(
+    person(page, 'Sam').getByRole('button', { name: 'Yes', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await openPeople(phone, 'Sam');
   await expect(sheet(phone).getByRole('button', { name: 'Invite someone' })).toBeVisible();
   await tap(phone, 'Change yours');
@@ -396,7 +398,9 @@ test('someone who can only use things does, and is offered nothing else', async 
   await tap(page, 'People in Sample House');
   await tap(page, 'Change Sam’s');
   await tap(page, 'Use and change things');
-  await expect(person(page, 'Sam')).not.toContainText('can’t change them');
+  await expect(
+    person(page, 'Sam').getByRole('button', { name: 'Use and change things', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await phone.evaluate(() => dispatchEvent(new Event('focus')));
   await expect(phone.getByRole('button', { name: 'Add', exact: true })).toBeVisible();
   await page.request.put(`${base}/items/${itemId}/removed`, { data: { ago: 0 } });
@@ -422,7 +426,9 @@ test('a change made just before it was stopped is refused, and holds nothing up'
   await tap(page, 'People in Sample House');
   await tap(page, 'Change Sam’s');
   await tap(page, 'Only use things');
-  await expect(person(page, 'Sam')).toContainText('can’t change them');
+  await expect(
+    person(page, 'Sam').getByRole('button', { name: 'Only use things', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await phone.context().setOffline(false);
   await expect(phone.getByText('You can use this, but not change it.')).toBeVisible();
   await expect(phone.getByRole('region', { name: 'Sink plugs' })).toHaveCount(0);

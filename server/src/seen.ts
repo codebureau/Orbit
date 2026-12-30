@@ -10,10 +10,10 @@ export type Home = Pick<Household, 'id' | 'timeZone'> & { viewer: string };
 export const SEEN = '(only_for IS NULL OR only_for = ?)';
 
 /**
- * Who sees each thing that any of these ids is of, or is of anything recorded about: one Person, or null
- * for everyone. Asked of every request, so that no address has to remember to.
+ * Each thing that any of these ids is of, or is of anything recorded about, and who sees it: one Person, or
+ * null for everyone. Asked of every request, so that no address has to remember to.
  */
-export function whoSees(db: Db, ids: string[]): (string | null)[] {
+export function whoSees(db: Db, ids: string[]): { id: string; onlyFor: string | null }[] {
   if (ids.length === 0) return [];
   return db
     .prepare(
@@ -36,11 +36,14 @@ export function whoSees(db: Db, ids: string[]): (string | null)[] {
              WHERE version IN (SELECT id FROM meant) OR part_id IN (SELECT id FROM meant)
            UNION SELECT routine_id FROM routine_portion
              WHERE version IN (SELECT id FROM meant) OR portion_id IN (SELECT id FROM meant))
-       SELECT only_for FROM item WHERE id IN (SELECT id FROM things)
-       UNION SELECT only_for FROM routine WHERE id IN (SELECT id FROM things)`,
+       SELECT id, only_for FROM item WHERE id IN (SELECT id FROM things)
+       UNION SELECT id, only_for FROM routine WHERE id IN (SELECT id FROM things)`,
     )
     .all(JSON.stringify(ids))
-    .map(({ only_for }) => (only_for === null ? null : String(only_for)));
+    .map(({ id, only_for }) => ({
+      id: String(id),
+      onlyFor: only_for === null ? null : String(only_for),
+    }));
 }
 
 /** Whether a Routine has ever used something everyone sees, even if it no longer does. */

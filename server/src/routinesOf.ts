@@ -3,6 +3,7 @@ import { addDays, todayIn } from '../../shared/src/dates.ts';
 import type { Away, Once, Part, Routine } from '../../shared/src/routines.ts';
 import type { Db } from './db.ts';
 import { type Home, SEEN } from './seen.ts';
+import { sightOf } from './sight.ts';
 
 /** Anything older no longer shows on the home screen. */
 const RECENT_DAYS = 14;
@@ -12,6 +13,7 @@ export function routinesOf(
   { id: householdId, timeZone, viewer }: Home,
   now: Date,
 ): Routine[] {
+  const sees = sightOf(db, householdId, viewer, now);
   const since = addDays(todayIn(timeZone, now), -RECENT_DAYS);
   const own =
     'routine_id IN (SELECT id FROM routine WHERE household_id = ? AND removed_at IS NULL)';
@@ -23,11 +25,14 @@ export function routinesOf(
     .all(householdId, since);
   const portions = db
     .prepare(
-      `SELECT * FROM routine_portion WHERE ${own}
+      `SELECT *, (SELECT only_for FROM item WHERE id = item_id) AS only_for
+       FROM routine_portion WHERE ${own}
          AND item_id IN (SELECT id FROM item WHERE ${SEEN}) AND (until_on IS NULL OR (until_on > ? AND until_on > from_on))
        ORDER BY rowid`,
     )
-    .all(householdId, viewer, since);
+    .all(householdId, viewer, since)
+    // Nor what only used to be used, by its id.
+    .filter((row) => row.only_for !== null || sees(String(row.item_id)));
   const once = db
     .prepare(
       `SELECT * FROM routine_once WHERE ${own} AND max(on_date, to_date) >= ? ORDER BY on_date`,
@@ -47,7 +52,11 @@ export function routinesOf(
     .all(householdId, since);
   const turns = db
     .prepare(
-      `SELECT * FROM routine_turn WHERE ${own} AND assigned IS NOT NULL AND on_date >= ?
+      // One moved to later is still for whoever it was given to.
+      `SELECT * FROM routine_turn WHERE ${own} AND assigned IS NOT NULL
+         AND max(on_date, coalesce((SELECT to_date FROM routine_once AS moved
+           WHERE moved.routine_id = routine_turn.routine_id
+             AND moved.on_date = routine_turn.on_date), on_date)) >= ?
        ORDER BY on_date`,
     )
     .all(householdId, since);
@@ -69,9 +78,10 @@ export function routinesOf(
   return db
     .prepare(
       `SELECT * FROM routine WHERE household_id = ? AND removed_at IS NULL AND ${SEEN}
-       ORDER BY name COLLATE NOCASE, id`,
+       ORDER BY name COLLATE NOCASE, created_at, id`,
     )
     .all(householdId, viewer)
+    .filter((row) => row.only_for !== null || sees(String(row.id)))
     .map((row) => ({
       id: String(row.id),
       name: String(row.name),

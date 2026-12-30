@@ -58,10 +58,14 @@ export interface People {
   people: (Person & {
     canInvite: boolean;
     canChange: boolean;
+    /** False if only what is Shared with them. */
+    seesAll: boolean;
+    /** The Topics Shared with them. Empty for whoever doesn't see everything themselves. */
+    topics: string[];
     /** False if they used an invitation, but their phone never heard that it worked. */
     opened: boolean;
   })[];
-  invited: { id: string; name: string; expiresAt: string; canChange: boolean }[];
+  invited: { id: string; name: string; expiresAt: string; canChange: boolean; seesAll: boolean }[];
 }
 
 /** The code is only ever told to whoever asked for it. */
@@ -169,6 +173,12 @@ export interface Item {
   justMe?: true;
   /** Someone else here has recorded something about it, so it can't be kept from them now. */
   others?: true;
+  /**
+   * Of those who see only what is Shared with them, the ids of who sees it, for whatever reason, and who it
+   * is Shared with alone. Missing if everyone sees everything, and for someone who doesn't.
+   */
+  seenBy?: string[];
+  sharedWith?: string[];
   /** The number under the barcode of what is usually bought. Missing if nobody has scanned it. */
   barcode?: string | null;
   /** The id of a photo of it. Missing if there is none. */
@@ -183,8 +193,11 @@ export interface Item {
 export interface Everything {
   items: Item[];
   routines: Routine[];
-  /** Who is in the Household. Missing if this phone last heard from an older Orbit. */
-  people?: Person[];
+  /**
+   * Who is in the Household. Missing if this phone last heard from an older Orbit. `seesSome`: only what is
+   * Shared with them.
+   */
+  people?: (Person & { seesSome?: true })[];
 }
 
 export interface PushState {

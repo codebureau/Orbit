@@ -99,7 +99,7 @@ export function registerOrders(
     const done = db
       .prepare(`SELECT item_id FROM item_order WHERE ${HOUSE_ORDER}`)
       .get(real, household.id);
-    if (done && wouldClash(db, String(done.item_id), household)) return undefined;
+    if (done && wouldClash(db, String(done.item_id), household, now())) return undefined;
     if (!lastToGo(orderId, real, { person, household })) return undefined;
     const undone = db
       .prepare(
@@ -609,7 +609,7 @@ export function registerOrders(
           )
           .get(String(low.id), by.person.id);
         if (kept) return undoGot(String(kept.id), String(kept.id), at, by) ?? true;
-        if (wouldClash(db, String(low.item_id), by.household)) return true;
+        if (wouldClash(db, String(low.item_id), by.household, now())) return true;
         // One from before a Got it was kept as an order, brought back since.
         db.prepare(
           `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL
@@ -654,7 +654,7 @@ export function registerOrders(
       const found = transaction(db, () => {
         const order = db.prepare(`SELECT * FROM item_order WHERE ${OWN_ORDER}`).get(...own);
         if (!order) return false;
-        if (wouldClash(db, String(order.item_id), household)) return true;
+        if (wouldClash(db, String(order.item_id), household, now())) return true;
         const undone = db
           .prepare(
             `UPDATE OR IGNORE item_order

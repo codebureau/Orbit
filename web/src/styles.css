@@ -254,7 +254,8 @@ button {
 /* As tall as a browser lets it be, so its buttons stay where they are, and the box above the keyboard,
    however few are listed. */
 .sheet:has(.types),
-.sheet:has(.group) {
+.sheet:has(.group),
+.sheet:has(.settings) {
   align-content: start;
   min-height: calc(100% - 6px - 2em);
 }
@@ -721,6 +722,15 @@ button {
 
 .panel .choices {
   margin-top: 0;
+}
+
+.panel.settings {
+  align-content: start;
+}
+
+.both {
+  display: grid;
+  gap: 1.125rem;
 }
 
 .day {

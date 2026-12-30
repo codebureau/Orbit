@@ -197,3 +197,27 @@ test('a day given for one report is not how long it usually lasts', () => {
   expect(about).toMatchObject({ usualDays: 7, low: { lastsDays: 7 } });
   expect(about?.low).not.toHaveProperty('neededOn');
 });
+
+test('sharing something shares what it is linked with, and can be taken back', () => {
+  const portion = { id: 'p', version: 'v', name: null, itemId: 'oil', halves: 2 };
+  const base = { runningLowSince: null, order: null, arrivedAt: null };
+  const all = {
+    items: ['oil', 'soap'].map((id) => ({
+      ...base,
+      id,
+      name: id,
+      seenBy: ['pat'],
+      sharedWith: [],
+    })),
+    routines: [{ id: 'filling', name: 'filling', parts: [], portions: [portion], seenBy: ['pat'] }],
+  } as unknown as Parameters<typeof applyTo>[0];
+  const share = (value: boolean) =>
+    ({ id: 'c', at: 0, kind: 'share', itemId: 'oil', personId: 'kim', value }) as const;
+  const shared = applyTo(all, share(true), 'Australia/Sydney');
+  expect(shared.items.map((one) => one.seenBy)).toEqual([['pat', 'kim'], ['pat']]);
+  expect(shared.items.map((one) => one.sharedWith)).toEqual([['kim'], []]);
+  expect(shared.routines[0]?.seenBy).toEqual(['pat', 'kim']);
+  const back = applyTo(shared, share(false), 'Australia/Sydney');
+  expect(back.items[0]).toMatchObject({ seenBy: ['pat'], sharedWith: [] });
+  expect(back.routines[0]?.seenBy).toEqual(['pat']);
+});

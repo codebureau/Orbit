@@ -16,6 +16,7 @@ import { turnNow } from '../../shared/src/routines.ts';
 import { sharing } from '../../shared/src/topics.ts';
 import { type Db, transaction } from './db.ts';
 import { type Home, SEEN } from './seen.ts';
+import { sightOf } from './sight.ts';
 
 // Telling someone what others did for them, and gave them (ADR-0011).
 
@@ -420,15 +421,16 @@ export function fromOthers(
     );
   }
   const acts = lately(db, home.id, now);
+  const sees = sightOf(db, home.id, home.viewer, now);
   const things = about.flatMap((one) => {
     const act = newsOf(one, acts, home.viewer, now);
     if (act?.key !== one.key || act.by !== by || replaced(one)) return [];
     // A One-off that has been done is no longer among everything.
     const [table, id] = one.itemId ? ['item', one.itemId] : ['routine', one.routineId];
     const thing = db
-      .prepare(`SELECT name FROM ${table} WHERE id = ? AND ${SEEN}`)
+      .prepare(`SELECT name, only_for FROM ${table} WHERE id = ? AND ${SEEN}`)
       .get(id, home.viewer);
-    if (!thing?.name) return [];
+    if (!thing?.name || (thing.only_for === null && !sees(String(id)))) return [];
     const service =
       one.itemId &&
       db

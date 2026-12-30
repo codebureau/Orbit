@@ -3,9 +3,9 @@ import type { Everything, Item, Person } from './api.ts';
 import { changesFrom, countOn, inUse, type Portion, usesOf } from './counting.ts';
 import { type DateOnly, todayIn } from './dates.ts';
 import { stillMatters } from './heldUp.ts';
-import { cleanName } from './names.ts';
+import { cleanName, sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
-import { clashes, linked, named } from './pairs.ts';
+import { clashes, clashesAgain, linked, named } from './pairs.ts';
 import { type Facts, latest, type Past, type SaidFact } from './past.ts';
 import { newRoutine, type Once, type Part, type Remind, type Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
@@ -39,11 +39,10 @@ export type Fix =
   | { kind: 'rename'; name: string }
   | { kind: 'bringBack' };
 
-/** Whether only this Person sees it, and all that it is linked with. */
-export type SeenChange = Kept & { kind: 'justMe'; value: boolean } & (
-    | { itemId: string }
-    | { routineId: string }
-  );
+/** Who sees it, and all that it is linked with: only this Person, or someone who doesn't see everything too. */
+export type SeenChange = Kept &
+  ({ kind: 'justMe'; value: boolean } | { kind: 'share'; personId: string; value: boolean }) &
+  ({ itemId: string } | { routineId: string });
 
 export type RoutineChange = Kept & {
   routineId: string;
@@ -174,7 +173,7 @@ export type ItemChange = Kept & { itemId: string } & (
 /** Everything as it should look once `change` is sent. */
 export function applyTo(all: Everything, change: Change, timeZone: string): Everything {
   if ('fixId' in change) return change.kind === 'fix' ? applyFix(all, change) : all;
-  if (change.kind === 'justMe') return seenBy(all, change);
+  if (change.kind === 'justMe' || change.kind === 'share') return seenBy(all, change);
   if ('itemId' in change) {
     const items = applyChange(all.items, change, timeZone);
     // One brought back may have been taken from differently since.
@@ -188,13 +187,29 @@ export function applyTo(all: Everything, change: Change, timeZone: string): Ever
   return { ...next, items: next.items.map((item) => afterRemoving(item, gone, change, timeZone)) };
 }
 
+function sharedNow<T extends Item | Routine>(
+  one: T,
+  share: { personId: string; value: boolean },
+): T {
+  const { personId, value } = share;
+  const after = (ids: string[] = []) => [
+    ...ids.filter((id) => id !== personId),
+    ...(value ? [personId] : []),
+  ];
+  return { ...one, seenBy: after(one.seenBy), sharedWith: after(one.sharedWith) };
+}
+
 function seenBy(all: Everything, change: SeenChange): Everything {
   const about = 'itemId' in change ? change.itemId : change.routineId;
   const thing = [...all.items, ...all.routines].find(({ id }) => id === about);
   if (!thing) return all;
   const those = new Set(linked(thing, all).map(({ id }) => id));
   const marked = <T extends Item | Routine>(one: T): T =>
-    those.has(one.id) ? { ...one, justMe: change.value || undefined } : one;
+    !those.has(one.id)
+      ? one
+      : change.kind === 'share'
+        ? sharedNow(one, change)
+        : { ...one, justMe: change.value || undefined };
   return { ...all, items: all.items.map(marked), routines: all.routines.map(marked) };
 }
 
@@ -218,7 +233,9 @@ function applyFix(
     const name = fix.kind === 'rename' && cleanName(fix.name);
     const own = all.find(({ id }) => id === about);
     const used =
-      name && all.some((one) => one.id !== about && clashes(one, { name, justMe: own?.justMe }));
+      name &&
+      !sameName(name, own?.name ?? '') &&
+      all.some((one) => one.id !== about && clashes(one, { name, justMe: own?.justMe }));
     return name && !used ? all.map((one) => (one.id === about ? { ...one, name } : one)) : all;
   };
   return joined({
@@ -365,7 +382,7 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
     case 'removeRoutine':
       return all.filter(({ id }) => id !== change.routineId);
     case 'undoRemoveRoutine':
-      return all.some((one) => clashes(one, change.routine)) ? all : [...all, change.routine];
+      return all.some((one) => clashesAgain(one, change.routine)) ? all : [...all, change.routine];
   }
 }
 
@@ -388,7 +405,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
   const goes = items.some((item) => item.id === change.itemId && isOneOff(item));
   const without = () => items.filter((item) => item.id !== change.itemId);
   const putBack = (back: Item) =>
-    items.some((item) => clashes(item, back)) ? items : [...items, back];
+    items.some((item) => clashesAgain(item, back)) ? items : [...items, back];
 
   const blank = ({ name, justMe }: { name: string; justMe?: true }): Item => ({
     id: change.itemId,

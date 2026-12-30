@@ -62,7 +62,7 @@ import { Store, type View } from './store.ts';
 import { ALL, isAll, type Showing, Types } from './Types.tsx';
 import { ignoreSecondTap } from './taps.ts';
 import { Way } from './Way.tsx';
-import { type Assigning, whoLine, whoseOf } from './WhoDoes.tsx';
+import { type Assigning, everyone, whoLine, whoseOf } from './WhoDoes.tsx';
 
 const VIEWS = [
   { value: 'cards', label: 'Cards' },
@@ -252,7 +252,12 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   /** Only a rename, or what is about who sees it, because the rest say so by what they show. */
   const refusedAbout = (id: string) => {
     const change = refused?.change;
-    if (!change?.private && change?.kind !== 'justMe' && !(change && 'fixId' in change)) {
+    if (
+      !change?.private &&
+      change?.kind !== 'justMe' &&
+      change?.kind !== 'share' &&
+      !(change && 'fixId' in change)
+    ) {
       return undefined;
     }
     return stoppedAbout(id);
@@ -272,7 +277,9 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     const { id: about, justMe } = thing;
     const name = cleanName(given);
     if (!name) return 'That needs a name.';
-    if (others.some((other) => other.id !== about && clashes(other, { name, justMe }))) {
+    // It may be one of two already, if not everyone sees both.
+    const same = sameName(name, thing.name);
+    if (!same && others.some((other) => other.id !== about && clashes(other, { name, justMe }))) {
       return 'Something else already has that name.';
     }
     setRefused(undefined);
@@ -478,7 +485,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       ? { kind: 'justMe', routineId: id, value }
       : { kind: 'justMe', itemId: id, value };
   const saysSees = (thing: Item | Routine, value: boolean): Notice => ({
-    text: `${thing.name}: ${value ? 'just you see it' : 'everyone sees it'}`,
+    text: `${thing.name}: ${value ? 'just you see it' : 'not just you now'}`,
     undo: () => act(seesOf(thing, !value)),
   });
 
@@ -1384,6 +1391,9 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           person={person}
           onAssign={(said) => sayWho(shown, said)}
           onJustMe={(value) => store.do(seesOf(shown, value))}
+          onShare={(personId, value) =>
+            store.do({ kind: 'share', itemId: shown.id, personId, value })
+          }
           onRegular={(routine) => regular(shown, routine)}
           today={today}
           only={only}
@@ -1465,6 +1475,10 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             keepRoutine(shownRoutine);
             store.do(seesOf(shownRoutine, value));
           }}
+          onShare={(personId, value) => {
+            keepRoutine(shownRoutine);
+            store.do({ kind: 'share', routineId: shownRoutine.id, personId, value });
+          }}
           only={only}
           start={aboutRoutine?.start}
           onDo={(change) => {
@@ -1479,9 +1493,11 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           }}
           problem={refusedAbout(shownRoutine.id)}
           onRename={(name) => {
-            const same = routines.some(
-              (one) => one.id !== shownRoutine.id && clashes(one, { ...shownRoutine, name }),
-            );
+            const same =
+              !sameName(name, shownRoutine.name) &&
+              routines.some(
+                (one) => one.id !== shownRoutine.id && clashes(one, { ...shownRoutine, name }),
+              );
             if (!same && cleanName(name)) keepRoutine(shownRoutine);
             return rename(shownRoutine, routines, name);
           }}
@@ -1528,7 +1544,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       )}
       {adding && mayChange && (
         <AddSheet
-          shared={isShared(all)}
+          shared={isShared(all) && everyone(all, person.id)}
           onName={(name, justMe) => track(name, undefined, justMe)}
           onScan={(justMe) => {
             setAdding(false);

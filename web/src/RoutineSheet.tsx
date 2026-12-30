@@ -71,6 +71,7 @@ interface Props {
   person: Person;
   onAssign: (said: Assigning) => void;
   onJustMe: (value: boolean) => void;
+  onShare: (personId: string, value: boolean) => void;
   /** The one question to ask, if not all of it. */
   only?: string;
   /** Set when it is reached from an Item it may be for. */
@@ -125,6 +126,7 @@ export function RoutineSheet({
   person,
   onAssign,
   onJustMe,
+  onShare,
   only,
   start,
   onDo,
@@ -229,6 +231,7 @@ export function RoutineSheet({
                   answered();
                   onJustMe(value);
                 },
+                onShare,
               },
               { onTellAll: (value) => say({ kind: 'tellAll', value }) },
             ),

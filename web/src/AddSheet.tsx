@@ -4,8 +4,8 @@ import { Way } from './Way.tsx';
 import { SeesNew } from './WhoDoes.tsx';
 
 interface Props {
-  /** Whether there is anyone else to see it. */
-  shared: boolean;
+  /** Who else would see it, if there is anyone. */
+  shared: string | false;
   onName: (name: string, justMe: boolean) => void;
   onScan: (justMe: boolean) => void;
   onEmail: () => void;
@@ -35,7 +35,7 @@ export function AddSheet({ shared, onName, onScan, onEmail, onClose }: Props) {
           </span>
           <input name="name" required maxLength={60} autoComplete="off" data-first />
         </label>
-        {shared && <SeesNew justMe={justMe} onJustMe={setJustMe} />}
+        {shared && <SeesNew others={shared} justMe={justMe} onJustMe={setJustMe} />}
         <button className="primary" type="submit">
           Add
         </button>

@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Household, People, Person } from '../../shared/src/api.ts';
+import { sameName } from '../../shared/src/names.ts';
 import { linked } from '../../shared/src/pairs.ts';
+import { topicsIn } from '../../shared/src/topics.ts';
 import {
   type Asking,
   cancelInvitation,
@@ -11,9 +13,11 @@ import {
   removePerson,
   setCanChange,
   setCanInvite,
+  setSeesAll,
+  shareTopic,
 } from './api.ts';
 import { Choices } from './Choices.tsx';
-import { DOES, InviteSheet } from './InviteSheet.tsx';
+import { DOES, InviteSheet, SEES } from './InviteSheet.tsx';
 import { until } from './invitation.ts';
 import { Sheet } from './Sheet.tsx';
 
@@ -45,6 +49,8 @@ export function PeopleSheet({ person, household, onLeft, onChanged, onClose }: P
   /** What only this Person sees, once they may be leaving. What goes together is one of them. */
   const [mine, setMine] = useState<{ id: string; name: string }[]>([]);
   const [sharing, setSharing] = useState<string[]>([]);
+  /** The Topics there are, once someone who doesn't see everything is open. */
+  const [topics, setTopics] = useState<string[]>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [said, setSaid] = useState('');
@@ -89,6 +95,37 @@ export function PeopleSheet({ person, household, onLeft, onChanged, onClose }: P
     }
     setBusy(false);
   }
+
+  const some = known?.people.find(({ id, seesAll }) => id === open && !seesAll)?.id;
+  useEffect(() => {
+    if (!some) return;
+    getEverything({ personId, householdId })
+      .then((all) =>
+        // Not one that only what is Just me has, as there is nothing of it to share.
+        setTopics(
+          topicsIn({
+            ...all,
+            items: all.items.filter(({ justMe }) => !justMe),
+            routines: all.routines.filter(({ justMe }) => !justMe),
+          }),
+        ),
+      )
+      .catch((error) => setProblem(explain(error)));
+  }, [some, personId, householdId]);
+
+  // What is asked depends on the answers. It never gets shorter while open, so no button moves.
+  const settings = useRef<HTMLElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it is another Person's
+  useLayoutEffect(() => {
+    const was = settings.current;
+    return () => {
+      was?.style.removeProperty('min-height');
+    };
+  }, [open]);
+  useLayoutEffect(() => {
+    const now = settings.current;
+    if (now) now.style.minHeight = `${now.offsetHeight}px`;
+  });
 
   /** Asks whether they are sure, once it is known what they would leave behind. */
   const askToLeave = () =>
@@ -142,15 +179,22 @@ export function PeopleSheet({ person, household, onLeft, onChanged, onClose }: P
         const self = one.id === person.id;
         const opened = open === one.id;
         return (
-          <section className="panel" key={one.id} aria-label={one.name}>
+          <section
+            className={opened ? 'panel settings' : 'panel'}
+            key={one.id}
+            ref={opened ? settings : undefined}
+            aria-label={one.name}
+          >
             <div className="device">
               <div>
                 <strong>{one.name}</strong>
                 <p>
                   {[
                     self && 'You',
-                    !one.canChange && 'Uses things, but can’t change them',
-                    one.canInvite && 'Can invite people',
+                    // Open, its questions say so, and it would take more or fewer lines.
+                    !opened && !one.seesAll && 'Sees only what’s shared',
+                    !opened && !one.canChange && 'Uses things, but can’t change them',
+                    !opened && one.canInvite && 'Can invite people',
                     !one.opened && 'Hasn’t opened Orbit yet',
                   ]
                     .filter(Boolean)
@@ -196,10 +240,35 @@ export function PeopleSheet({ person, household, onLeft, onChanged, onClose }: P
                 {you?.canInvite && (
                   <Choices
                     label="Can invite and remove people"
+                    hint="Whoever can sees everything, except what others marked Just me."
                     options={YES_NO}
                     chosen={one.canInvite ? 'yes' : 'no'}
                     onChoose={(value) =>
                       run(async () => setKnown(await setCanInvite(asking, one.id, value === 'yes')))
+                    }
+                  />
+                )}
+                {/* Last, as it goes for someone who can invite people, and no button may move. */}
+                {you?.canInvite && !one.canInvite && (
+                  <Choices
+                    {...SEES}
+                    label={`What does ${one.name} see?`}
+                    chosen={one.seesAll ? 'all' : 'some'}
+                    onChoose={(value) =>
+                      run(async () => setKnown(await setSeesAll(asking, one.id, value === 'all')))
+                    }
+                  />
+                )}
+                {you?.canInvite && you.canChange && !one.seesAll && topics && (
+                  <SharedTopics
+                    name={one.name}
+                    topics={[
+                      ...topics,
+                      ...one.topics.filter((known) => !topics.some((it) => sameName(it, known))),
+                    ]}
+                    shared={one.topics}
+                    onShare={(topic, value) =>
+                      run(async () => setKnown(await shareTopic(asking, one.id, topic, value)))
                     }
                   />
                 )}
@@ -275,6 +344,7 @@ export function PeopleSheet({ person, household, onLeft, onChanged, onClose }: P
             <strong>{one.name}</strong>
             <p>
               Invited, until {until(one.expiresAt)}
+              {!one.seesAll && '. Will see only what’s shared'}
               {!one.canChange && '. Will use things, but can’t change them'}
             </p>
           </div>
@@ -317,5 +387,47 @@ export function PeopleSheet({ person, household, onLeft, onChanged, onClose }: P
         </button>
       )}
     </Sheet>
+  );
+}
+
+/** Everything of a Topic goes to them, what is added later too. */
+function SharedTopics({
+  name,
+  topics,
+  shared,
+  onShare,
+}: {
+  name: string;
+  topics: string[];
+  shared: string[];
+  onShare: (topic: string, value: boolean) => void;
+}) {
+  if (topics.length === 0) {
+    return <p className="hint">Open something and choose Seen by to share it with {name}.</p>;
+  }
+  return (
+    <fieldset className="choices several">
+      <legend>Topics shared with {name}</legend>
+      <p className="hint">
+        Everything of a Topic, and whatever is added to it. To share one thing, open it and choose
+        Seen by.
+      </p>
+      <div className="row">
+        {topics.map((topic) => {
+          const on = shared.some((one) => sameName(one, topic));
+          return (
+            <button
+              key={topic}
+              className="chip"
+              type="button"
+              aria-pressed={on}
+              onClick={() => onShare(topic, !on)}
+            >
+              {topic}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }

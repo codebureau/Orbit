@@ -59,6 +59,7 @@ interface Props {
   person: Person;
   onAssign: (said: Assigning) => void;
   onJustMe: (value: boolean) => void;
+  onShare: (personId: string, value: boolean) => void;
   today: string;
   /** The one question to ask, if not all of it. */
   only?: string;
@@ -87,6 +88,7 @@ export function ItemSheet({
   person,
   onAssign,
   onJustMe,
+  onShare,
   today,
   only,
   onDo,
@@ -185,6 +187,7 @@ export function ItemSheet({
                   answered();
                   onJustMe(value);
                 },
+                onShare,
               },
               { onOthersToo: (value) => say({ kind: 'answer', question: 'othersToo', value }) },
             ),

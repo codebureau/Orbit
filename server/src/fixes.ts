@@ -8,9 +8,10 @@ import { arrivedAbout } from '../../shared/src/supply.ts';
 import { acting, address, body, type Seen, text, USE } from './auth.ts';
 import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
-import { FINISHED, wouldClash } from './finished.ts';
+import { backToTwo, FINISHED, wouldClash } from './finished.ts';
 import { yoursOf } from './own.ts';
 import { partIfSeenApart } from './seen.ts';
+import { sightOf } from './sight.ts';
 
 type Value = string | number | null;
 type Values = Record<string, Value>;
@@ -105,15 +106,22 @@ export function registerFixes(
   }
 
   /** By something else that the same people see. */
-  const nameUsed = (table: string, { id: householdId }: Seen, name: string, except: string) =>
-    db
+  const nameUsed = (table: string, household: Seen, name: string, except: string) => {
+    const sees = sightOf(db, household.id, household.viewer, now());
+    return db
       .prepare(
-        `SELECT id, name FROM ${table} WHERE household_id = ? AND removed_at IS NULL
+        `SELECT id, name, only_for FROM ${table} WHERE household_id = ? AND removed_at IS NULL
            AND only_for IS (SELECT only_for FROM ${table} WHERE id = ?)
            ${table === 'item' ? `AND NOT ${FINISHED}` : ''}`,
       )
-      .all(householdId, except)
-      .some((other) => other.id !== except && sameName(String(other.name), name));
+      .all(household.id, except)
+      .some(
+        (other) =>
+          other.id !== except &&
+          sameName(String(other.name), name) &&
+          (other.only_for !== null || sees(String(other.id))),
+      );
+  };
 
   const get = (table: string, rowId: string) =>
     db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(rowId);
@@ -282,7 +290,7 @@ export function registerFixes(
         if (newer(row.arrived_at ?? null) || newer(row.got_at ?? null)) return null;
         const already = row.undone_at !== null;
         // A One-off that wasn't done after all comes back.
-        if (fix.what !== 'left' && wouldClash(db, String(row.item_id), household)) {
+        if (fix.what !== 'left' && wouldClash(db, String(row.item_id), household, now())) {
           throw new Refusal('name_used');
         }
         const edits = [edit(table, about, undone)];
@@ -316,14 +324,17 @@ export function registerFixes(
         if (!kept) return undefined;
         const name = cleanName(fix.name);
         if (!name) throw new Refusal('no_name');
-        if (nameUsed(kept.table, household, name, about)) throw new Refusal('name_used');
+        if (!sameName(name, String(kept.row?.name)) && nameUsed(kept.table, household, name, about))
+          throw new Refusal('name_used');
         return all(edit(kept.table, about, { name }));
       }
       case 'bringBack': {
         if (!kept) return undefined;
         const { table, row } = kept;
         if (!row || newer(row.removed_at)) return null;
-        if (nameUsed(table, household, String(row.name), about)) throw new Refusal('name_used');
+        if (backToTwo(db, table, { id: about }, household, now())) {
+          throw new Refusal('name_used');
+        }
         const edits = all(
           edit(table, about, { removed_at: null, removed_by: null }),
           table === 'routine' && row.removed_at !== null
@@ -435,7 +446,9 @@ export function registerFixes(
       return row.arrived_on === null || String(row.ordered_on) <= String(row.arrived_on);
     }
     if (!('name' in one.was) || row.removed_at !== null) return true;
-    return !nameUsed(one.table, household, String(row.name), one.id);
+    if (one.table !== 'item' && one.table !== 'routine') return true;
+    const back = { id: one.id, name: String(row.name) };
+    return !backToTwo(db, one.table, back, household, now());
   }
 
   app.put<{ Params: { fixId: string }; Body: { about: string; fix: Fix; ago: number } }>(

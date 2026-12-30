@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import type { ApiError, Invitation, People } from '../../shared/src/api.ts';
+import type { ApiError, Invitation } from '../../shared/src/api.ts';
 import { sameName } from '../../shared/src/names.ts';
 import { acting, body, text, USE } from './auth.ts';
 import { hashCode, newCode } from './codes.ts';
@@ -9,40 +9,10 @@ import { signOut } from './devices.ts';
 import { everythingOf } from './itemsOf.ts';
 import { setSeen } from './justMe.ts';
 import { noteLeaving } from './leavers.ts';
+import { peopleOf } from './peopleOf.ts';
 
 /** Long enough to send to someone who isn't here. */
 export const INVITATION_HOURS = 24;
-
-function peopleOf(db: Db, householdId: string, now: Date): People {
-  const people = db
-    .prepare(
-      `SELECT person.id, name, can_invite, can_change, EXISTS (SELECT 1 FROM device
-         WHERE person_id = person.id AND last_used_at IS NOT NULL) AS opened FROM household_person JOIN person ON person.id = person_id
-       WHERE household_id = ? ORDER BY person.created_at, name`,
-    )
-    .all(householdId);
-  const invitations = db
-    .prepare(
-      `SELECT id, name, expires_at, can_change FROM invitation
-       WHERE household_id = ? AND person_id IS NULL AND expires_at > ? ORDER BY expires_at, id`,
-    )
-    .all(householdId, now.toISOString());
-  return {
-    people: people.map((row) => ({
-      id: String(row.id),
-      name: String(row.name),
-      canInvite: row.can_invite === 1,
-      canChange: row.can_change === 1,
-      opened: row.opened === 1,
-    })),
-    invited: invitations.map((row) => ({
-      id: String(row.id),
-      name: String(row.name),
-      expiresAt: String(row.expires_at),
-      canChange: row.can_change === 1,
-    })),
-  };
-}
 
 function canInvite(db: Db, householdId: string, personId: string): boolean {
   const row = db
@@ -95,6 +65,15 @@ function leave(db: Db, householdId: string, personId: string, now: Date): void {
     householdId,
     personId,
   );
+  db.prepare('DELETE FROM topic_shared WHERE household_id = ? AND person_id = ?').run(
+    householdId,
+    personId,
+  );
+  db.prepare(
+    `DELETE FROM shared_with WHERE person_id = ?1 AND (
+       item_id IN (SELECT id FROM item WHERE household_id = ?2)
+       OR routine_id IN (SELECT id FROM routine WHERE household_id = ?2))`,
+  ).run(personId, householdId);
   db.prepare('UPDATE routine SET assigned = NULL WHERE household_id = ? AND assigned = ?').run(
     householdId,
     personId,
@@ -126,16 +105,20 @@ export function registerJoining(
   const base = '/api/households/:householdId';
   const refusal = (error: string): ApiError => ({ error });
 
-  app.get(`${base}/people`, async (request) => peopleOf(db, acting(request).household.id, now()));
+  app.get(`${base}/people`, async (request) => peopleOf(db, acting(request).household, now()));
 
-  app.post<{ Body: { name: string; canChange?: boolean } }>(
+  app.post<{ Body: { name: string; canChange?: boolean; seesAll?: boolean } }>(
     `${base}/invitations`,
     {
       config: USE,
       schema: {
         body: {
           ...body({ name: text(60) }).body,
-          properties: { name: text(60), canChange: { type: 'boolean' } },
+          properties: {
+            name: text(60),
+            canChange: { type: 'boolean' },
+            seesAll: { type: 'boolean' },
+          },
         },
       },
     },
@@ -145,7 +128,7 @@ export function registerJoining(
         return reply.code(403).send(refusal('not_allowed'));
       }
       const name = request.body.name.trim();
-      const { people, invited } = peopleOf(db, household.id, now());
+      const { people, invited } = peopleOf(db, household, now());
       const here = people.find((one) => sameName(one.name, name));
       // Their phone never heard that it had joined, so they start again.
       const again = here && !here.opened && here.id !== person.id;
@@ -155,6 +138,7 @@ export function registerJoining(
       const earlier = invited.filter((one) => sameName(one.name, name));
       // A new code for the same Person says nothing about what they can do.
       const may = request.body.canChange ?? (here ?? earlier[0])?.canChange ?? true;
+      const all = request.body.seesAll ?? (here ?? earlier[0])?.seesAll ?? true;
       const [id, code] = [randomUUID(), newCode()];
       const expiresAt = new Date(now().getTime() + INVITATION_HOURS * 3_600_000).toISOString();
       transaction(db, () => {
@@ -165,8 +149,8 @@ export function registerJoining(
           db.prepare('DELETE FROM invitation WHERE id = ?').run(one.id);
         }
         db.prepare(
-          `INSERT INTO invitation (id, household_id, name, code_hash, expires_at, made_by, device_id, can_change)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO invitation (id, household_id, name, code_hash, expires_at, made_by, device_id, can_change, sees_all)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           id,
           household.id,
@@ -176,6 +160,7 @@ export function registerJoining(
           person.id,
           request.deviceId,
           Number(may),
+          Number(all),
         );
       });
       return reply.send({ id, name, code, expiresAt } satisfies Invitation);
@@ -194,7 +179,7 @@ export function registerJoining(
       db.prepare(
         'DELETE FROM invitation WHERE id = ? AND household_id = ? AND person_id IS NULL',
       ).run(request.params.invitationId, household.id);
-      return reply.send(peopleOf(db, household.id, now()));
+      return reply.send(peopleOf(db, household, now()));
     },
   );
 
@@ -212,12 +197,14 @@ export function registerJoining(
         return reply.code(409).send(refusal('last_inviter'));
       }
       transaction(db, () => {
+        // Someone who can invite people sees everything, so there is always someone who does.
         db.prepare(
-          'UPDATE household_person SET can_invite = ? WHERE household_id = ? AND person_id = ?',
+          `UPDATE household_person SET can_invite = ?1, sees_all = max(sees_all, ?1)
+           WHERE household_id = ?2 AND person_id = ?3`,
         ).run(value ? 1 : 0, household.id, personId);
         if (!value) cancelInvitationsBy(db, household.id, personId);
       });
-      return reply.send(peopleOf(db, household.id, now()));
+      return reply.send(peopleOf(db, household, now()));
     },
   );
 
@@ -233,7 +220,28 @@ export function registerJoining(
       db.prepare(
         'UPDATE household_person SET can_change = ? WHERE household_id = ? AND person_id = ?',
       ).run(Number(request.body.value), household.id, request.params.personId);
-      return reply.send(peopleOf(db, household.id, now()));
+      return reply.send(peopleOf(db, household, now()));
+    },
+  );
+
+  /** Whether they see everything, or only what is Shared with them. */
+  app.put<{ Params: { personId: string }; Body: { value: boolean } }>(
+    `${base}/people/:personId/sees-all`,
+    { config: USE, schema: body({ value: { type: 'boolean' } }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const { personId } = request.params;
+      const { value } = request.body;
+      if (!canInvite(db, household.id, person.id)) {
+        return reply.code(403).send(refusal('not_allowed'));
+      }
+      if (!value && canInvite(db, household.id, personId)) {
+        return reply.code(409).send(refusal('inviter_sees_all'));
+      }
+      db.prepare(
+        'UPDATE household_person SET sees_all = ? WHERE household_id = ? AND person_id = ?',
+      ).run(Number(value), household.id, personId);
+      return reply.send(peopleOf(db, household, now()));
     },
   );
 
@@ -295,7 +303,7 @@ export function registerJoining(
         return reply.code(400).send({ error: error.message, name: thing?.name } satisfies ApiError);
       }
       if (self) return reply.code(204).send();
-      return reply.send(peopleOf(db, household.id, now()));
+      return reply.send(peopleOf(db, household, now()));
     },
   );
 }

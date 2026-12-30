@@ -30,6 +30,7 @@ import { type About, type FromOthers, fromOthers, lately, watchOthers } from './
 import type { Push, Send } from './push.ts';
 import { routinesOf } from './routinesOf.ts';
 import type { Home } from './seen.ts';
+import { sightOf } from './sight.ts';
 
 const LATER_MS = LATER_HOURS * 60 * 60 * 1000;
 const LATER_WINDOW_MS = 4 * 60 * 60 * 1000;
@@ -571,11 +572,15 @@ export async function clearReminders(db: Db, clock: () => Date, send: Send): Pro
         someoneElse(routine, all, String(row.person_id), String(row.on_date));
       const time = clockIn(household.timeZone, now);
       const by = routine && whoElseDid(db, routine.id, String(row.on_date), household.viewer);
+      const seen =
+        row.only_for === null
+          ? sightOf(db, household.id, household.viewer, now)(String(row.routine_id))
+          : row.only_for === row.person_id;
       const message = routine
         ? (noLongerNeeded(routine, String(row.on_date), time, by && String(by.name)) ??
           (other && takenOn(routine.name, other.name)))
         : // Not by name if they can't see it now, as it may have a new one.
-          notDue(row.only_for === null || row.only_for === row.person_id ? String(row.name) : '');
+          notDue(seen ? String(row.name) : '');
       const [on, device] = [String(row.on_date), String(row.device_id)];
       const swapped = routine && !message && partsOn(routine, on) !== row.told_parts;
       if (!message && !swapped) return;
@@ -601,7 +606,8 @@ export async function clearReminders(db: Db, clock: () => Date, send: Send): Pro
           'UPDATE reminder_device SET told_done = ? WHERE reminder_id = ? AND device_id = ?',
         ).run(String(by.id), String(row.id), device);
       }
-      if (other) undecide(db, row);
+      // It may be Shared with them again, too.
+      if (other || !seen) undecide(db, row);
     }),
   );
 }

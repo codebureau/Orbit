@@ -18,6 +18,7 @@ import type { Db } from './db.ts';
 import { FINISHED } from './finished.ts';
 import { awayOf, onceOf, partOf, portionOf, routinesOf } from './routinesOf.ts';
 import { type Home, SEEN, usedByOthers } from './seen.ts';
+import { seesAll, sharedAmong, sightOf } from './sight.ts';
 
 export function everythingOf(db: Db, household: Home, now: Date): Everything {
   const routines = routinesOf(db, household, now);
@@ -25,19 +26,30 @@ export function everythingOf(db: Db, household: Home, now: Date): Everything {
   const people = peopleIn(db, household.id);
   const used: ReadonlySet<string> =
     people.length > 1 ? usedByOthers(db, household.id, household.viewer) : new Set();
-  const marked = <T extends { id: string }>(one: T): T =>
-    used.has(one.id) ? { ...one, others: true as const } : one;
+  // Who else sees what is only for those who see everything to know.
+  const among = seesAll(db, household.id, household.viewer)
+    ? sharedAmong(db, household.id, now)
+    : () => ({});
+  const marked = <T extends { id: string; justMe?: true }>(one: T): T => ({
+    ...one,
+    ...(used.has(one.id) && { others: true as const }),
+    ...(!one.justMe && among(one.id)),
+  });
   return { items: items.map(marked), routines: routines.map(marked), people };
 }
 
 const peopleIn = (db: Db, householdId: string): Person[] =>
   db
     .prepare(
-      `SELECT person.id, name FROM household_person JOIN person ON person.id = person_id
+      `SELECT person.id, name, sees_all FROM household_person JOIN person ON person.id = person_id
        WHERE household_id = ? ORDER BY person.created_at, name`,
     )
     .all(householdId)
-    .map((row) => ({ id: String(row.id), name: String(row.name) }));
+    .map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      ...(row.sees_all === 0 && { seesSome: true as const }),
+    }));
 
 export const isHere = (db: Db, householdId: string, personId: string): boolean =>
   peopleIn(db, householdId).some(({ id }) => id === personId);
@@ -55,6 +67,7 @@ export function itemsOf(
   routines = routinesOf(db, household, now),
 ): Item[] {
   const { id: householdId, viewer } = household;
+  const sees = sightOf(db, householdId, viewer, now);
   const today = todayIn(household.timeZone, now);
   const events = supplyEvents(db, householdId);
   const answered = pastAnswers(db, householdId);
@@ -110,9 +123,10 @@ export function itemsOf(
        LEFT JOIN item_order ON item_order.item_id = item.id
          AND item_order.arrived_at IS NULL AND item_order.undone_at IS NULL
        WHERE item.household_id = ? AND item.removed_at IS NULL AND NOT ${FINISHED} AND ${SEEN}
-       ORDER BY item.name COLLATE NOCASE, item.id`,
+       ORDER BY item.name COLLATE NOCASE, item.created_at, item.id`,
     )
     .all(householdId, viewer)
+    .filter((row) => row.only_for !== null || sees(String(row.id)))
     .map((row) => {
       const id = String(row.id);
       const {
