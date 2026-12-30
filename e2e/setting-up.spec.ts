@@ -169,7 +169,7 @@ test('naming something another phone has just added opens theirs, and it never o
 }, info) => {
   const context = await browser.newContext({
     baseURL: info.project.use.baseURL,
-    storageState: 'test-results/.signed-in.json',
+    storageState: info.project.use.storageState,
     serviceWorkers: 'block',
   });
   const other = await context.newPage();

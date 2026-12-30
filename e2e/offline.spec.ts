@@ -54,7 +54,7 @@ test('it opens, records and undoes with no connection, then sends everything onc
 
   const other = await browser.newContext({
     baseURL: info.project.use.baseURL,
-    storageState: 'test-results/.signed-in.json',
+    storageState: info.project.use.storageState,
   });
   const laptop = await other.newPage();
   await laptop.goto('/');
