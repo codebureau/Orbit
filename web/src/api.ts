@@ -221,8 +221,12 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
     case 'undoHeldUp':
       return send('DELETE', `/held-up/${change.heldId}`);
     case 'gotIt':
-      return send('PUT', `/running-low/${change.lowId}/got-it`, { ago });
+      return send('PUT', `/running-low/${change.lowId}/got-it`, {
+        id: change.orderId,
+        ago,
+      });
     case 'undoGotIt':
+      if (change.orderId) return send('DELETE', `/orders/${change.orderId}/got`, { ago });
       return send('DELETE', `/running-low/${change.lowId}/got-it`, { ago });
     case 'undoReport':
       return send('DELETE', `/running-low/${change.lowId}`);

@@ -52,7 +52,7 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 - **Change opens a few quick answers in place:** what is likely to be different this time, and the Note.
 - **Everything that can be said has a line,** in the same order every time: see below.
 - **After something is done, what is worth asking follows by itself:** one question at a time, each with Skip,
-  and what comes next is named.
+  and what comes next is named. If its card has gone, it is asked in that place, and it can be left alone.
 - What takes something back is apart from the rest, at the end.
 - What can be seen on a card can be changed from there, without going through Everything.
 - Someone who can only use things sees the same cards without what they can't do: no pencil, no Add, and no

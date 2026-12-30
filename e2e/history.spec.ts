@@ -37,7 +37,8 @@ test('what has happened to one thing, and to everything, is two taps away', asyn
   await page.waitForTimeout(450); // Any sooner may be the second half of a double tap.
   await open(page, /^Hand soap/);
   await pick(page, 'What has happened');
-  await expect(sheet(page)).toContainText('Running lowSaid by Alex. Got today.');
+  await expect(sheet(page)).toContainText('Got itSaid by Alex.');
+  await expect(sheet(page)).toContainText('Running lowSaid by Alex.');
   await pick(page, 'Close');
 
   await page.getByRole('button', { name: 'Everything' }).click();

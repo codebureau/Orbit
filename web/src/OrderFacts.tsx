@@ -16,6 +16,8 @@ const MOST_SHOWN = 4;
 
 interface Ask<T> {
   service: boolean;
+  /** How to ask it, where what it is about needs naming. */
+  label?: string;
   chosen?: T | null;
   /** Null takes back what was said. */
   onChoose: (value: T | null) => void;
@@ -31,12 +33,16 @@ const EMAIL = '\u0000email';
 /** Who an order is from: one tap if it is someone used before. */
 export function FromAsk({
   service,
+  label = service ? 'Who is it with?' : 'Where is it from?',
+  folded = false,
   chosen,
   known,
   onEmail,
   onChoose,
 }: Omit<Ask<string>, 'onChoose'> & {
   known: Known;
+  /** Only a button until someone chooses to type. */
+  folded?: boolean;
   /** To let an order email say it, where there is one order to say it of. */
   onEmail?: () => void;
   onChoose: (value: { supplier: string; link?: string } | null) => void;
@@ -45,9 +51,8 @@ export function FromAsk({
   const [typed, setTyped] = useState('');
   const [problem, setProblem] = useState('');
   // With nothing to choose from there is only the one thing to do.
-  const [first] = useState(!chosen && known.names.length === 0);
+  const [first] = useState(!folded && !chosen && known.names.length === 0);
   const typing = tapped || first;
-  const label = service ? 'Who is it with?' : 'Where is it from?';
 
   /** The rest are found by typing, so there is never a page of them. */
   const looked = typed.trim().toLowerCase();
@@ -120,12 +125,14 @@ export function FromAsk({
   const names = [...(chosen ? [chosen] : []), ...known.names]
     .filter((name, at, all) => all.findIndex((other) => sameName(other, name)) === at)
     .slice(0, MOST_SHOWN);
+  const someone = service ? 'Someone else' : 'Somewhere else';
+  const other = names.length > 0 ? someone : service ? 'Say who' : 'Say where';
   return (
     <Choices
       label={label}
       options={[
         ...names.map((name) => ({ value: name, label: name })),
-        { value: '', label: service ? 'Someone else' : 'Somewhere else' },
+        { value: '', label: other },
         ...(onEmail ? [{ value: EMAIL, label: 'From the email' }] : []),
         ...(chosen ? [{ value: null, label: 'Don’t say' }] : []),
       ]}
@@ -184,6 +191,7 @@ function LinkAsk({
 
 /** What it cost. Left empty, it takes back what was said. */
 export function PriceAsk({
+  label = 'What did it cost?',
   chosen,
   onChoose,
   onSame,
@@ -203,7 +211,7 @@ export function PriceAsk({
       }}
     >
       <label className="field">
-        What did it cost?
+        {label}
         <input
           name="price"
           inputMode="decimal"

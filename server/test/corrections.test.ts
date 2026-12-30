@@ -229,16 +229,16 @@ test('both said it never happened, and one takes that back', async () => {
   expect(await told(litter)).toEqual([]);
 });
 
-test('an order that never happened leaves Got it as someone else said it', async () => {
+test('what two People got once can be put right by either, and is Running low again', async () => {
   await count(40);
   on('2026-02-10');
   const lowId = await low();
   await send('PUT', `/running-low/${lowId}/got-it`, { ago: 0 }, sam);
-  // Alex, offline, got it too, by the estimate.
+  // Alex, offline, got it too, by the estimate. It is the same one.
   const got = randomUUID();
   await send('POST', `/items/${litter}/got`, { id: got, since: '2026-02-02', orders: 0, ago: 0 });
   await put(got, { kind: 'notSo', what: 'order' });
-  expect((await item()).low).toBeNull();
+  expect((await item()).low?.id).toBe(lowId);
 });
 
 test('an arrival corrected to after it was noticed Running low deals with it', async () => {

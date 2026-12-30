@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { ApiError, Household, Person } from '../../shared/src/api.ts';
 import type { SaidOrder } from '../../shared/src/changes.ts';
@@ -21,6 +22,7 @@ import { isAddedTo, isJoint } from './own.ts';
 
 // Every statement below names the Household, so an id from someone else's never matches.
 const HOUSE_ORDER = 'id = ? AND item_id IN (SELECT id FROM item WHERE household_id = ?)';
+const OWN_LOW = HOUSE_ORDER;
 const OWN_ORDER = `${HOUSE_ORDER} AND undone_at IS NULL`;
 /** Even if that one has arrived too, bringing back an older one would be wrong. */
 const NONE_SINCE = `NOT EXISTS (SELECT 1 FROM item_order AS newer
@@ -85,6 +87,28 @@ export function registerOrders(
          WHERE id = ? AND got_by = ? AND ${NOT_REPORTED_SINCE}`,
       )
       .run(lowId, person.id);
+
+  /** Takes back a Got it, unless someone else says so too. Answers with why not, if they may not. */
+  function undoGot(orderId: string, real: string, at: Date, { person, household }: By) {
+    const refused = notTheirs(orderId, real, { person, household });
+    if (refused) return refused;
+    const done = db
+      .prepare(`SELECT item_id FROM item_order WHERE ${HOUSE_ORDER}`)
+      .get(real, household.id);
+    if (done && wouldClash(db, String(done.item_id), household.id)) return undefined;
+    if (!lastToGo(orderId, real, { person, household })) return undefined;
+    const undone = db
+      .prepare(
+        `UPDATE item_order SET undone_at = ?, undone_by = ?
+         WHERE ${OWN_ORDER} AND (arrived_by = ? OR given_up = 1) AND arrived_at <= ?
+         RETURNING low_id, arrived_by`,
+      )
+      .get(at.toISOString(), person.id, real, household.id, person.id, orJustAfter(at));
+    if (undone?.low_id) {
+      reopen(String(undone.low_id), { ...person, id: String(undone.arrived_by) });
+    }
+    return undefined;
+  }
 
   /** Marks an order as arrived, and with it the report it deals with. */
   function arrive(orderId: string, daysAgo: number | null, at: Date, { person, household }: By) {
@@ -500,34 +524,105 @@ export function registerOrders(
     },
   );
 
+  /**
+   * Got something reported Running low. It is kept as an order that arrived at once, so where it was
+   * from and what it cost can be said of it. Phones before v0.14 give no `id` for that.
+   */
+  app.put<{ Params: { lowId: string }; Body: { id?: string; ago: number } }>(
+    `${base}/running-low/:lowId/got-it`,
+    { config: USE, schema: { body: { ...body({ ago }).body, properties: { id, ago } } } },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const { id: given = randomUUID(), ago: seconds } = request.body;
+      const at = before(seconds);
+      const found = transaction(db, () => {
+        const low = db
+          .prepare(`SELECT * FROM running_low WHERE ${OWN_LOW} AND undone_at IS NULL`)
+          .get(meaning(request, request.params.lowId), household.id);
+        if (!low) return false;
+        if (seen(given)) return true;
+        if (low.got_at !== null) {
+          // Someone else said so too. It was only got once.
+          const done = db
+            .prepare('SELECT id FROM item_order WHERE low_id = ? AND undone_at IS NULL')
+            .get(String(low.id));
+          if (done) sameAs(given, household, String(done.id));
+          return true;
+        }
+        const [itemId, day] = [String(low.item_id), todayIn(household.timeZone, at)];
+        const gotAt = afterLast(db, itemId, at);
+        db.prepare('UPDATE running_low SET got_at = ?, got_by = ? WHERE id = ?').run(
+          gotAt,
+          person.id,
+          String(low.id),
+        );
+        db.prepare(
+          `INSERT INTO item_order (id, item_id, ordered_on, ordered_at, ordered_by,
+             arrived_on, arrived_at, arrived_by, low_id, got)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+        ).run(
+          given,
+          itemId,
+          day,
+          at.toISOString(),
+          person.id,
+          day,
+          gotAt,
+          person.id,
+          String(low.id),
+        );
+        return true;
+      });
+      return answer(request, reply, found);
+    },
+  );
+
+  /**
+   * Undoes the Person's own Got it, for a phone that doesn't know the order it is kept as. If someone
+   * else got it, or it has been reported or got again since, that stands.
+   */
+  app.delete<{ Params: { lowId: string }; Body: { ago: number } }>(
+    `${base}/running-low/:lowId/got-it`,
+    { config: USE, schema: body({ ago }) },
+    (request, reply) => {
+      const by = acting(request);
+      const own = [meaning(request, request.params.lowId), by.household.id];
+      const at = before(request.body.ago);
+      const found = transaction(db, () => {
+        const low = db.prepare(`SELECT id, item_id FROM running_low WHERE ${OWN_LOW}`).get(...own);
+        if (!low) return false;
+        const kept = db
+          .prepare(
+            'SELECT id FROM item_order WHERE low_id = ? AND got = 1 AND undone_at IS NULL AND arrived_by = ?',
+          )
+          .get(String(low.id), by.person.id);
+        if (kept) return undoGot(String(kept.id), String(kept.id), at, by) ?? true;
+        if (wouldClash(db, String(low.item_id), by.household.id)) return true;
+        // One from before a Got it was kept as an order, brought back since.
+        db.prepare(
+          `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL
+           WHERE id = ? AND undone_at IS NULL AND got_by = ? AND got_at <= ?
+             AND NOT EXISTS (SELECT 1 FROM item_order
+               WHERE low_id = running_low.id AND item_order.undone_at IS NULL)
+             AND ${NOT_REPORTED_SINCE}`,
+        ).run(String(low.id), by.person.id, orJustAfter(at));
+        return true;
+      });
+      if (typeof found === 'string') return refuse(reply, found);
+      return answer(request, reply, found);
+    },
+  );
+
   /** Undoes the Person's own, unless someone else got it too. */
   app.delete<{ Params: { orderId: string }; Body: { ago: number } }>(
     `${base}/orders/:orderId/got`,
     { config: USE, schema: body({ ago }) },
     (request, reply) => {
-      const { person, household } = acting(request);
       const { orderId } = request.params;
       const at = before(request.body.ago);
-      const wrong = transaction(db, () => {
-        const real = meaning(request, orderId);
-        const refused = notTheirs(orderId, real, { person, household });
-        if (refused) return refused;
-        const done = db
-          .prepare(`SELECT item_id FROM item_order WHERE ${HOUSE_ORDER}`)
-          .get(real, household.id);
-        if (done && wouldClash(db, String(done.item_id), household.id)) return;
-        if (!lastToGo(orderId, real, { person, household })) return;
-        const undone = db
-          .prepare(
-            `UPDATE item_order SET undone_at = ?, undone_by = ?
-             WHERE ${OWN_ORDER} AND (arrived_by = ? OR given_up = 1) AND arrived_at <= ?
-             RETURNING low_id, arrived_by`,
-          )
-          .get(at.toISOString(), person.id, real, household.id, person.id, orJustAfter(at));
-        if (undone?.low_id) {
-          reopen(String(undone.low_id), { ...person, id: String(undone.arrived_by) });
-        }
-      });
+      const wrong = transaction(db, () =>
+        undoGot(orderId, meaning(request, orderId), at, acting(request)),
+      );
       if (wrong) return refuse(reply, wrong);
       // Nothing to undo if it turned out to have been got already.
       return answer(request, reply, true);

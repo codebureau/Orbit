@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { todayIn } from '../../shared/src/dates.ts';
 import { migrations } from './migrations.ts';
 
 export type Db = DatabaseSync;
@@ -40,6 +42,9 @@ export function migrate(db: Db, steps: readonly string[] = migrations): void {
   if (from > steps.length) {
     throw new Error('The database was created by a newer version of Orbit');
   }
+  // What SQLite can't work out by itself.
+  db.function('new_id', () => randomUUID());
+  db.function('day_in', (zone, at) => todayIn(String(zone), new Date(String(at))));
   for (const [index, sql] of steps.entries()) {
     if (index < from) continue;
     transaction(db, () => {

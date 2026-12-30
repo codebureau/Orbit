@@ -85,10 +85,12 @@ export type ItemChange = Kept & { itemId: string } & (
     | { kind: 'whyHeldUp'; heldId: string; why: string | null }
     /** `was`: what had been said before. */
     | { kind: 'undoHeldUp'; heldId: string; was?: Item['heldUp'] }
-    | { kind: 'gotIt'; lowId: string }
+    /** `orderId`: the order it is kept as, which arrived at once. Phones before v0.14 didn't say. */
+    | { kind: 'gotIt'; lowId: string; orderId?: string }
     | {
         kind: 'undoGotIt';
         lowId: string;
+        orderId?: string;
         low: NonNullable<Item['low']>;
         supply?: Item['supply'];
         heldUp?: Item['heldUp'];
@@ -221,6 +223,14 @@ const pastOf = (
   ...(link && { link }),
   ...(typeof price === 'number' && { price }),
   ...(heldUp && stillMatters(heldUp, orderedOn) && { heldUp: true as const }),
+});
+/** Something got there and then. */
+const gotOn = (id: string, day: DateOnly, { kind }: Item): Past => ({
+  id,
+  orderedOn: day,
+  arrivedOn: day,
+  got: true,
+  ...(kind === 'service' && { booked: true as const }),
 });
 function withoutPast({ past, ...item }: Item, orderId: string): Item {
   const others = past?.filter(({ id }) => id !== orderId) ?? [];
@@ -401,7 +411,13 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
       if (goes) return without();
       return edit((item) =>
         item.low?.id === change.lowId
-          ? { ...item, low: null, heldUp: undefined, supply: afterGetting(item, day) }
+          ? {
+              ...item,
+              low: null,
+              heldUp: undefined,
+              supply: afterGetting(item, day),
+              ...(change.orderId && withPast(item, gotOn(change.orderId, day, item))),
+            }
           : item,
       );
     case 'undoGotIt':
@@ -409,7 +425,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         item.low
           ? item
           : {
-              ...item,
+              ...(change.orderId ? withoutPast(item, change.orderId) : item),
               low: change.low,
               supply: change.supply ?? null,
               heldUp: change.heldUp,
@@ -497,13 +513,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         low: null,
         heldUp: undefined,
         supply: afterGetting(item, day),
-        ...withPast(item, {
-          id: change.orderId,
-          orderedOn: day,
-          arrivedOn: day,
-          got: true,
-          ...(item.kind === 'service' && { booked: true as const }),
-        }),
+        ...withPast(item, gotOn(change.orderId, day, item)),
       }));
     case 'undoGot':
       if (change.item) return putBack(change.item);

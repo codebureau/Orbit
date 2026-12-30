@@ -10,13 +10,11 @@ import {
   ago,
   changesTo,
   id,
-  NOT_REPORTED_SINCE,
   orJustAfter,
   refuse,
   SLOWEST_REQUEST_MS,
 } from './changes.ts';
 import { type Db, transaction } from './db.ts';
-import { wouldClash } from './finished.ts';
 import { itemsOf } from './itemsOf.ts';
 import { isAddedTo } from './own.ts';
 
@@ -213,28 +211,6 @@ export function registerItems(
     },
   );
 
-  app.put<{ Params: { lowId: string }; Body: { ago: number } }>(
-    `${base}/running-low/:lowId/got-it`,
-    { config: USE, schema: body({ ago }) },
-    (request, reply) => {
-      const { person, household } = acting(request);
-      const at = before(request.body.ago);
-      const found = transaction(db, () => {
-        const low = db
-          .prepare(`SELECT * FROM running_low WHERE ${OWN_LOW} AND undone_at IS NULL`)
-          .get(meaning(request, request.params.lowId), household.id);
-        if (!low || low.got_at !== null) return low !== undefined;
-        db.prepare('UPDATE running_low SET got_at = ?, got_by = ? WHERE id = ?').run(
-          afterLast(db, String(low.item_id), at),
-          person.id,
-          String(low.id),
-        );
-        return true;
-      });
-      return answer(request, reply, found);
-    },
-  );
-
   /** It can't be ordered until that day, or (null) it can be after all. */
   app.post<{
     Params: { itemId: string };
@@ -329,32 +305,6 @@ export function registerItems(
         `UPDATE held_up SET undone_at = coalesce(undone_at, ?) WHERE ${OWN_LOW} AND said_by = ?`,
       ).run(now().toISOString(), ...own, person.id);
       const found = db.prepare(`SELECT 1 FROM held_up WHERE ${OWN_LOW}`).get(...own);
-      return answer(request, reply, found !== undefined);
-    },
-  );
-
-  /**
-   * Undoes the Person's own Got it. If someone else got it, or it has been reported or got again
-   * since, that stands.
-   */
-  app.delete<{ Params: { lowId: string }; Body: { ago: number } }>(
-    `${base}/running-low/:lowId/got-it`,
-    { config: USE, schema: body({ ago }) },
-    (request, reply) => {
-      const { person, household } = acting(request);
-      const own = [meaning(request, request.params.lowId), household.id];
-      const low = db.prepare(`SELECT item_id FROM running_low WHERE ${OWN_LOW}`).get(...own);
-      if (low && wouldClash(db, String(low.item_id), household.id)) {
-        return answer(request, reply, true);
-      }
-      db.prepare(
-        `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL
-         WHERE ${OWN_LOW} AND undone_at IS NULL AND got_by = ? AND got_at <= ?
-           AND NOT EXISTS (SELECT 1 FROM item_order
-             WHERE low_id = running_low.id AND item_order.undone_at IS NULL)
-           AND ${NOT_REPORTED_SINCE}`,
-      ).run(...own, person.id, orJustAfter(before(request.body.ago)));
-      const found = db.prepare(`SELECT 1 FROM running_low WHERE ${OWN_LOW}`).get(...own);
       return answer(request, reply, found !== undefined);
     },
   );
