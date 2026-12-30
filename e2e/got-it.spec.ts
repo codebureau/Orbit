@@ -52,6 +52,8 @@ test('Got it is one tap, then where from and what it cost are asked where the ca
   await ask.getByLabel('Where did you get Lemon tea?').fill('Example Teas');
   await ask.getByRole('button', { name: 'Save' }).click();
   await expect(ask.getByLabel('What did Lemon tea cost?')).toBeVisible();
+  // It carries on from there, rather than from the top.
+  await expect(ask.locator('.next')).toBeFocused();
   await page.screenshot({ path: info.outputPath('cost.png'), animations: 'disabled' });
   // What was got can still be undone, and is asked about again if it is got again.
   await pause(page);

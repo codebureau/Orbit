@@ -2,7 +2,7 @@ import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from
 import type { Item } from '../../shared/src/api.ts';
 import { addDays, type Clock, dayName, daysFrom } from '../../shared/src/dates.ts';
 import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
-import { lastFrom, type SaidFact } from '../../shared/src/past.ts';
+import { lastFrom, type Past, type SaidFact } from '../../shared/src/past.ts';
 import {
   type Doing,
   type Occurrence,
@@ -258,8 +258,15 @@ export function NeedingCard({
   const { low, heldUp } = item;
   const isHeldUp = heldUp !== undefined && heldUp.until > today;
   const asksWhy = justHeldUp && isHeldUp && !heldUp.why;
-  const [before] = item.past ?? [];
-  const from = before && factAsks(before, item.kind, known, (fact) => onFact(before.id, fact));
+  const { past = [] } = item;
+  const [before] = past;
+  /** Of the last that says, as the card does while closed. */
+  const linesOf = (one: Past | undefined) =>
+    one ? factAsks(one, item.kind, known, (fact) => onFact(one.id, fact)) : [];
+  const from = [
+    ...linesOf(past.find(({ supplier }) => supplier) ?? before).slice(0, 2),
+    ...linesOf(past.find(({ price }) => typeof price === 'number') ?? before).slice(2),
+  ];
   /** How long there is, one way or another. How long it takes follows, if nobody has said. */
   const go = (done: (next?: string) => void) => done(unsaid ? 'lead' : undefined);
   const lasts: Asked[] = [
@@ -372,7 +379,7 @@ export function NeedingCard({
         ]
       : []),
     ...heldUpAsks(item, today, onHeldUp, heldUpBy ? undefined : onWhyHeldUp),
-    ...(from ?? []).map((one) => ({
+    ...from.map((one) => ({
       ...one,
       ...(one.id !== 'link' && { fact: `Last ${one.fact.toLowerCase()}` }),
     })),

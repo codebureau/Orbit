@@ -1,5 +1,12 @@
 import { cleanName, sameName } from './names.ts';
-import { checkFact, type Facts, MOST_PAST, type SaidFact, SUPPLIER_LENGTH } from './past.ts';
+import {
+  checkFact,
+  type Facts,
+  latest,
+  type Past,
+  type SaidFact,
+  SUPPLIER_LENGTH,
+} from './past.ts';
 
 // Where to order something from again. Orbit only keeps the address someone gave, and opens it when asked.
 
@@ -95,8 +102,8 @@ export function shopFor({ past = [], shop }: { past?: Shop[]; shop?: Shop }) {
 }
 
 /** What to keep from orders older than those kept, newest first, if only they say where to go back to. */
-export function olderShop(all: Shop[]): Shop | undefined {
-  if (shopFor({ past: all.slice(0, MOST_PAST) })) return undefined;
+export function olderShop(all: (Shop & Pick<Past, 'got'>)[]): Shop | undefined {
+  if (shopFor({ past: latest(all) })) return undefined;
   const from = shopFor({ past: all });
   return from && { supplier: from.name, link: from.link };
 }

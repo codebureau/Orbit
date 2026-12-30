@@ -183,6 +183,73 @@ test('a phone from before this still works, and what it got can be told of too',
   expect((await item()).past).toBeUndefined();
 });
 
+test('a phone from before this can say it twice, and still undo it', async () => {
+  const path = `/running-low/${low}/got-it`;
+  await send('PUT', path, { ago: 0 });
+  await send('PUT', path, { ago: 0 });
+  await send('PUT', path, { ago: 0 }, sam);
+  await send('DELETE', path, { ago: 0 });
+  expect((await item()).low?.id).toBe(low);
+});
+
+test('an order sent late is still On its way after someone got it elsewhere', async () => {
+  later(60);
+  await got({ cookie: sam });
+  const said = { supplier: 'Example Teas', price: 4200 };
+  await send('POST', `/items/${tea}/orders`, { id: randomUUID(), said, ago: 50 });
+  const now = await item();
+  expect(now.order).toMatchObject(said);
+  expect(now.past?.[0]).not.toHaveProperty('supplier');
+});
+
+test('Arrived can be undone though some was got elsewhere since it was ordered', async () => {
+  const order = randomUUID();
+  await send('POST', `/items/${tea}/orders`, { id: order, ago: 0 });
+  later(60);
+  await got({ cookie: sam });
+  later(60);
+  await send('PUT', `/orders/${order}/arrived`, { daysAgo: 0, ago: 0 });
+  await send('DELETE', `/orders/${order}/arrived`, { ago: 0 });
+  expect((await item()).order?.id).toBe(order);
+});
+
+test('one report is dealt with once, even by an order that turns out to have happened', async () => {
+  const order = randomUUID();
+  await send('POST', `/items/${tea}/orders`, { id: order, ago: 0 });
+  later(60);
+  await send('PUT', `/orders/${order}/arrived`, { daysAgo: 0, ago: 0 });
+  const { supply } = await item();
+  const fix = `/fixes/${randomUUID()}`;
+  await send('PUT', fix, { about: order, fix: { kind: 'notSo', what: 'order' }, ago: 0 });
+  later(60);
+  await got();
+  await send('DELETE', fix, { ago: 0 });
+  expect((await item()).supply).toEqual(supply);
+});
+
+test('many got locally don’t hide how those ordered went', async () => {
+  const order = randomUUID();
+  await send('POST', `/items/${tea}/orders`, { id: order, ago: 0 });
+  later(60);
+  await send('PUT', `/orders/${order}/arrived`, { daysAgo: 0, ago: 0 });
+  for (let at = 0; at < 8; at++) {
+    later(24 * 60 * 60);
+    low = randomUUID();
+    await send('POST', `/items/${tea}/running-low`, { id: low, ago: 0 });
+    later(60);
+    await got();
+  }
+  const { past = [] } = await item();
+  expect(past).toHaveLength(7);
+  expect(past.at(-1)?.id).toBe(order);
+  // As many as the phone knows of can be told to the server.
+  later(24 * 60 * 60);
+  const knew = [...past, ...Array(5).fill(past[0])].map(({ id }) => id);
+  const more = { id: randomUUID(), since: '2026-03-10', orders: 9, knew, ago: 0 };
+  await send('POST', `/items/${tea}/got`, more);
+  expect((await item()).past?.[0]?.id).toBe(more.id);
+});
+
 test('something On its way still is', async () => {
   const order = randomUUID();
   await send('POST', `/items/${tea}/orders`, { id: order, ago: 0 }, sam);

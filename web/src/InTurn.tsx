@@ -26,7 +26,9 @@ export function InTurn({ question, next, name, justNow, onSkip, children }: Prop
   // one it made: several can change at once.
   const place = useRef<HTMLDivElement>(null);
   const was = useRef(justNow ? undefined : question);
-  const here = place.current ? place.current.contains(document.activeElement) : justNow;
+  // What was used can go before the next question comes, and by then nothing has the focus.
+  const inside = useRef(justNow);
+  const here = inside.current;
   useEffect(() => {
     if (here && was.current !== question && document.activeElement === document.body) {
       place.current?.focus({ preventScroll: true });
@@ -35,7 +37,18 @@ export function InTurn({ question, next, name, justNow, onSkip, children }: Prop
   }, [question, here]);
 
   return (
-    <div ref={place} tabIndex={-1} className="next">
+    // biome-ignore lint/a11y/noStaticElementInteractions: it only notices where the focus is
+    <div
+      ref={place}
+      tabIndex={-1}
+      className="next"
+      onFocus={() => {
+        inside.current = true;
+      }}
+      onBlur={({ relatedTarget }) => {
+        if (relatedTarget) inside.current = place.current?.contains(relatedTarget) ?? false;
+      }}
+    >
       {question && (
         <Fragment key={question}>
           {children}

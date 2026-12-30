@@ -785,6 +785,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     const one = item?.past?.find(({ id }) => id === gotLast?.orderId);
     const asks = one ? gotAsks(one, today, skipped) : [];
     if (!item || !one || asks.length === 0) return null;
+    // After the last there is nothing there to carry on from, and going to the top would lose the place.
+    const leave = () => asks.length === 1 && heading.current?.focus({ preventScroll: true });
     return (
       <GotAsk
         key={one.id}
@@ -793,11 +795,16 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
         asks={asks}
         known={knownFor(item)}
         // What was got can still be undone.
-        onFact={(fact) => act({ kind: 'fact', itemId: item.id, orderId: one.id, ...fact }, notice)}
+        onFact={(fact) => {
+          leave();
+          // If it turns out someone else had already said, theirs stands.
+          const was = { was: null, ...(fact.what === 'supplier' && { wasLink: null }) };
+          const said = { kind: 'fact', itemId: item.id, orderId: one.id, ...fact, ...was } as const;
+          act(said, notice);
+        }}
         onSkip={(question) => {
+          leave();
           skip(one.id, question);
-          // Nothing is left there to carry on from.
-          if (asks.length === 1) heading.current?.focus({ preventScroll: true });
         }}
       />
     );
@@ -1085,6 +1092,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             onPick={(id) => {
               setPicked(id);
               setOpen(undefined);
+              setGotLast(undefined);
             }}
           />
           {together.map(cardOf)}

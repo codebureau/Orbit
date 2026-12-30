@@ -24,10 +24,14 @@ import { isAddedTo, isJoint } from './own.ts';
 const HOUSE_ORDER = 'id = ? AND item_id IN (SELECT id FROM item WHERE household_id = ?)';
 const OWN_LOW = HOUSE_ORDER;
 const OWN_ORDER = `${HOUSE_ORDER} AND undone_at IS NULL`;
-/** Even if that one has arrived too, bringing back an older one would be wrong. */
+/**
+ * Even if that one has arrived too, bringing back an older one would be wrong. Something got because it
+ * was Running low was never ordered, so an order made before it can still be On its way.
+ */
 const NONE_SINCE = `NOT EXISTS (SELECT 1 FROM item_order AS newer
   WHERE newer.item_id = item_order.item_id AND newer.id <> item_order.id
-    AND newer.undone_at IS NULL AND newer.ordered_at > item_order.ordered_at)`;
+    AND newer.undone_at IS NULL AND newer.ordered_at > item_order.ordered_at
+    AND NOT (newer.got = 1 AND newer.low_id IS NOT NULL))`;
 
 type By = { person: Person; household: Household };
 
@@ -195,6 +199,8 @@ export function registerOrders(
           .prepare(
             `SELECT id FROM item_order WHERE item_id = ? AND undone_at IS NULL
                AND (arrived_at IS NULL OR arrived_at > ?)
+               -- Got somewhere else meanwhile, this one is still coming.
+               AND NOT (got = 1 AND low_id IS NOT NULL)
              ORDER BY arrived_at IS NULL DESC, arrived_at DESC LIMIT 1`,
           )
           .get(itemId, orJustAfter(at));
@@ -409,7 +415,7 @@ export function registerOrders(
             id,
             since: { type: 'string' },
             orders: { type: 'integer' },
-            knew: { type: 'array', items: id, maxItems: MOST_PAST },
+            knew: { type: 'array', items: id, maxItems: 2 * MOST_PAST },
             ago,
           },
         },
@@ -533,7 +539,8 @@ export function registerOrders(
     { config: USE, schema: { body: { ...body({ ago }).body, properties: { id, ago } } } },
     (request, reply) => {
       const { person, household } = acting(request);
-      const { id: given = randomUUID(), ago: seconds } = request.body;
+      const { id: said, ago: seconds } = request.body;
+      const given = said ?? randomUUID();
       const at = before(seconds);
       const found = transaction(db, () => {
         const low = db
@@ -542,10 +549,12 @@ export function registerOrders(
         if (!low) return false;
         if (seen(given)) return true;
         if (low.got_at !== null) {
-          // Someone else said so too. It was only got once.
-          const done = db
-            .prepare('SELECT id FROM item_order WHERE low_id = ? AND undone_at IS NULL')
-            .get(String(low.id));
+          // Someone else said so too. It was only got once. With no id it can't be told from a repeat.
+          const done =
+            said &&
+            db
+              .prepare('SELECT id FROM item_order WHERE low_id = ? AND undone_at IS NULL')
+              .get(String(low.id));
           if (done) sameAs(given, household, String(done.id));
           return true;
         }

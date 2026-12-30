@@ -5,7 +5,7 @@ import { type DateOnly, todayIn } from './dates.ts';
 import { stillMatters } from './heldUp.ts';
 import { cleanName, sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
-import { type Facts, MOST_PAST, type Past, type SaidFact } from './past.ts';
+import { type Facts, latest, type Past, type SaidFact } from './past.ts';
 import { newRoutine, type Once, type Part, type Remind, type Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
 import { olderShop } from './shops.ts';
@@ -208,7 +208,7 @@ function applyFix({ items, routines }: Everything, { about, fix }: FixChange & {
 function withPast({ past = [], shop }: Item, one: Past): Pick<Item, 'past' | 'shop'> {
   const all = [one, ...past];
   const older = olderShop([...all, ...(shop ? [shop] : [])]);
-  return { past: all.slice(0, MOST_PAST), shop: older };
+  return { past: latest(all), shop: older };
 }
 const pastOf = (
   { id, orderedOn, supplier, link, price }: NonNullable<Item['order']>,

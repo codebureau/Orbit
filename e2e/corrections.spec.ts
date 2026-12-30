@@ -220,6 +220,6 @@ test('an undo that could not be done doesn’t say Undone', async ({ page }) => 
   await send('PUT', `/orders/${order}/arrived`, { daysAgo: 5, ago: 0 });
   await page.waitForTimeout(450);
   await pick(page, 'Undo');
-  await expect(sheet(page)).toContainText('That can’t be undone');
+  await expect(sheet(page)).toContainText('That stays as it is');
   await expect(sheet(page)).toContainText('Corrected by Alex.');
 });
