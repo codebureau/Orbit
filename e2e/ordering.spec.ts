@@ -11,7 +11,7 @@ async function press(page: Page, name: string, button: string | RegExp) {
   await page.waitForTimeout(450);
   await card(page, name).getByRole('button', { name: button }).click();
 }
-async function make(page: Page, name: string, from: object[] = []) {
+async function make(page: Page, name: string, from: object[] = [], lead: number | null = 3) {
   const { households } = await (await page.request.get('/api/session')).json();
   const home = `/api/households/${households[0].id}`;
   const send = async (method: string, path: string, data: object = {}) => {
@@ -20,7 +20,7 @@ async function make(page: Page, name: string, from: object[] = []) {
   };
   const id = randomUUID();
   await send('POST', '/tracked', { id, name });
-  await send('PUT', `/items/${id}/lead-time`, { days: 3 });
+  if (lead !== null) await send('PUT', `/items/${id}/lead-time`, { days: lead });
   for (const facts of from) {
     const order = randomUUID();
     await send('POST', `/items/${id}/orders`, { id: order });
@@ -29,7 +29,8 @@ async function make(page: Page, name: string, from: object[] = []) {
     }
     await send('PUT', `/orders/${order}/arrived`, { daysAgo: 0 });
   }
-  return { id, low: () => send('POST', `/items/${id}/running-low`, { id: randomUUID() }) };
+  const order = () => send('POST', `/items/${id}/orders`, { id: randomUUID() });
+  return { id, order, low: () => send('POST', `/items/${id}/running-low`, { id: randomUUID() }) };
 }
 
 test('ordering asks one thing at a time, and any of it can be skipped for good', async ({
@@ -151,6 +152,8 @@ test('the email can answer it all, for the thing just ordered', async ({ page })
 
 test('ordering a second thing goes to its question, not to the first one', async ({ page }) => {
   test.setTimeout(30_000);
+  // Others on their way have questions of their own, before and after these.
+  for (const name of ['Apple corer', 'Zester']) await (await make(page, name, [], null)).order();
   for (const name of ['Cake tin', 'Jam jars']) await (await make(page, name)).low();
   await page.goto('/');
   await press(page, 'Cake tin', /^Ordered/);

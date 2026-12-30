@@ -205,6 +205,9 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     ignoreSecondTap();
     const update = () => {
       acted.current = true;
+      // With the order itself, so no other card is taken for it in between.
+      const made = [change].flat().findLast(({ kind }) => kind === 'ordered');
+      if (made && 'itemId' in made) setOrderedLast(made.itemId);
       for (const one of [change].flat()) store.do(one);
       setNotice(next);
       setOpen(opened);
@@ -463,7 +466,6 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
 
   function ordered({ id: itemId, name, kind }: Item) {
     const orderId = crypto.randomUUID();
-    setOrderedLast(itemId);
     act(
       { kind: 'ordered', itemId, orderId },
       {

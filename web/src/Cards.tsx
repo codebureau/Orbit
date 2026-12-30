@@ -539,18 +539,17 @@ export function ComingCard({
     lead: () => takes.ask(nothing),
   };
 
-  const left = toAsk(item, { fresh: true, mayChange, skipped }) !== undefined;
-  // The button just used has gone, so carry on from the next question, or from the card.
+  // The button just used has gone, so carry on from the next question. Only in the card it was in, or the
+  // one it made: several can change at once.
   const place = useRef<HTMLDivElement>(null);
   const was = useRef(justNow ? undefined : question);
+  const here = place.current ? place.current.contains(document.activeElement) : justNow;
   useEffect(() => {
-    // Unless it is another card that is asking now.
-    const moved = was.current !== question && (question || !left);
-    if (moved && document.activeElement === document.body) {
+    if (here && was.current !== question && document.activeElement === document.body) {
       place.current?.focus({ preventScroll: true });
     }
     was.current = question;
-  }, [question, left]);
+  }, [question, here]);
 
   return (
     <Card
