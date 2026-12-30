@@ -212,7 +212,8 @@ Agreed in ADR-0010, and built a part at a time.
 - What someone removes themselves they can bring back for a week, however they came to see it. What is brought
   back is linked as it was, so seen by whoever sees what it is linked with.
 - If a Note mentions someone who can't see it, Orbit asks whoever wrote it whether to share it. It never
-  shares it by itself.
+  shares it by itself. It asks once, as the Note is saved, only of someone who sees everything, and never about
+  what is Just me, as that was hidden on purpose.
 - A linked Item and Routine are shared, Assigned and marked Just me together. One marked Just me can't be
   linked with one that isn't.
 - Something can be marked Just me as it is added, or later if nothing that anybody else here recorded about it

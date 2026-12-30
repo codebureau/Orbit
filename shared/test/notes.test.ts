@@ -1,5 +1,13 @@
 import { expect, test } from 'vitest';
-import { checkNote, cleanNote, noteLine, noteParts, shortNote } from '../src/notes.ts';
+import {
+  checkNote,
+  cleanNote,
+  mentioned,
+  mentionsUnseen,
+  noteLine,
+  noteParts,
+  shortNote,
+} from '../src/notes.ts';
 
 test('a note keeps its lines, and nothing that can’t be seen', () => {
   expect(cleanNote('  The  unscented\tone \r\n\r\n\n\nTwo\u0000bags ')).toBe(
@@ -94,4 +102,44 @@ test('a long note is cut between words, after two lines, and never inside an add
   ]);
   // A long address is short to read, so it needs no cutting.
   expect(shortNote(`https://example.com/${'a'.repeat(200)}`).more).toBe(false);
+});
+
+test('a name counts as mentioned only as words of its own', () => {
+  const [kim, jo, joAnn, bo, anne] = ['Kim', 'Jo', 'Jo Ann', 'Bo (work)', 'Anne-Marie / É'].map(
+    (name) => ({ name }),
+  );
+  const people = [kim, jo, joAnn, bo, anne] as { name: string }[];
+  for (const [note, found] of [
+    ['Ask kim first', [kim]],
+    ['Kim’s key, or KIM.', [kim]],
+    ['Kimchi, and the skim one', []],
+    ['See example.com/kim or www.kim.example', []],
+    ['Jo  Ann has it', [joAnn]],
+    ['Jo and Jo\nAnn', [jo, joAnn]],
+    ['For Bo (work)', [bo]],
+    ['For Bo', []],
+    ['With anne-marie / é.', [anne]],
+    ['', []],
+  ] as const) {
+    expect(mentioned(note, people), note).toEqual(found);
+  }
+});
+
+test('only who can’t see it is asked about, once, of someone who can share it', () => {
+  const [alex, sam] = [
+    { id: 'alex', name: 'Alex' },
+    { id: 'sam', name: 'Sam' },
+  ];
+  const kim = { id: 'kim', name: 'Kim', seesSome: true as const };
+  const pat = { id: 'pat', name: 'Pat', seesSome: true as const };
+  const all = { people: [alex, sam, kim, pat] };
+  const ask = (note: string | null, was: string | null = null, thing = {}, me = 'alex') =>
+    mentionsUnseen({ was, note }, thing, all, me).map(({ id }) => id);
+  expect(ask('Kim, Sam and Pat know where')).toEqual(['kim', 'pat']);
+  expect(ask('Kim knows', null, { seenBy: ['kim'] })).toEqual([]);
+  expect(ask('Kim knows where', 'Kim knows')).toEqual([]);
+  expect(ask('Kim or Pat knows', 'Kim knows')).toEqual(['pat']);
+  expect(ask('Kim knows', null, { justMe: true })).toEqual([]);
+  expect(ask('Kim knows', null, {}, 'pat')).toEqual([]);
+  expect(ask(null, 'Kim knows')).toEqual([]);
 });

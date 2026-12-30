@@ -145,8 +145,9 @@ export function ItemSheet({
         });
         const note = noteStep(
           item.note,
-          (value) => say({ kind: 'answer', question: 'note', value }),
+          (value) => onDo({ kind: 'answer', question: 'note', value }),
           answered,
+          { thing: item, all, person, onShare },
         );
         const picture = photoStep({
           name: item.name,
