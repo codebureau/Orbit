@@ -35,7 +35,7 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 - One that is hidden is an empty, dashed outline, struck through. All brings everything back, or
   hides it all, so two taps show just one.
 - Where there is more than one Person, whose it is follows the type: To buy · Sam. Nothing is said of what is for
-  anyone, or while there is only one Person.
+  anyone, or while there is only one Person. What only they can see says Just me there instead.
 - Topics are a row of their own below, from the first one. Picking one shows only that, and picking it again
   shows the rest.
 - Something said of several things at once lists each by name, all chosen. One taken out is dashed and struck

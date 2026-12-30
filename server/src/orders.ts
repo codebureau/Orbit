@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import type { ApiError, Household, Person } from '../../shared/src/api.ts';
+import type { ApiError, Person } from '../../shared/src/api.ts';
 import type { SaidOrder } from '../../shared/src/changes.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { arrivalDay, dealsWith } from '../../shared/src/onItsWay.ts';
 import { checkFact, MOST_PAST } from '../../shared/src/past.ts';
 import { arrivedAbout, isOneOff } from '../../shared/src/supply.ts';
-import { acting, body, USE } from './auth.ts';
+import { acting, body, type Seen, USE } from './auth.ts';
 import {
   afterLast,
   ago,
@@ -33,7 +33,7 @@ const NONE_SINCE = `NOT EXISTS (SELECT 1 FROM item_order AS newer
     AND newer.undone_at IS NULL AND newer.ordered_at > item_order.ordered_at
     AND NOT (newer.got = 1 AND newer.low_id IS NOT NULL))`;
 
-type By = { person: Person; household: Household };
+type By = { person: Person; household: Seen };
 
 /** Ordered and Arrived. An Item is On its way once at a time. */
 export function registerOrders(
@@ -99,7 +99,7 @@ export function registerOrders(
     const done = db
       .prepare(`SELECT item_id FROM item_order WHERE ${HOUSE_ORDER}`)
       .get(real, household.id);
-    if (done && wouldClash(db, String(done.item_id), household.id)) return undefined;
+    if (done && wouldClash(db, String(done.item_id), household)) return undefined;
     if (!lastToGo(orderId, real, { person, household })) return undefined;
     const undone = db
       .prepare(
@@ -606,7 +606,7 @@ export function registerOrders(
           )
           .get(String(low.id), by.person.id);
         if (kept) return undoGot(String(kept.id), String(kept.id), at, by) ?? true;
-        if (wouldClash(db, String(low.item_id), by.household.id)) return true;
+        if (wouldClash(db, String(low.item_id), by.household)) return true;
         // One from before a Got it was kept as an order, brought back since.
         db.prepare(
           `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL
@@ -651,7 +651,7 @@ export function registerOrders(
       const found = transaction(db, () => {
         const order = db.prepare(`SELECT * FROM item_order WHERE ${OWN_ORDER}`).get(...own);
         if (!order) return false;
-        if (wouldClash(db, String(order.item_id), household.id)) return true;
+        if (wouldClash(db, String(order.item_id), household)) return true;
         const undone = db
           .prepare(
             `UPDATE OR IGNORE item_order

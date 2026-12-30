@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import { readBarcode } from '../../shared/src/barcodes.ts';
+import { toldApart } from '../../shared/src/pairs.ts';
 import { useMayChange } from './mayChange.ts';
 import { Sheet } from './Sheet.tsx';
 import type { Step } from './Steps.tsx';
@@ -128,12 +129,14 @@ interface SheetProps {
   items: Item[];
   /** True if it is known. If not, what it is gets asked. */
   onCode: (code: string) => boolean;
-  /** What someone says it is: something already here, or new. */
+  /** What someone says it is: something already here. */
+  onPick: (item: Item, code: string) => void;
+  /** Or something else. */
   onName: (name: string, code: string) => void;
   onClose: () => void;
 }
 
-export function ScanSheet({ items, onCode, onName, onClose }: SheetProps) {
+export function ScanSheet({ items, onCode, onPick, onName, onClose }: SheetProps) {
   const mayChange = useMayChange();
   const [code, setCode] = useState<string>();
   const asking = useRef<HTMLParagraphElement>(null);
@@ -158,9 +161,9 @@ export function ScanSheet({ items, onCode, onName, onClose }: SheetProps) {
       </p>
       {items.length > 0 && (
         <div className="row">
-          {items.map(({ id, name }) => (
-            <button key={id} className="chip" type="button" onClick={() => onName(name, code)}>
-              {name}
+          {items.map((item) => (
+            <button key={item.id} className="chip" type="button" onClick={() => onPick(item, code)}>
+              {toldApart(item)}
             </button>
           ))}
         </div>

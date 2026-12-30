@@ -150,16 +150,24 @@ export function rehearse(path: string): Rehearsal {
     const db = openDb(folder);
     try {
       const all = db
-        .prepare('SELECT id, time_zone FROM household')
+        .prepare(
+          `SELECT id, time_zone, person_id FROM household JOIN household_person ON household_id = id`,
+        )
         .all()
         .map((row) => {
-          const home = { id: String(row.id), timeZone: String(row.time_zone) };
-          return everythingOf(db, home, new Date());
+          const home = {
+            id: String(row.id),
+            timeZone: String(row.time_zone),
+            viewer: String(row.person_id),
+          };
+          return { home: home.id, ...everythingOf(db, home, new Date()) };
         });
+      // As each Person sees it, so most of it more than once.
+      const count = (ids: string[]) => new Set(ids).size;
       return {
-        households: all.length,
-        items: all.flatMap(({ items }) => items).length,
-        routines: all.flatMap(({ routines }) => routines).length,
+        households: count(all.map(({ home }) => home)),
+        items: count(all.flatMap(({ items }) => items.map(({ id }) => id))),
+        routines: count(all.flatMap(({ routines }) => routines.map(({ id }) => id))),
       };
     } finally {
       db.close();

@@ -1,5 +1,6 @@
 import type { Everything, Item, Person } from './api.ts';
 import type { DateOnly } from './dates.ts';
+import { linked } from './pairs.ts';
 import { occurrences, type Routine } from './routines.ts';
 import { sharing } from './topics.ts';
 
@@ -51,6 +52,7 @@ export function sayTurn(routine: Routine, on: DateOnly, value: string | null) {
  * time it comes round on that day.
  */
 export function justOnce(thing: Thing, on?: DateOnly): string | undefined {
+  if (thing.justMe) return undefined;
   if (!('parts' in thing)) return thing.assignedOnce ?? undefined;
   if (!on || !thing.turns?.length) return undefined;
   const turn = turnOf(thing, on);
@@ -64,13 +66,15 @@ const personIn = ({ people }: Everything, id?: string | null) =>
  * The Person it is Assigned to every time. Those that are one need share it, whichever it was said of.
  * Nobody if they are no longer in the Household.
  */
-export const usuallyFor = (thing: Thing, all: Everything): Person | undefined =>
-  personIn(
+export function usuallyFor(thing: Thing, all: Everything): Person | undefined {
+  // Nobody else could do it.
+  if (thing.justMe) return undefined;
+  const said = sharing(thing, all).map(({ assigned }) => assigned);
+  return personIn(
     all,
-    sharing(thing, all)
-      .map(({ assigned }) => assigned)
-      .find((assigned) => assigned),
+    said.find((assigned) => assigned),
   );
+}
 
 /** The Person it is Assigned to now. For a Routine, `on` is the day it is for. */
 export function assignedTo(thing: Thing, all: Everything, on?: DateOnly): Person | undefined {
@@ -88,3 +92,17 @@ export function someoneElse(
   const person = assignedTo(thing, all, on);
   return person?.id === personId ? undefined : person;
 }
+
+/**
+ * Whether it can be marked Just me. Not once someone else has recorded something about it, or was asked
+ * to do it, as it would be taken from them. The same goes for all that it is linked with.
+ */
+export const canBeJustMe = (thing: Thing, all: Everything, personId: string): boolean =>
+  linked(thing, all).every(
+    (one) =>
+      !one.others &&
+      [
+        one.assigned,
+        ...('parts' in one ? (one.turns ?? []).map((turn) => turn.assigned) : [one.assignedOnce]),
+      ].every((id) => !id || id === personId),
+  );

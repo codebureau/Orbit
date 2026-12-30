@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import { addDays, type DateOnly, dayName } from '../../shared/src/dates.ts';
 import { readOrderEmail } from '../../shared/src/orderEmail.ts';
+import { toldApart } from '../../shared/src/pairs.ts';
 import type { SaidFact } from '../../shared/src/past.ts';
 import { type Asked, Asks } from './Asks.tsx';
 import { DayAsk } from './DayAsk.tsx';
@@ -190,7 +191,7 @@ function Check({
       <fieldset className="choices">
         <legend>What is it for?</legend>
         <div className="row" ref={list}>
-          {shown.map(({ id, name }) => (
+          {shown.map(({ id, name, justMe }) => (
             <button
               key={id}
               className="chip"
@@ -198,7 +199,7 @@ function Check({
               aria-pressed={chosen.includes(id)}
               onClick={() => toggle(id)}
             >
-              {name}
+              {toldApart({ name, justMe })}
             </button>
           ))}
           {!all && (

@@ -10,6 +10,7 @@ import { registerFixes } from './fixes.ts';
 import { registerHistory } from './history.ts';
 import { registerItems } from './items.ts';
 import { registerJoining } from './joining.ts';
+import { registerJustMe } from './justMe.ts';
 import { registerOrders } from './orders.ts';
 import { registerPhotos } from './photos.ts';
 import type { Send } from './push.ts';
@@ -77,6 +78,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerPhotos(app, { db, now });
   registerRoutines(app, { db, now });
   registerFixes(app, { db, now });
+  registerJustMe(app, { db, now });
   registerHistory(app, { db, now });
   registerPush(app, { db, now, send: options.send ?? (async () => 'failed') });
 

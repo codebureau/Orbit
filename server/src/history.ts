@@ -15,12 +15,13 @@ import {
   type Part,
   partNames,
 } from '../../shared/src/routines.ts';
-import { acting } from './auth.ts';
+import { acting, type Seen } from './auth.ts';
 import { changesTo, orJustAfter } from './changes.ts';
 import type { Db } from './db.ts';
 import { factsOf } from './itemsOf.ts';
 import { yoursOf } from './own.ts';
 import { awayOf, onceOf, partOf } from './routinesOf.ts';
+import { SEEN } from './seen.ts';
 
 const MOST = 9999;
 type Row = Record<string, unknown>;
@@ -56,15 +57,16 @@ export function registerHistory(
   );
 }
 
-function subjects(db: Db, household: Household): Map<string, Subject> {
+/** Only what this Person can see, so nothing about the rest is found below. */
+function subjects(db: Db, household: Seen): Map<string, Subject> {
   const items = db
     .prepare(
-      `SELECT id, name, removed_at,
+      `SELECT id, name, removed_at, only_for,
          (SELECT value FROM item_answer WHERE item_id = item.id AND question = 'kind') AS kind,
          (SELECT value FROM item_answer WHERE item_id = item.id AND question = 'unit') AS unit
-       FROM item WHERE household_id = ?`,
+       FROM item WHERE household_id = ? AND ${SEEN}`,
     )
-    .all(household.id)
+    .all(household.id, household.viewer)
     .map(
       (row): Subject => ({
         id: String(row.id),
@@ -72,11 +74,14 @@ function subjects(db: Db, household: Household): Map<string, Subject> {
         kind: row.kind === 'service' ? 'service' : 'buy',
         unit: text(row.unit),
         removed: row.removed_at !== null,
+        ...(row.only_for !== null && { justMe: true as const }),
       }),
     );
   const routines = db
-    .prepare('SELECT id, name, removed_at FROM routine WHERE household_id = ?')
-    .all(household.id)
+    .prepare(
+      `SELECT id, name, removed_at, only_for FROM routine WHERE household_id = ? AND ${SEEN}`,
+    )
+    .all(household.id, household.viewer)
     .map(
       (row): Subject => ({
         id: String(row.id),
@@ -84,6 +89,7 @@ function subjects(db: Db, household: Household): Map<string, Subject> {
         kind: 'routine',
         unit: null,
         removed: row.removed_at !== null,
+        ...(row.only_for !== null && { justMe: true as const }),
       }),
     );
   return new Map([...items, ...routines].map((one) => [one.id, one]));
@@ -92,7 +98,7 @@ function subjects(db: Db, household: Household): Map<string, Subject> {
 export function historyOf(
   db: Db,
   personId: string,
-  household: Household,
+  household: Seen,
   now: Date,
   most: number,
   of?: string,

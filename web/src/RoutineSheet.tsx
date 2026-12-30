@@ -3,6 +3,7 @@ import type { Everything, Item, Person } from '../../shared/src/api.ts';
 import { amount, type Portion } from '../../shared/src/counting.ts';
 import { type Clock, dayName } from '../../shared/src/dates.ts';
 import { sameName } from '../../shared/src/names.ts';
+import { seenTogether } from '../../shared/src/pairs.ts';
 import {
   dueNow,
   everyName,
@@ -68,6 +69,7 @@ interface Props {
   onTopic: (topic: string) => void;
   person: Person;
   onAssign: (said: Assigning) => void;
+  onJustMe: (value: boolean) => void;
   /** The one question to ask, if not all of it. */
   only?: string;
   /** Set when it is reached from an Item it may be for. */
@@ -76,7 +78,7 @@ interface Props {
   onItem: (itemId: string, change: AboutItem) => void;
   /** To what it uses. */
   onGoItem: (item: Item) => void;
-  /** Something to buy that Orbit doesn't know yet. Answers with its id, unless it can't be bought. */
+  /** Something to buy that Orbit doesn't know yet. Answers with its id, unless it can't be used here. */
   onNewItem: (name: string) => string | undefined;
   onHistory: () => void;
   onRename: (name: string) => string | undefined;
@@ -121,6 +123,7 @@ export function RoutineSheet({
   onTopic,
   person,
   onAssign,
+  onJustMe,
   only,
   start,
   onDo,
@@ -171,7 +174,7 @@ export function RoutineSheet({
         }
         const uses = usingSteps({
           routine,
-          items: all.items,
+          items: all.items.filter((one) => seenTogether(one, routine)),
           today: clock.today,
           using,
           several,
@@ -220,6 +223,10 @@ export function RoutineSheet({
                 onAssign: (said) => {
                   answered();
                   onAssign(said);
+                },
+                onJustMe: (value) => {
+                  answered();
+                  onJustMe(value);
                 },
               },
               { onTellAll: (value) => say({ kind: 'tellAll', value }) },
@@ -551,7 +558,7 @@ function UsesAsk({
           action="Next"
           onChoose={(given) => {
             if (!onNew(given))
-              setProblem(`${given} is something that needs doing. Give this another name.`);
+              setProblem(`${given} is already something this can’t use. Give this another name.`);
           }}
         />
         <p className="problem" role="alert">

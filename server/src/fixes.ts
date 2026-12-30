@@ -5,11 +5,12 @@ import { type DateOnly, isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { dealsWith } from '../../shared/src/onItsWay.ts';
 import { arrivedAbout } from '../../shared/src/supply.ts';
-import { acting, body, text, USE } from './auth.ts';
+import { acting, body, type Seen, text, USE } from './auth.ts';
 import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { FINISHED, wouldClash } from './finished.ts';
 import { yoursOf } from './own.ts';
+import { partIfSeenApart } from './seen.ts';
 
 type Value = string | number | null;
 type Values = Record<string, Value>;
@@ -103,13 +104,15 @@ export function registerFixes(
     return changes > 0 ? { table, id: rowId, was: { ...row } as Values, now: values } : undefined;
   }
 
-  const nameUsed = (table: string, householdId: string, name: string, except: string) =>
+  /** By something else that the same people see. */
+  const nameUsed = (table: string, { id: householdId }: Seen, name: string, except: string) =>
     db
       .prepare(
         `SELECT id, name FROM ${table} WHERE household_id = ? AND removed_at IS NULL
+           AND only_for IS (SELECT only_for FROM ${table} WHERE id = ?)
            ${table === 'item' ? `AND NOT ${FINISHED}` : ''}`,
       )
-      .all(householdId)
+      .all(householdId, except)
       .some((other) => other.id !== except && sameName(String(other.name), name));
 
   const get = (table: string, rowId: string) =>
@@ -279,7 +282,7 @@ export function registerFixes(
         if (newer(row.arrived_at ?? null) || newer(row.got_at ?? null)) return null;
         const already = row.undone_at !== null;
         // A One-off that wasn't done after all comes back.
-        if (fix.what !== 'left' && wouldClash(db, String(row.item_id), household.id)) {
+        if (fix.what !== 'left' && wouldClash(db, String(row.item_id), household)) {
           throw new Refusal('name_used');
         }
         const edits = [edit(table, about, undone)];
@@ -313,20 +316,22 @@ export function registerFixes(
         if (!kept) return undefined;
         const name = cleanName(fix.name);
         if (!name) throw new Refusal('no_name');
-        if (nameUsed(kept.table, household.id, name, about)) throw new Refusal('name_used');
+        if (nameUsed(kept.table, household, name, about)) throw new Refusal('name_used');
         return all(edit(kept.table, about, { name }));
       }
       case 'bringBack': {
         if (!kept) return undefined;
         const { table, row } = kept;
         if (!row || newer(row.removed_at)) return null;
-        if (nameUsed(table, household.id, String(row.name), about)) throw new Refusal('name_used');
-        return all(
+        if (nameUsed(table, household, String(row.name), about)) throw new Refusal('name_used');
+        const edits = all(
           edit(table, about, { removed_at: null, removed_by: null }),
           table === 'routine' && row.removed_at !== null
             ? wasAway(about, String(row.removed_at), at, household.timeZone)
             : undefined,
         );
+        partIfSeenApart(db, about, todayIn(household.timeZone, now()), now());
+        return edits;
       }
     }
   }
@@ -375,7 +380,7 @@ export function registerFixes(
    * and takes over what to put back if it is undone too. Refused if it no longer can be, so that what
    * stands always has a name to it.
    */
-  function putBack(edits: Edit[], later: Standing[], householdId: string) {
+  function putBack(edits: Edit[], later: Standing[], household: Seen) {
     const changed = new Set<Standing>();
     const heirOf = (one: Edit, name: string) => {
       for (const heir of later) {
@@ -402,7 +407,7 @@ export function registerFixes(
       const names = Object.keys(values);
       if (names.length === 0) return true;
       if (!row || names.some((name) => row[name] !== one.now[name])) return false;
-      if (!fits(one, { ...row, ...values }, householdId)) return false;
+      if (!fits(one, { ...row, ...values }, household)) return false;
       return edit(one.table, one.id, values) !== undefined;
     }
     const [first, ...rest] = edits;
@@ -424,13 +429,13 @@ export function registerFixes(
   }
 
   /** Whether a row would still make sense with what has been recorded since. */
-  function fits(one: Edit, row: Row, householdId: string): boolean {
+  function fits(one: Edit, row: Row, household: Seen): boolean {
     if (one.table === 'item_order') {
       if (row.arrived_at === null) return row.arrived_on === null;
       return row.arrived_on === null || String(row.ordered_on) <= String(row.arrived_on);
     }
     if (!('name' in one.was) || row.removed_at !== null) return true;
-    return !nameUsed(one.table, householdId, String(row.name), one.id);
+    return !nameUsed(one.table, household, String(row.name), one.id);
   }
 
   app.put<{ Params: { fixId: string }; Body: { about: string; fix: Fix; ago: number } }>(
@@ -512,7 +517,7 @@ export function registerFixes(
           );
         if (!fix || undone.changes === 0) return;
         const later = all.filter(({ order }) => order > fix.order);
-        putBack(fix.edits, later, household.id);
+        putBack(fix.edits, later, household);
         if (fix.kind === 'dates') estimateArrival(fix.about, household.timeZone);
       };
       return orRefused(reply, () => {

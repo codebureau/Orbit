@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify';
-import type { ApiError, Household, Person } from '../../shared/src/api.ts';
+import type { ApiError, Person } from '../../shared/src/api.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { LONGEST_HELD_UP_DAYS, WHY_LENGTH } from '../../shared/src/heldUp.ts';
-import { cleanName, sameName } from '../../shared/src/names.ts';
+import { cleanName } from '../../shared/src/names.ts';
+import { named } from '../../shared/src/pairs.ts';
 import { LONGEST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
-import { acting, body, text, USE } from './auth.ts';
+import { acting, adding, body, type Seen, text, USE } from './auth.ts';
 import {
   afterLast,
   ago,
@@ -40,7 +41,7 @@ export function registerItems(
    * noticed before someone last got it: a report sent late must not bring back something dealt with.
    */
   function report(
-    who: { person: Person; household: Household },
+    who: { person: Person; household: Seen },
     lowId: string,
     itemId: string,
     addedItem: boolean,
@@ -82,22 +83,29 @@ export function registerItems(
   }
 
   const newItem = (
-    who: { person: Person; household: Household },
-    id: string,
+    who: { person: Person; household: Seen },
+    { id, justMe }: { id: string; justMe?: boolean },
     name: string,
     at: Date,
   ) =>
     db
       .prepare(
-        `INSERT INTO item (id, household_id, name, created_at, created_by)
-         VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+        `INSERT INTO item (id, household_id, name, created_at, created_by, only_for)
+         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
       )
-      .run(id, who.household.id, name, at.toISOString(), who.person.id).changes > 0;
+      .run(
+        id,
+        who.household.id,
+        name,
+        at.toISOString(),
+        who.person.id,
+        justMe ? who.person.id : null,
+      ).changes > 0;
 
   /** Adds an Item that isn't Running low. A name already in use means that Item. */
-  app.post<{ Body: { id: string; name: string; ago: number } }>(
+  app.post<{ Body: { id: string; name: string; justMe?: boolean; ago: number } }>(
     `${base}/tracked`,
-    { schema: body({ id, name: text(60), ago }) },
+    { schema: adding({ id, name: text(60), ago }) },
     (request, reply) => {
       const who = acting(request);
       const given = request.body.id;
@@ -107,18 +115,20 @@ export function registerItems(
         // A repeat of an earlier request, perhaps after it was removed, must not add it again.
         const seen = db.prepare('SELECT 1 FROM item WHERE id = ? AND household_id = ?');
         if (seen.get(given, who.household.id) || meaning(request, given) !== given) return true;
-        const known = itemsOf(db, who.household, now()).find((item) => sameName(item.name, name));
+        const known = named(itemsOf(db, who.household, now()), name, request.body.justMe);
         if (known) sameAs(given, who.household, known.id);
-        return known !== undefined || newItem(who, given, name, before(request.body.ago));
+        return known !== undefined || newItem(who, request.body, name, before(request.body.ago));
       });
       return answer(request, reply, found);
     },
   );
 
   /** Adds an Item and reports it Running low together. A name already in use means that Item. */
-  app.post<{ Body: { id: string; name: string; lowId: string; ago: number } }>(
+  app.post<{
+    Body: { id: string; name: string; lowId: string; justMe?: boolean; ago: number };
+  }>(
     `${base}/items`,
-    { schema: body({ id, name: text(60), lowId: id, ago }) },
+    { schema: adding({ id, name: text(60), lowId: id, ago }) },
     (request, reply) => {
       const who = acting(request);
       const name = cleanName(request.body.name);
@@ -129,10 +139,10 @@ export function registerItems(
         const seen = db.prepare(`SELECT 1 FROM running_low WHERE ${OWN_LOW}`);
         const { lowId } = request.body;
         if (seen.get(lowId, who.household.id) || meaning(request, lowId) !== lowId) return true;
-        const known = itemsOf(db, who.household, now()).find((item) => sameName(item.name, name));
+        const known = named(itemsOf(db, who.household, now()), name, request.body.justMe);
         if (known) sameAs(request.body.id, who.household, known.id);
         if (known) return report(who, request.body.lowId, known.id, false, at);
-        const added = newItem(who, request.body.id, name, at);
+        const added = newItem(who, request.body, name, at);
         return added && report(who, request.body.lowId, request.body.id, true, at);
       });
       return answer(request, reply, found);

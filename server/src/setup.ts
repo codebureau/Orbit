@@ -3,12 +3,13 @@ import { checkAnswer, LONGEST_ORDER_DAYS } from '../../shared/src/answers.ts';
 import type { ApiError } from '../../shared/src/api.ts';
 import { MOST_HALVES } from '../../shared/src/counting.ts';
 import { todayIn } from '../../shared/src/dates.ts';
-import { sameName } from '../../shared/src/names.ts';
+import { clashes } from '../../shared/src/pairs.ts';
 import { acting, body, USE } from './auth.ts';
 import { afterLast, ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { wouldClash } from './finished.ts';
 import { isHere, itemsOf } from './itemsOf.ts';
+import { partIfSeenApart } from './seen.ts';
 
 const HOUSE_ITEM = 'id = ? AND household_id = ?';
 
@@ -41,7 +42,7 @@ export function registerSetup(
       if (!current([itemId, household.id])) return answer(request, reply, false);
       const again =
         (question === 'kind' && value !== 'service') || (question === 'oneOff' && value !== 1);
-      if (again && wouldClash(db, itemId, household.id)) {
+      if (again && wouldClash(db, itemId, household)) {
         return reply.code(400).send({ error: 'name_used' } satisfies ApiError);
       }
       // They left before this was sent, so it changes nothing.
@@ -146,13 +147,14 @@ export function registerSetup(
     const { person, household } = acting(request);
     const own = [meaning(request, request.params.itemId), household.id];
     const known = transaction(db, () => {
-      const item = db.prepare(`SELECT name FROM item WHERE ${HOUSE_ITEM}`).get(...own);
+      const item = db.prepare(`SELECT name, only_for FROM item WHERE ${HOUSE_ITEM}`).get(...own);
       if (!item) return false;
-      const name = String(item.name);
-      if (itemsOf(db, household, now()).some((other) => sameName(other.name, name))) return true;
+      const back = { name: String(item.name), justMe: item.only_for ? (true as const) : undefined };
+      if (itemsOf(db, household, now()).some((other) => clashes(other, back))) return true;
       db.prepare(
         `UPDATE item SET removed_at = NULL, removed_by = NULL WHERE ${HOUSE_ITEM} AND removed_by = ?`,
       ).run(...own, person.id);
+      partIfSeenApart(db, String(own[0]), todayIn(household.timeZone, now()), now());
       return true;
     });
     return answer(request, reply, known);

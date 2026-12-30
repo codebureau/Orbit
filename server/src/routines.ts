@@ -6,14 +6,16 @@ import { changesFrom, MOST_PORTION_HALVES } from '../../shared/src/counting.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { checkNote } from '../../shared/src/notes.ts';
+import { clashes, named } from '../../shared/src/pairs.ts';
 import { FURTHEST_MOVE_DAYS, isPattern, isTime } from '../../shared/src/routines.ts';
 import { checkTopic } from '../../shared/src/topics.ts';
-import { acting, body, text, USE } from './auth.ts';
+import { acting, adding, body, text, USE } from './auth.ts';
 import { ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { settleDone } from './fixes.ts';
 import { isHere } from './itemsOf.ts';
 import { routinesOf } from './routinesOf.ts';
+import { partIfSeenApart } from './seen.ts';
 
 const OWN = 'id = ? AND household_id = ?';
 export const PART_NAME_LENGTH = 40;
@@ -38,9 +40,9 @@ export function registerRoutines(
   };
 
   /** A name already in use means that Routine. */
-  app.post<{ Body: { id: string; name: string; ago: number } }>(
+  app.post<{ Body: { id: string; name: string; justMe?: boolean; ago: number } }>(
     `${base}/routines`,
-    { schema: body({ id, name: text(60), ago }) },
+    { schema: adding({ id, name: text(60), ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const given = request.body.id;
@@ -51,7 +53,7 @@ export function registerRoutines(
         // A repeat of an earlier request, perhaps after it was removed, must not add it again.
         const seen = db.prepare(`SELECT 1 FROM routine WHERE ${OWN}`).get(given, household.id);
         if (seen || meaning(request, given) !== given) return true;
-        const known = routinesOf(db, household, now()).find((one) => sameName(one.name, called));
+        const known = named(routinesOf(db, household, now()), called, request.body.justMe);
         if (known) {
           sameAs(given, household, known.id);
           return true;
@@ -59,10 +61,17 @@ export function registerRoutines(
         return (
           db
             .prepare(
-              `INSERT INTO routine (id, household_id, name, created_at, created_by)
-               VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+              `INSERT INTO routine (id, household_id, name, created_at, created_by, only_for)
+               VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
             )
-            .run(given, household.id, called, at.toISOString(), person.id).changes > 0
+            .run(
+              given,
+              household.id,
+              called,
+              at.toISOString(),
+              person.id,
+              request.body.justMe ? person.id : null,
+            ).changes > 0
         );
       });
       return answer(request, reply, found);
@@ -237,9 +246,14 @@ export function registerRoutines(
       if (called === '') return reply.code(400).send(wrong);
       const routineId = current(request);
       const item = db
-        .prepare(`SELECT id FROM item WHERE ${OWN} AND removed_at IS NULL`)
+        .prepare(`SELECT id, only_for FROM item WHERE ${OWN} AND removed_at IS NULL`)
         .get(meaning(request, request.body.itemId), household.id);
       if (!routineId || !item) return answer(request, reply, false);
+      const routine = db.prepare('SELECT only_for FROM routine WHERE id = ?').get(routineId);
+      // They are seen together, so joining them would hide one from people or show them the other.
+      if (routine?.only_for !== item.only_for) {
+        return reply.code(400).send({ error: 'seen_apart' } satisfies ApiError);
+      }
       const at = before(request.body.ago);
       const today = portionsFrom(routineId, at, household);
       transaction(db, () => {
@@ -555,13 +569,14 @@ export function registerRoutines(
       const { person, household } = acting(request);
       const own = [meaning(request, request.params.routineId), household.id];
       const known = transaction(db, () => {
-        const row = db.prepare(`SELECT name FROM routine WHERE ${OWN}`).get(...own);
+        const row = db.prepare(`SELECT name, only_for FROM routine WHERE ${OWN}`).get(...own);
         if (!row) return false;
-        const others = routinesOf(db, household, now());
-        if (others.some((other) => sameName(other.name, String(row.name)))) return true;
+        const back = { name: String(row.name), justMe: row.only_for ? (true as const) : undefined };
+        if (routinesOf(db, household, now()).some((other) => clashes(other, back))) return true;
         db.prepare(
           `UPDATE routine SET removed_at = NULL, removed_by = NULL WHERE ${OWN} AND removed_by = ?`,
         ).run(...own, person.id);
+        partIfSeenApart(db, String(own[0]), todayIn(household.timeZone, now()), now());
         return true;
       });
       return answer(request, reply, known);

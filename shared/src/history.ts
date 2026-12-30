@@ -11,6 +11,7 @@ export interface Subject {
   unit: string | null;
   /** No longer kept track of. */
   removed: boolean;
+  justMe?: true;
 }
 
 /** What this Person recorded themselves: `it` if nobody else has said or added to it. */

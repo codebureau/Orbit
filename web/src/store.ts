@@ -35,6 +35,10 @@ export interface View {
 
 type Unsent<C = Change> = C extends Change ? Omit<C, 'id' | 'at'> : never;
 
+/** The Item or Routine, or for a correction perhaps something recorded about one. */
+const aboutOf = (change: Unsent) =>
+  'fixId' in change ? change.about : 'itemId' in change ? change.itemId : change.routineId;
+
 const RETRY_MS = 15_000;
 /** Long enough that ordinary slowness never shows as a problem. */
 const SLOW_MS = 3_000;
@@ -125,7 +129,13 @@ export class Store {
   /** False if it is a photo the phone has no room to keep until it is sent. Nothing has changed then. */
   do(change: Unsent): boolean {
     this.#read();
-    const kept = { ...change, id: crypto.randomUUID(), at: Date.now() } as Change;
+    const { items = [], routines } = this.#look();
+    const about = aboutOf(change);
+    // Marking it may be refused, and then what was said of it next must not be said to everyone.
+    const hidden =
+      change.kind !== 'justMe' && [...items, ...routines].find(({ id }) => id === about)?.justMe;
+    const own = { id: crypto.randomUUID(), at: Date.now(), ...(hidden && { private: true }) };
+    const kept = { ...change, ...own } as Change;
     const before = this.#saved;
     const waiting = [...before.waiting, kept];
     const room = waiting.reduce((sum, one) => sum + photoText(one), 0) <= WAITING_TEXT;
@@ -174,8 +184,7 @@ export class Store {
         // It can never succeed, usually because someone else got there first.
         latest = false;
         if (error.reason.error === 'cannot_change') this.onCannotChange();
-        const about =
-          'fixId' in next ? next.about : 'itemId' in next ? next.itemId : next.routineId;
+        const about = aboutOf(next);
         const { items = [], routines } = this.#view;
         const adds = next.kind === 'add' || next.kind === 'track' || next.kind === 'addRoutine';
         const never = this.#neverAdded.get(about);

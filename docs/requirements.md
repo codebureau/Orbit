@@ -200,7 +200,16 @@ Agreed in ADR-0010, and built a part at a time.
 - Something is Shared with a Person alone, with everything of its Topic, or by being Assigned to them.
 - If a Note mentions someone who can't see it, Orbit asks whoever wrote it whether to share it. It never
   shares it by itself.
-- A linked Item and Routine are shared, Assigned and marked Just me together.
+- A linked Item and Routine are shared, Assigned and marked Just me together. One marked Just me can't be
+  linked with one that isn't.
+- Something can be marked Just me as it is added, or later if nothing that anybody else here recorded about it
+  still stands and none of them is asked to do it, as it would be taken from them. Nobody else is told.
+- What was removed is not shown or hidden with the rest. If it is brought back and different people see what
+  it was linked with, they are no longer linked.
+- If the phone and server disagree, such as when someone else used it first, nothing said of it since as Just
+  me is sent. Orbit says so. Something added as Just me never becomes what everyone sees of that name.
+- Marking it says that whoever runs the server could still read it. Showing it to everyone again also shows
+  what has happened to it.
 
 **Who can do what**
 

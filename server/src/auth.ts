@@ -19,6 +19,7 @@ import {
   setUp,
   signedIn,
 } from './people.ts';
+import { idsIn, whoSees } from './seen.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -96,17 +97,30 @@ export const body = (properties: Record<string, object>) => ({
   body: { type: 'object', required: Object.keys(properties), properties },
 });
 
+/** For something new, which can be only for whoever adds it. */
+export const adding = (properties: Record<string, object>) => {
+  const { body: plain } = body(properties);
+  return { body: { ...plain, properties: { ...properties, justMe: { type: 'boolean' } } } };
+};
+
+/** A Household as one Person sees it, without what someone else marked Just me. */
+export interface Seen extends Household {
+  /** The Person's id. */
+  viewer: string;
+}
+
 /** Who is acting, and in which Household, on a route with :householdId in its address. */
-export function acting(request: FastifyRequest): { person: Person; household: Household } {
+export function acting(request: FastifyRequest): { person: Person; household: Seen } {
   const { person, household } = request;
   if (!person || !household) throw new Error('This route needs :householdId in its address');
-  return { person, household };
+  return { person, household: { ...household, viewer: person.id } };
 }
 
 /**
  * Sign-in, and the rules every other API route gets without asking: a route needs a signed-in Person
  * unless it is marked public, one with :householdId only opens for that Person's own Households, and
- * one that changes something there needs a Person who can change things, unless it is marked `use`.
+ * one that changes something there needs a Person who can change things, unless it is marked `use`. What
+ * someone else marked Just me isn't there at all.
  */
 export function registerAuth(
   app: FastifyInstance,
@@ -163,6 +177,15 @@ export function registerAuth(
     const looking = request.method === 'GET' || request.method === 'HEAD';
     if (!looking && !request.routeOptions.config.use && !request.household.canChange) {
       return reply.code(403).send({ error: 'cannot_change' } satisfies ApiError);
+    }
+    // The same answer as if there were no such thing.
+    const seers = whoSees(db, idsIn([request.params, request.query, request.body]));
+    if (seers.some((id) => id !== null && id !== person.id)) {
+      return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
+    }
+    // Said when the phone showed it as Just me, so it isn't to be said to everyone.
+    if (request.headers['orbit-just-me'] !== undefined && seers.includes(null)) {
+      return reply.code(400).send({ error: 'seen_by_all' } satisfies ApiError);
     }
   });
 

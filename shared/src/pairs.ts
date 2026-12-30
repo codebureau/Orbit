@@ -1,4 +1,4 @@
-import type { Item } from './api.ts';
+import type { Everything, Item } from './api.ts';
 import type { Portion } from './counting.ts';
 import { sameName } from './names.ts';
 import type { Routine } from './routines.ts';
@@ -19,6 +19,50 @@ export const onlyFor = (routine: Routine, items: Item[], routines: Routine[]): I
     return first?.id === routine.id && others.length === 0;
   });
 
+/**
+ * All that it goes with, itself too: what a Routine uses, whatever else uses that, and so on. They are
+ * seen by the same people, so that no count is ever worked out from something one of them can't see.
+ */
+export function linked(thing: Item | Routine, { items, routines }: Everything): (Item | Routine)[] {
+  const found = new Set<Item | Routine>([thing]);
+  // What is added on the way is gone through too.
+  for (const one of found) {
+    const next =
+      'parts' in one
+        ? items.filter(({ id }) => usedBy(id, [one]).length > 0)
+        : usedBy(one.id, routines);
+    for (const other of next) found.add(other);
+  }
+  return [...found];
+}
+
+/** Whether the same people see both, so one can be for the other. */
+export const seenTogether = (one: Pick<Item, 'justMe'>, other: Pick<Item, 'justMe'>) =>
+  Boolean(one.justMe) === Boolean(other.justMe);
+
+/**
+ * What someone means by a name. What is only theirs is never taken for what everyone sees, or what they
+ * said of it next would be said to everyone. The other way round nothing gets out.
+ */
+export function named<T extends Pick<Item, 'name' | 'justMe'>>(
+  things: T[],
+  name: string,
+  justMe = false,
+): T | undefined {
+  const those = things.filter((one) => sameName(one.name, name));
+  return those.find((one) => Boolean(one.justMe) === justMe) ?? (justMe ? undefined : those[0]);
+}
+
+/** For a button, as everyone may see something else of that name. */
+export const toldApart = ({ name, justMe }: Pick<Item, 'name' | 'justMe'>): string =>
+  justMe ? `${name} · Just me` : name;
+
+/** Whether the same people would see two of one name. */
+export const clashes = (
+  one: Pick<Item, 'name' | 'justMe'>,
+  other: Pick<Item, 'name' | 'justMe'>,
+): boolean => sameName(one.name, other.name) && seenTogether(one, other);
+
 /** Whether it is set up enough to come round. */
 export const comesRound = ({ parts }: Pick<Routine, 'parts'>) => parts.some(({ until }) => !until);
 
@@ -38,6 +82,7 @@ export function likelyFor(
   return routines.find(
     (routine) =>
       sameName(routine.name, item.name) &&
+      seenTogether(routine, item) &&
       comesRound(routine) &&
       !now(routine).some(({ itemId }) => kept.some(({ id }) => id === itemId)),
   );

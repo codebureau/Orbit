@@ -27,6 +27,7 @@ import { type Db, transaction } from './db.ts';
 import { everythingOf } from './itemsOf.ts';
 import type { Push, Send } from './push.ts';
 import { routinesOf } from './routinesOf.ts';
+import type { Home } from './seen.ts';
 
 const LATER_MS = LATER_HOURS * 60 * 60 * 1000;
 const LATER_WINDOW_MS = 4 * 60 * 60 * 1000;
@@ -57,7 +58,7 @@ export function planReminders(db: Db, now: Date): void {
     for (const { kind, minutesLeft } of dueNow(zone, now)) {
       transaction(db, () => {
         if (!decide(db, person, household, kind, today)) return;
-        const all = everythingOf(db, { id: household, timeZone: zone }, now);
+        const all = everythingOf(db, { id: household, timeZone: zone, viewer: person }, now);
         const reminded = { id: person, hearsOthers: row.hears_others === 1 };
         const about =
           kind === 'summary'
@@ -81,17 +82,12 @@ export function planReminders(db: Db, now: Date): void {
         }
       });
     }
-    planRoutines(db, person, { id: household, timeZone: zone }, now);
+    planRoutines(db, person, { id: household, timeZone: zone, viewer: person }, now);
   }
 }
 
 /** At the times chosen for Routines. Everyone is told if it is Assigned to nobody, as anyone might do it. */
-function planRoutines(
-  db: Db,
-  person: string,
-  household: { id: string; timeZone: string },
-  now: Date,
-): void {
+function planRoutines(db: Db, person: string, household: Home, now: Date): void {
   const all = everythingOf(db, household, now);
   for (const routine of all.routines) {
     planLate(db, person, household, routine, all, now);
@@ -131,7 +127,7 @@ function lastSetUp(db: Db, routineId: string): string {
 function planLate(
   db: Db,
   person: string,
-  household: { id: string; timeZone: string },
+  household: Home,
   routine: Routine,
   all: Everything,
   now: Date,
@@ -262,7 +258,7 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
     waiting.map(async (row) => {
       const now = clock();
       // What is true now, not when it was planned: it may have been dealt with since.
-      const household = { id: String(row.household_id), timeZone: String(row.time_zone) };
+      const household = homeOf(row);
       const time = clockIn(household.timeZone, now);
       const { today } = time;
       const all = everythingOf(db, household, now);
@@ -331,6 +327,13 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
 }
 
 type Row = Record<string, unknown>;
+
+/** The Household as whoever a reminder is for sees it. */
+const homeOf = (row: Row): Home => ({
+  id: String(row.household_id),
+  timeZone: String(row.time_zone),
+  viewer: String(row.person_id),
+});
 
 /** Whether the same device shows, or is about to, what was said at about the same time: that it still isn't done. */
 function lateWaits(db: Db, row: Row, now: Date): boolean {
@@ -458,7 +461,7 @@ export function isGone(db: Db, reminderId: string, deviceId: string, now: Date):
 export async function clearReminders(db: Db, clock: () => Date, send: Send): Promise<void> {
   const showing = db
     .prepare(
-      `SELECT reminder.*, routine.name, told_parts, time_zone, device_id, endpoint, p256dh, auth
+      `SELECT reminder.*, routine.name, routine.only_for, told_parts, time_zone, device_id, endpoint, p256dh, auth
        FROM reminder_device
        JOIN reminder ON reminder.id = reminder_id
        JOIN routine ON routine.id = routine_id
@@ -470,7 +473,7 @@ export async function clearReminders(db: Db, clock: () => Date, send: Send): Pro
   await Promise.all(
     showing.map(async (row) => {
       const now = clock();
-      const household = { id: String(row.household_id), timeZone: String(row.time_zone) };
+      const household = homeOf(row);
       const all = everythingOf(db, household, now);
       const routine = all.routines.find(({ id }) => id === row.routine_id);
       // Everyone was told that it wasn't done, so only taking it on after that is news.
@@ -482,7 +485,8 @@ export async function clearReminders(db: Db, clock: () => Date, send: Send): Pro
       const message = routine
         ? (noLongerNeeded(routine, String(row.on_date), clockIn(household.timeZone, now)) ??
           (other && takenOn(routine.name, other.name)))
-        : notDue(String(row.name));
+        : // Not by name if they can't see it now, as it may have a new one.
+          notDue(row.only_for === null || row.only_for === row.person_id ? String(row.name) : '');
       const [on, device] = [String(row.on_date), String(row.device_id)];
       const swapped = routine && !message && partsOn(routine, on) !== row.told_parts;
       if (!message && !swapped) return;
@@ -518,7 +522,7 @@ async function correct(
   send: Send,
 ): Promise<void> {
   const [on, householdId] = [String(row.on_date), String(row.household_id)];
-  const household = { id: householdId, timeZone: String(row.time_zone) };
+  const household = homeOf(row);
   const time = clockIn(household.timeZone, now);
   const message = aboutRoutine(row, remindedBy(db, row), routine, time, all);
   if (!message) return;
@@ -577,7 +581,7 @@ export function remindLater(
       .get(reminderId, personId);
     if (!row) return undefined;
     const due = new Date(now.getTime() + LATER_MS);
-    const household = { id: String(row.household_id), timeZone: String(row.time_zone) };
+    const household = homeOf(row);
     const routine = routinesOf(db, household, now).find(({ id }) => id === row.routine_id);
     const cutOff = routine && cutOffAt(routine, String(row.on_date), household.timeZone);
     if (row.put_off_at === null && cutOff && cutOff <= due) return false;

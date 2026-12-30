@@ -36,12 +36,14 @@ async function call<T>(
   body?: object,
   personId?: string,
   giveUp = GIVE_UP_MS,
+  justMe?: true,
 ): Promise<T> {
   const response = await fetch(url, {
     method,
     headers: {
       ...(body && { 'Content-Type': 'application/json' }),
       ...(personId && { 'Orbit-Person': personId, 'Orbit-Answer': 'everything' }),
+      ...(justMe && { 'Orbit-Just-Me': 'yes' }),
     },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(giveUp),
@@ -85,6 +87,8 @@ export const setUp = (details: { code: string; personName: string; householdName
 export interface Asking {
   personId: string;
   householdId: string;
+  /** The server refuses if everyone sees what this is about. */
+  justMe?: true;
 }
 
 async function ask(asking: Asking, path: string, method?: string, body?: object, giveUp?: number) {
@@ -95,6 +99,7 @@ async function ask(asking: Asking, path: string, method?: string, body?: object,
     body,
     asking.personId,
     giveUp,
+    asking.justMe,
   );
   // A server from before Routines answers with only the Items.
   return Array.isArray(answer) ? { items: answer, routines: [] } : answer;
@@ -149,7 +154,12 @@ function sendRoutineChange(send: Sending, change: RoutineChange, ago: number) {
   const routine = `/routines/${change.routineId}`;
   switch (change.kind) {
     case 'addRoutine':
-      return send('POST', '/routines', { id: change.routineId, name: change.name, ago });
+      return send('POST', '/routines', {
+        id: change.routineId,
+        name: change.name,
+        justMe: change.justMe,
+        ago,
+      });
     case 'setPart': {
       const { id, ...part } = change.part;
       return send('PUT', `${routine}/parts/${id}`, { version: change.version, ...part, ago });
@@ -195,18 +205,29 @@ function sendRoutineChange(send: Sending, change: RoutineChange, ago: number) {
 
 /** Sends one change. Answers with everything as it now is. */
 export function sendChange(asking: Asking, change: Change): Promise<Everything> {
-  const send: Sending = (method, path, body) => ask(asking, path, method, body);
+  const from = { ...asking, justMe: change.private };
+  const send: Sending = (method, path, body) => ask(from, path, method, body);
   const ago = since(change.at);
   if ('fixId' in change) {
     const path = `/fixes/${change.fixId}`;
     if (change.kind === 'undoFix') return send('DELETE', path, { ago });
     return send('PUT', path, { about: change.about, fix: change.fix, ago });
   }
+  if (change.kind === 'justMe') {
+    const about = 'itemId' in change ? `/items/${change.itemId}` : `/routines/${change.routineId}`;
+    return send('PUT', `${about}/just-me`, { value: change.value, ago });
+  }
   if ('routineId' in change) return sendRoutineChange(send, change, ago);
   const { itemId } = change;
   switch (change.kind) {
     case 'add':
-      return send('POST', '/items', { id: itemId, name: change.name, lowId: change.lowId, ago });
+      return send('POST', '/items', {
+        id: itemId,
+        name: change.name,
+        lowId: change.lowId,
+        justMe: change.justMe,
+        ago,
+      });
     case 'report':
       return send('POST', `/items/${itemId}/running-low`, { id: change.lowId, ago });
     case 'lead':
@@ -239,7 +260,12 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
     case 'undoReport':
       return send('DELETE', `/running-low/${change.lowId}`);
     case 'track':
-      return send('POST', '/tracked', { id: itemId, name: change.name, ago });
+      return send('POST', '/tracked', {
+        id: itemId,
+        name: change.name,
+        justMe: change.justMe,
+        ago,
+      });
     case 'answer':
       return send('PUT', `/items/${itemId}/answers/${change.question}`, {
         value: change.value,
@@ -331,6 +357,15 @@ export function explain(error: unknown): string {
   if (reason === 'added_since') return 'Someone else has added to that since, so it stays.';
   if (reason === 'last_inviter') {
     return 'Someone else has to be able to invite people first.';
+  }
+  if (reason === 'others_too') {
+    return 'Someone else has recorded something about that, so everyone still sees it.';
+  }
+  if (reason === 'seen_by_all') {
+    return 'Everyone sees that now, so what you said about it since was not sent.';
+  }
+  if (reason === 'seen_apart') {
+    return 'One of those is just for you and the other isn’t, so they can’t go together.';
   }
   if (reason === 'no_name') return 'That needs a name.';
   return 'Something went wrong. Try again.';
