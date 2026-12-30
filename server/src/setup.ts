@@ -9,6 +9,7 @@ import { afterLast, ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { wouldClash } from './finished.ts';
 import { isHere, itemsOf } from './itemsOf.ts';
+import { partIfSeenApart } from './seen.ts';
 
 const HOUSE_ITEM = 'id = ? AND household_id = ?';
 
@@ -153,6 +154,7 @@ export function registerSetup(
       db.prepare(
         `UPDATE item SET removed_at = NULL, removed_by = NULL WHERE ${HOUSE_ITEM} AND removed_by = ?`,
       ).run(...own, person.id);
+      partIfSeenApart(db, String(own[0]), todayIn(household.timeZone, now()), now());
       return true;
     });
     return answer(request, reply, known);

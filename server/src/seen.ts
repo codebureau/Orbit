@@ -41,6 +41,20 @@ export function whoSees(db: Db, ids: string[]): (string | null)[] {
     .map(({ only_for }) => (only_for === null ? null : String(only_for)));
 }
 
+/**
+ * For something just brought back. Who sees what it went with may have changed meanwhile, and nobody was
+ * told that it would go for this too, so they are no longer linked, rather than either being shown or hidden.
+ */
+export function partIfSeenApart(db: Db, thingId: string, today: string, at: Date): void {
+  db.prepare(
+    `UPDATE routine_portion SET until_on = ?1, ended_at = ?2
+     WHERE until_on IS NULL AND (routine_id = ?3 OR item_id = ?3) AND EXISTS (
+       SELECT 1 FROM routine, item WHERE routine.id = routine_id AND item.id = item_id
+         AND routine.removed_at IS NULL AND item.removed_at IS NULL
+         AND routine.only_for IS NOT item.only_for)`,
+  ).run(today, at.toISOString(), thingId);
+}
+
 /** No id is longer, so there is no need to look through a photo. */
 const LONGEST_ID = 80;
 

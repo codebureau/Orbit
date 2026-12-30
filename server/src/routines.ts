@@ -15,6 +15,7 @@ import { type Db, transaction } from './db.ts';
 import { settleDone } from './fixes.ts';
 import { isHere } from './itemsOf.ts';
 import { routinesOf } from './routinesOf.ts';
+import { partIfSeenApart } from './seen.ts';
 
 const OWN = 'id = ? AND household_id = ?';
 export const PART_NAME_LENGTH = 40;
@@ -575,6 +576,7 @@ export function registerRoutines(
         db.prepare(
           `UPDATE routine SET removed_at = NULL, removed_by = NULL WHERE ${OWN} AND removed_by = ?`,
         ).run(...own, person.id);
+        partIfSeenApart(db, String(own[0]), todayIn(household.timeZone, now()), now());
         return true;
       });
       return answer(request, reply, known);

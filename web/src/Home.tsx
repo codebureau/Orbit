@@ -249,10 +249,12 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     else moving(update);
   }
 
-  /** Only a rename, or who sees it, because the rest say so by what they show. */
+  /** Only a rename, or what is about who sees it, because the rest say so by what they show. */
   const refusedAbout = (id: string) => {
     const change = refused?.change;
-    if (change?.kind !== 'justMe' && !(change && 'fixId' in change)) return undefined;
+    if (!change?.private && change?.kind !== 'justMe' && !(change && 'fixId' in change)) {
+      return undefined;
+    }
     return stoppedAbout(id);
   };
 
@@ -305,8 +307,11 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     );
   }
 
-  const ofBarcode = (code: string) =>
-    items?.find(({ barcode, kind }) => barcode === code && kind !== 'service');
+  /** The one just for them first, if everyone has one too: taking that for theirs would tell everyone. */
+  const ofBarcode = (code: string, onlyMe = false) => {
+    const its = items?.filter(({ barcode, kind }) => barcode === code && kind !== 'service');
+    return its?.find(({ justMe }) => justMe) ?? (onlyMe ? undefined : its?.[0]);
+  };
   /** So it is known next time. Only something bought has one, so that needn't be asked. */
   const barcodeOf = (itemId: string, value: string): Doing[] => [
     { kind: 'answer', itemId, question: 'kind', value: 'buy' },
@@ -339,17 +344,21 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   /** Someone typing the name of an Item they already have means that Item. */
   function reportNamed(name: string, code?: string) {
     const known = named(items ?? [], name);
-    if (known) giveBarcode(known, code);
+    if (known) reportKnown(known, code);
+    else if (mayChange) report(crypto.randomUUID(), cleanName(name), true, code);
+  }
+
+  function reportKnown(known: Item, code?: string) {
+    giveBarcode(known, code);
     // It can't run low, but when it needs doing by can be changed.
-    if (known && isOneOff(known)) {
+    if (isOneOff(known)) {
       setReporting(false);
       setAbout(known);
-    } else if (known?.low || known?.order) {
+    } else if (known.low || known.order) {
       setReporting(false);
       setOpen(known.id);
       setPicked(known.id);
-    } else if (known) reportItem(known);
-    else if (mayChange) report(crypto.randomUUID(), cleanName(name), true, code);
+    } else reportItem(known);
   }
 
   const all = { items: items ?? [], routines, people };
@@ -1503,8 +1512,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           note={deliveryWords(items?.find(({ id }) => id === history.of?.id) ?? { kind: null })}
           today={today}
           version={items}
-          isUsed={({ kind, name }) =>
-            (kind === 'routine' ? routines : (items ?? [])).some((one) => sameName(one.name, name))
+          isUsed={(of) =>
+            (of.kind === 'routine' ? routines : (items ?? [])).some((one) => clashes(one, of))
           }
           suppliersFor={(id) => knownFor({ id })}
           waiting={waiting}
@@ -1546,14 +1555,22 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       )}
       {scanning && (
         <ScanSheet
-          items={(items ?? []).filter(({ kind }) => kind !== 'service')}
+          items={(items ?? []).filter(
+            ({ kind, justMe }) => kind !== 'service' && (justMe || scanning !== 'addJustMe'),
+          )}
           onCode={(code) => {
-            const known = ofBarcode(code);
+            const known = ofBarcode(code, scanning === 'addJustMe');
             if (!known) return false;
             setScanning(undefined);
-            if (scanning === 'low') reportNamed(known.name);
+            if (scanning === 'low') reportKnown(known);
             else setAbout(known);
             return true;
+          }}
+          onPick={(item, code) => {
+            setScanning(undefined);
+            if (scanning === 'low') return reportKnown(item, code);
+            giveBarcode(item, code);
+            setAbout(item);
           }}
           onName={(name, code) => {
             setScanning(undefined);
