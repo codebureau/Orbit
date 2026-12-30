@@ -97,10 +97,10 @@ async function routine(name: string, by = alex, more: object = {}): Promise<stri
   await ok('PUT', `/routines/${id}/reminder`, by, { daysBefore: 1, at: '19:00', ago: 0 });
   return id;
 }
-const uses = (routineId: string, itemId: string, by = alex) =>
+const uses = (routineId: string, itemId: string, by = alex, name: string | null = null) =>
   call('PUT', `/routines/${routineId}/portions/${uuid()}`, by, {
     version: uuid(),
-    name: null,
+    name,
     itemId,
     halves: 2,
     ago: 0,
@@ -448,23 +448,61 @@ test('a new name for it never reaches whoever was reminded before', async () => 
   expect(toSam.join()).not.toContain('cake');
 });
 
-test('what goes with it is marked too, though it was removed', async () => {
-  const [bins, tea] = [await routine('Bins'), await track('Tea')];
-  await uses(bins, tea);
+test('what was removed is never shown or hidden with the rest, nor joined to it again', async () => {
+  const [bins, tea, soap] = [await routine('Bins'), await track('Tea'), await track('Soap')];
+  await uses(bins, tea, alex, 'Miso');
+  await uses(bins, soap, alex, 'Tofu');
+  await justMe('routines', bins);
+  expect(names(await everything(sam))).toEqual([]);
+  await ok('PUT', `/routines/${bins}/removed`, alex, { ago: 0 });
+  // The phone can only say that this one goes, so only this one does.
+  await justMe('items', tea, false);
+  expect(names(await everything(sam))).toEqual(['Tea']);
+  await ok('DELETE', `/routines/${bins}/removed`, alex);
+  expect(names(await everything(sam))).toEqual(['Tea']);
+  expect(names(await everything())).toEqual(['Bins', 'Soap', 'Tea']);
+  const now = async () =>
+    (await everything()).routines[0]?.portions?.flatMap((one) => (one.until ? [] : [one.itemId]));
+  expect(await now()).toEqual([soap]);
+  // The same if it is the other half that comes back, and by What has happened.
+  await ok('PUT', `/items/${soap}/removed`, alex, { ago: 0 });
+  await justMe('routines', bins, false);
+  expect(names(await everything(sam))).toEqual(['Bins', 'Tea']);
+  await ok('PUT', `/fixes/${uuid()}`, alex, { about: soap, fix: { kind: 'bringBack' }, ago: 0 });
+  expect(names(await everything(sam))).toEqual(['Bins', 'Tea']);
+  expect(await now()).toEqual([]);
+  // Undone at once, with nothing said in between, it goes with it as before.
+  await uses(bins, tea, alex, 'Miso');
+  await ok('PUT', `/items/${tea}/removed`, alex, { ago: 0 });
+  await ok('DELETE', `/items/${tea}/removed`, alex);
+  expect(await now()).toEqual([tea]);
+  // And by undoing its removal.
   await ok('PUT', `/items/${tea}/removed`, alex, { ago: 0 });
   await justMe('routines', bins);
   await ok('DELETE', `/items/${tea}/removed`, alex);
-  expect(names(await everything(sam))).toEqual([]);
-  // And shown again too, from the other half.
+  expect(await now()).toEqual([]);
+  // One still removed is left as it is, as it may match again by the time it is back.
+  const foil = await track('Foil', alex, { justMe: true });
+  await uses(bins, foil, alex, 'Miso');
+  await ok('PUT', `/items/${foil}/removed`, alex, { ago: 0 });
+  await justMe('routines', bins, false);
   await ok('PUT', `/routines/${bins}/removed`, alex, { ago: 0 });
-  await justMe('items', tea, false);
   await ok('DELETE', `/routines/${bins}/removed`, alex);
-  expect(names(await everything(sam))).toEqual(['Bins', 'Tea']);
-  // Someone else's half counts, removed or not.
-  const [compost, soap] = [await routine('Compost'), await track('Soap', sam)];
-  await uses(compost, soap);
-  await ok('PUT', `/items/${soap}/removed`, sam, { ago: 0 });
-  expect((await justMe('routines', compost)).json()).toEqual({ error: 'others_too' });
+  await justMe('routines', bins);
+  await ok('DELETE', `/items/${foil}/removed`, alex);
+  expect(await now()).toEqual([foil]);
+});
+
+test('nobody is left with two of one name just for them', async () => {
+  await track('Tea', alex, { justMe: true });
+  const shared = uuid();
+  await ok('POST', '/tracked', alex, { id: shared, name: 'Tea 2', ago: 0 });
+  await ok('PUT', `/fixes/${uuid()}`, alex, {
+    about: shared,
+    fix: { kind: 'rename', name: 'tea' },
+    ago: 0,
+  });
+  expect((await justMe('items', shared)).json()).toEqual({ error: 'name_used' });
 });
 
 test('a late mark never leaves half of what goes together Just me', async () => {

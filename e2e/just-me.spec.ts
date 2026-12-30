@@ -210,10 +210,25 @@ test('it stays just for one Person, whatever everyone sees of the same name', as
   await sheet(page).getByRole('button', { name: 'Add', exact: true }).click();
   await expect(await line(page, /^Seen by/)).toContainText(/just me/i);
 
+  // Said by its barcode or picked, it is the one just for them that is running low.
+  await send(phone, 'POST', '/tracked', { id: randomUUID(), name: 'Foil' });
+  await page.reload();
+  await page.getByRole('button', { name: 'Running low', exact: true }).click();
+  await expect(sheet(page).getByRole('button', { name: 'Foil', exact: true })).toBeVisible();
+  await expect(sheet(page).getByRole('button', { name: 'Foil · Just me' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('low.png'), animations: 'disabled' });
+  await sheet(page).getByRole('button', { name: 'Scan a barcode' }).click();
+  await sheet(page).getByLabel('The number under the bars').fill('2000000000046');
+  await sheet(page).getByRole('button', { name: 'Use it' }).click();
+  await expect(card(page, 'Foil').locator('.whose')).toHaveText('Just me');
+
   const headers = { 'orbit-answer': 'everything' };
   const seen = await phone.request.get(`${await homeOf(phone)}/items`, { headers });
   const { items, routines } = await seen.json();
-  expect(items).toMatchObject([{ name: 'Ribbon', kind: null }]);
+  expect(items).toMatchObject([
+    { name: 'Foil', low: null },
+    { name: 'Ribbon', kind: null },
+  ]);
   expect(routines).toMatchObject([{ name: 'Ribbon', parts: [] }]);
   await phone.context().close();
 });

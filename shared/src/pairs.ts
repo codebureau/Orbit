@@ -53,6 +53,10 @@ export function named<T extends Pick<Item, 'name' | 'justMe'>>(
   return those.find((one) => Boolean(one.justMe) === justMe) ?? (justMe ? undefined : those[0]);
 }
 
+/** For a button, as everyone may see something else of that name. */
+export const toldApart = ({ name, justMe }: Pick<Item, 'name' | 'justMe'>): string =>
+  justMe ? `${name} · Just me` : name;
+
 /** Whether the same people would see two of one name. */
 export const clashes = (
   one: Pick<Item, 'name' | 'justMe'>,

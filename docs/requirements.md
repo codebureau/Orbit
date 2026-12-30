@@ -204,6 +204,8 @@ Agreed in ADR-0010, and built a part at a time.
   linked with one that isn't.
 - Something can be marked Just me as it is added, or later if nothing that anybody else here recorded about it
   still stands and none of them is asked to do it, as it would be taken from them. Nobody else is told.
+- What was removed is not shown or hidden with the rest. If it is brought back and different people see what
+  it was linked with, they are no longer linked.
 - If the phone and server disagree, such as when someone else used it first, nothing said of it since as Just
   me is sent. Orbit says so. Something added as Just me never becomes what everyone sees of that name.
 - Marking it says that whoever runs the server could still read it. Showing it to everyone again also shows

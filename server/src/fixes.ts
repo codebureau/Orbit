@@ -10,6 +10,7 @@ import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.t
 import { type Db, transaction } from './db.ts';
 import { FINISHED, wouldClash } from './finished.ts';
 import { yoursOf } from './own.ts';
+import { partIfSeenApart } from './seen.ts';
 
 type Value = string | number | null;
 type Values = Record<string, Value>;
@@ -323,12 +324,14 @@ export function registerFixes(
         const { table, row } = kept;
         if (!row || newer(row.removed_at)) return null;
         if (nameUsed(table, household, String(row.name), about)) throw new Refusal('name_used');
-        return all(
+        const edits = all(
           edit(table, about, { removed_at: null, removed_by: null }),
           table === 'routine' && row.removed_at !== null
             ? wasAway(about, String(row.removed_at), at, household.timeZone)
             : undefined,
         );
+        partIfSeenApart(db, about, todayIn(household.timeZone, now()), now());
+        return edits;
       }
     }
   }
