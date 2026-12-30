@@ -157,9 +157,11 @@ export function registerItems(
           )
           .get(length, person.id, at.toISOString(), ...own, orJustAfter(at));
         if (!kept) return;
-        // Only for looking back: one that is replaced can't be recovered.
+        // Only for looking back: one that is replaced can't be recovered. The same again adds nothing.
         db.prepare(
-          `INSERT INTO past_answer (item_id, question, set_at, value) VALUES (?, 'leadDays', ?, ?)
+          `INSERT INTO past_answer (item_id, question, set_at, value)
+           SELECT ?1, 'leadDays', ?2, ?3 WHERE ?3 IS NOT (SELECT value FROM past_answer
+             WHERE item_id = ?1 AND question = 'leadDays' ORDER BY set_at DESC LIMIT 1)
            ON CONFLICT DO UPDATE SET value = excluded.value`,
         ).run(String(kept.id), String(kept.lead_set_at), length);
       });

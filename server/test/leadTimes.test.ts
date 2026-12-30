@@ -58,9 +58,20 @@ test('each Lead time is kept with when it was said', async () => {
 test('sent twice it is one, and one too late to count is not kept', async () => {
   clock = new Date('2026-04-02T00:00:00.000Z');
   await takes(10);
-  await takes(10);
+  // Sent again, it is a little out, because how long ago is in whole seconds.
+  clock = new Date('2026-04-02T00:00:10.400Z');
+  await takes(10, 10);
   expect(await takes(3, 24 * 60 * 60)).toBe(10);
   expect(kept()).toEqual([['2026-04-02T00:00:00.000Z', 10]]);
+});
+
+test('one said of an Item someone else had already added is kept with theirs', async () => {
+  const mine = randomUUID();
+  await send('POST', '/tracked', { id: mine, name: 'tea', ago: 0 });
+  await send('PUT', `/items/${mine}/lead-time`, { days: 5, ago: 0 });
+  expect(db.prepare("SELECT item_id FROM past_answer WHERE question = 'leadDays'").all()).toEqual([
+    { item_id: tea },
+  ]);
 });
 
 test('of two said almost at once, what is kept is what stands', async () => {
