@@ -286,6 +286,7 @@ a task.
 - **Fluid, not tabular.** No tables, grids of fields or admin-style lists. Things are cards that say
   what's happening in a plain sentence: "Cat litter: order by Wednesday".
 - **What needs attention comes first.** The home screen is not a menu, and a calm screen is a good one.
+  How much something needs someone shows in three gentle steps: soon, now and overdue. What can wait stays back.
 - **Two ways to see home.** Cards are the everyday view: what needs you, what's on its way, what's
   coming up. Orbit shows what needs someone, is On its way or comes round within a week circling home,
   closer as it becomes urgent. What needs nothing is left out and counted. Both offer the same actions.

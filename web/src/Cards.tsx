@@ -3,6 +3,7 @@ import type { Item } from '../../shared/src/api.ts';
 import { addDays, type Clock, dayName, daysFrom } from '../../shared/src/dates.ts';
 import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
 import { lastFrom, type Past, type SaidFact } from '../../shared/src/past.ts';
+import type { Pressing } from '../../shared/src/pressing.ts';
 import {
   type Doing,
   type Occurrence,
@@ -59,6 +60,10 @@ interface CardProps {
   /** Who has taken it on, and the line that says so. Missing if nobody else is here. */
   whose?: string;
   who?: Asked;
+  /** How much it needs someone. Missing if it doesn't yet. */
+  pressing?: Pressing;
+  /** Someone else has taken it on, so it isn't this Person it needs. */
+  theirs?: boolean;
   /** Everything about it, or only the one question. */
   onEdit: (only?: 'note') => void;
 }
@@ -70,19 +75,25 @@ function Top({
   name,
   photo,
   whose,
+  pressing,
   children,
   onEdit,
-}: Pick<CardProps, 'type' | 'name' | 'photo' | 'whose' | 'onEdit'> & {
+}: Pick<CardProps, 'type' | 'name' | 'photo' | 'whose' | 'pressing' | 'onEdit'> & {
   mayChange: boolean;
   children: ReactNode;
 }) {
   return (
     <header>
-      {photo}
+      <div className="kind">
+        {photo}
+        <span className={pressing ? `badge ${pressing}` : 'badge'}>
+          <Glyph of={type} />
+        </span>
+      </div>
       <div className="named">
         <div className="what">
           <h3>{children}</h3>
-          <Cue type={type} whose={whose} />
+          <Cue type={type} whose={whose} marked />
         </div>
         {mayChange && (
           <button
@@ -146,6 +157,8 @@ function Card({
     unsent,
     whose,
     who,
+    pressing,
+    theirs = false,
     onToggle,
     onEdit,
   } = props;
@@ -160,7 +173,7 @@ function Card({
   return (
     <section
       ref={element}
-      className="card"
+      className={pressing && !theirs ? 'card' : 'card waits'}
       aria-label={name}
       style={{ viewTransitionName: `item-${id}` }}
     >
@@ -170,6 +183,7 @@ function Card({
         name={name}
         photo={photo}
         whose={whose}
+        pressing={pressing}
         onEdit={onEdit}
       >
         {headline ? `${name}: ${headline}` : name}
@@ -222,7 +236,7 @@ function Card({
 
 type Common = Pick<
   CardProps,
-  'photo' | 'open' | 'unsent' | 'whose' | 'who' | 'onToggle' | 'onEdit'
+  'photo' | 'open' | 'unsent' | 'whose' | 'who' | 'pressing' | 'theirs' | 'onToggle' | 'onEdit'
 > & {
   onLead: (days: number) => void;
 };
@@ -835,7 +849,10 @@ export function ComingCard({
 }
 
 interface RoutineProps
-  extends Pick<CardProps, 'open' | 'unsent' | 'whose' | 'who' | 'onToggle' | 'onEdit'> {
+  extends Pick<
+    CardProps,
+    'open' | 'unsent' | 'whose' | 'who' | 'pressing' | 'theirs' | 'onToggle' | 'onEdit'
+  > {
   routine: Routine;
   doing: Doing;
   occurrence: Occurrence;
@@ -899,7 +916,7 @@ export function RestingRoutineCard({
   onEdit: () => void;
 }) {
   return (
-    <section className="card" aria-label={routine.name}>
+    <section className="card waits" aria-label={routine.name}>
       <Top
         mayChange={useMayChange(routine)}
         type="repeats"
@@ -924,7 +941,7 @@ interface RestingProps extends Pick<CardProps, 'photo' | 'whose'> {
 /** Something that needs nothing now. Only the Orbit view shows one. */
 export function RestingCard({ item, today, photo, whose, onReport, onEdit }: RestingProps) {
   return (
-    <section className="card" aria-label={item.name}>
+    <section className="card waits" aria-label={item.name}>
       <Top
         mayChange={useMayChange(item)}
         type={typeOf(item)}

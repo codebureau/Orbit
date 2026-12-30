@@ -21,7 +21,7 @@ If two jobs look alike, a screen turns into a sea of words. Each of these has it
 | **Step back or put aside** | No background, softer colour | Change, Skip |
 
 - **Solid dark is only for the thing to do.** One on a card or panel. Never for something chosen.
-- **Orange is only for what needs someone,** and for Running low.
+- **Orange is only for what needs someone,** and for Running low. It has three steps: see "How much it needs someone".
 - A question sits closer to its answers than to whatever came before it.
 - If a new piece of text fits none of these jobs, it probably isn't needed.
 
@@ -61,6 +61,24 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
   anyone can still deal with it.
 - Someone who can only use things sees the same cards without what they can't do: no pencil, no Add, and no
   Change where all it holds is how something is set up. What is Just me has all of it, for whoever marked it.
+
+## How much it needs someone
+
+Two things say it, on a card and in Orbit, so what matters can be picked out at a glance.
+
+| Its symbol's circle | Means |
+|---|---|
+| Pale orange, outlined | Soon: the day to act is coming |
+| Orange, filled | Now: today is the day to act, or a Routine is for doing |
+| Deeper, with a ring inside | Overdue: that day has passed |
+| Blue or grey | It needs nobody yet |
+
+- The day to act is its Act by date, or Needed by if it has no Lead time. The rule is `shared/src/pressing.ts`.
+- **Each step has a shape as well as a colour,** and the words on the card say it too.
+- **A raised card needs this Person. An outlined one doesn't:** it is On its way, coming up, for when there is time,
+  or someone else is doing it. Its symbol still says how much it needs whoever that is.
+- The card itself is never coloured. Several at once would shout, and it muddies in the dark.
+- With a Photo, the circle sits on its corner.
 
 ## Everything that can be stored
 

@@ -45,6 +45,15 @@ const PAGES: Page[] = [
     ],
   },
   {
+    title: 'Read the colours and order',
+    says: [
+      'The symbol says what something is, and its circle says how soon it needs someone.',
+      'Pale with an outline is this week or so. Orange is now. Darker, with a ring inside, is past the day to act.',
+      'A raised card needs you. One that is only an outline can wait, or someone else is doing it.',
+      'What needs you is first: what is done on set days, then the rest by the day to act, soonest at the top.',
+    ],
+  },
+  {
     title: 'Set up what repeats',
     for: changes,
     says: [

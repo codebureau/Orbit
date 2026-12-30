@@ -10,6 +10,7 @@ import { onItsWay } from '../../shared/src/onItsWay.ts';
 import { orbit, type Planet } from '../../shared/src/orbit.ts';
 import { clashes, comesRound, named, usedBy } from '../../shared/src/pairs.ts';
 import { type SaidFact, suppliers } from '../../shared/src/past.ts';
+import { howPressing } from '../../shared/src/pressing.ts';
 import {
   adviseRoutine,
   dueNow,
@@ -469,6 +470,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   const whose = (thing: Item | Routine) => whoseOf(thing, all, person, onFor(thing));
   const whoFor = (thing: Item | Routine) => ({
     whose: whose(thing),
+    pressing: howPressing(thing, clock),
+    theirs: Boolean(theirs(thing)),
     who: whoLine({
       thing,
       all,
