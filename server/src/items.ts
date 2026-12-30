@@ -13,6 +13,7 @@ import {
   NOT_REPORTED_SINCE,
   orJustAfter,
   refuse,
+  SLOWEST_REQUEST_MS,
 } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { wouldClash } from './finished.ts';
@@ -237,7 +238,7 @@ export function registerItems(
   /** It can't be ordered until that day, or (null) it can be after all. */
   app.post<{
     Params: { itemId: string };
-    Body: { id: string; until: string | null; unsure?: boolean; ago: number };
+    Body: { id: string; until: string | null; unsure?: boolean; lowId?: string; ago: number };
   }>(
     `${base}/items/:itemId/held-up`,
     {
@@ -249,6 +250,7 @@ export function registerItems(
             id,
             until: { type: ['string', 'null'] },
             unsure: { type: 'boolean' },
+            lowId: id,
             ago,
           },
         },
@@ -258,24 +260,39 @@ export function registerItems(
       const { person, household } = acting(request);
       const { id: heldId, until, unsure = false } = request.body;
       const at = before(request.body.ago);
-      const ahead = isDate(until) ? daysFrom(todayIn(household.timeZone, at), until) : 0;
-      if (until !== null && (ahead < 1 || ahead > LONGEST_HELD_UP_DAYS)) {
+      const ahead = (from: Date) =>
+        isDate(until) ? daysFrom(todayIn(household.timeZone, from), until) : 0;
+      // Said just before midnight, it may only be heard just after.
+      const past = ahead(new Date(at.getTime() - SLOWEST_REQUEST_MS)) < 1;
+      if (until !== null && (past || ahead(at) > LONGEST_HELD_UP_DAYS)) {
         return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
       }
       const itemId = meaning(request, request.params.itemId);
       const found = transaction(db, () => {
         const own = db.prepare(`SELECT 1 FROM item WHERE ${OWN_ITEM}`).get(itemId, household.id);
         if (!own) return false;
+        const about = db
+          .prepare('SELECT id FROM running_low WHERE id = ? AND item_id = ?')
+          .get(meaning(request, request.body.lowId ?? ''), itemId);
         db.prepare(
-          `INSERT INTO held_up (id, item_id, until_on, unsure, said_at, said_by)
-           VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-        ).run(heldId, itemId, until, until && unsure ? 1 : 0, afterLast(db, itemId, at), person.id);
+          `INSERT INTO held_up (id, item_id, low_id, until_on, unsure, said_at, said_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+        ).run(
+          heldId,
+          itemId,
+          about ? String(about.id) : null,
+          until,
+          until && unsure ? 1 : 0,
+          afterLast(db, itemId, at),
+          person.id,
+        );
         return true;
       });
       return answer(request, reply, found);
     },
   );
 
+  /** Only whoever said it, as it is told as theirs. Someone else can say it is held up themselves. */
   app.put<{ Params: { heldId: string }; Body: { why: string | null; ago: number } }>(
     `${base}/held-up/:heldId/why`,
     {
@@ -286,17 +303,17 @@ export function registerItems(
       const { person, household } = acting(request);
       const at = before(request.body.ago);
       const own = [request.params.heldId, household.id];
+      const found = db.prepare(`SELECT said_by FROM held_up WHERE ${OWN_LOW}`).get(...own);
+      if (found && found.said_by !== person.id) return refuse(reply, 'cannot_change');
       db.prepare(
-        `UPDATE held_up SET why = ?, why_set_by = ?, why_set_at = max(coalesce(why_set_at, ''), ?)
+        `UPDATE held_up SET why = ?, why_set_at = max(coalesce(why_set_at, ''), ?)
          WHERE ${OWN_LOW} AND undone_at IS NULL AND (why_set_at IS NULL OR why_set_at <= ?)`,
       ).run(
         request.body.why && (cleanName(request.body.why) || null),
-        person.id,
         at.toISOString(),
         ...own,
         orJustAfter(at),
       );
-      const found = db.prepare(`SELECT 1 FROM held_up WHERE ${OWN_LOW}`).get(...own);
       return answer(request, reply, found !== undefined);
     },
   );

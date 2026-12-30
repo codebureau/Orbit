@@ -412,13 +412,14 @@ export const migrations: readonly string[] = [
   CREATE TABLE held_up (
     id TEXT PRIMARY KEY,
     item_id TEXT NOT NULL REFERENCES item (id),
+    -- The report it is about, and ends with. Null if nobody had noticed.
+    low_id TEXT REFERENCES running_low (id),
     -- Null if it can be ordered after all.
     until_on TEXT,
     -- 1 if nobody knows, so that is only when to ask again.
     unsure INTEGER NOT NULL DEFAULT 0,
     why TEXT,
     why_set_at TEXT,
-    why_set_by TEXT REFERENCES person (id),
     said_at TEXT NOT NULL,
     said_by TEXT NOT NULL REFERENCES person (id),
     undone_at TEXT

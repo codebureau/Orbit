@@ -2,6 +2,7 @@ import type { Answers, Question } from './answers.ts';
 import type { Everything, Item, Person } from './api.ts';
 import { changesFrom, countOn, inUse, type Portion, usesOf } from './counting.ts';
 import { type DateOnly, todayIn } from './dates.ts';
+import { stillMatters } from './heldUp.ts';
 import { cleanName, sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
 import { type Facts, MOST_PAST, type Past, type SaidFact } from './past.ts';
@@ -71,7 +72,15 @@ export type ItemChange = Kept & { itemId: string } & (
     | { kind: 'lasts'; lowId: string; days: number; on?: DateOnly }
     | { kind: 'lead'; days: number }
     /** It can't be ordered until that day. `unsure`: that is only when to ask again. Null: it can be now. */
-    | { kind: 'heldUp'; heldId: string; until: DateOnly | null; unsure?: true; by?: Person }
+    | {
+        kind: 'heldUp';
+        heldId: string;
+        until: DateOnly | null;
+        unsure?: true;
+        by?: Person;
+        /** The report it is about, if there is one. */
+        lowId?: string;
+      }
     /** Null takes it back. */
     | { kind: 'whyHeldUp'; heldId: string; why: string | null }
     /** `was`: what had been said before. */
@@ -211,7 +220,7 @@ const pastOf = (
   ...(supplier && { supplier }),
   ...(link && { link }),
   ...(typeof price === 'number' && { price }),
-  ...(heldUp && { heldUp: true as const }),
+  ...(heldUp && stillMatters(heldUp, orderedOn) && { heldUp: true as const }),
 });
 function withoutPast({ past, ...item }: Item, orderId: string): Item {
   const others = past?.filter(({ id }) => id !== orderId) ?? [];
@@ -368,10 +377,12 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
           : item,
       );
     case 'heldUp': {
-      const { heldId: id, until, unsure, by } = change;
+      const { heldId: id, until, unsure, by, lowId } = change;
       return edit((item) => ({
         ...item,
-        heldUp: until ? { id, until, ...(unsure && { unsure }), ...(by && { by }) } : undefined,
+        heldUp: until
+          ? { id, until, ...(unsure && { unsure }), ...(by && { by }), ...(lowId && { lowId }) }
+          : undefined,
       }));
     }
     case 'whyHeldUp':
@@ -411,7 +422,15 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
           return item.order ? [{ ...item, low: null }] : [];
         });
       }
-      return edit((item) => (item.low?.id === change.lowId ? { ...item, low: null } : item));
+      return edit((item) =>
+        item.low?.id === change.lowId
+          ? {
+              ...item,
+              low: null,
+              heldUp: item.heldUp?.lowId === change.lowId ? undefined : item.heldUp,
+            }
+          : item,
+      );
     case 'ordered':
       return edit((item) => ({
         ...item,

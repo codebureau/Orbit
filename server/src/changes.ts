@@ -10,7 +10,7 @@ export const id = { type: 'string', format: 'uuid' };
 /** Seconds since it was done. Unlike a time, this is right even if the phone's clock is wrong. */
 export const ago = { type: 'integer', minimum: 0, maximum: 366 * 24 * 60 * 60 };
 /** The phone gives up after 10 seconds, so nothing arrives much later than that. */
-const SLOWEST_REQUEST_MS = 15_000;
+export const SLOWEST_REQUEST_MS = 15_000;
 
 /**
  * The latest time something else can have been done and still count as before `at`. A slow request

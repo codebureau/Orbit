@@ -121,6 +121,8 @@ export interface Item {
     unsure?: true;
     why?: string;
     by?: Person;
+    /** The report it is about. It ends with that. Missing if nobody had noticed. */
+    lowId?: string;
   };
   /** Set while it is On its way. */
   order:

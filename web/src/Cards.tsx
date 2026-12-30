@@ -370,7 +370,7 @@ export function NeedingCard({
           },
         ]
       : []),
-    ...heldUpAsks(item, today, onHeldUp, onWhyHeldUp),
+    ...heldUpAsks(item, today, onHeldUp, heldUpBy ? undefined : onWhyHeldUp),
     ...(from ?? []).map((one) => ({
       ...one,
       ...(one.id !== 'link' && { fact: `Last ${one.fact.toLowerCase()}` }),

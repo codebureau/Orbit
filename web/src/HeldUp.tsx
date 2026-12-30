@@ -24,7 +24,8 @@ export function heldUpAsks(
   item: Held,
   today: string,
   onHeldUp: OnHeldUp,
-  onWhy: (why: string | null) => void,
+  /** Missing if someone else said it, as why is theirs to say. */
+  onWhy?: (why: string | null) => void,
 ): Asked[] {
   const held = item.heldUp && item.heldUp.until > today ? item.heldUp : undefined;
   return [
@@ -44,7 +45,7 @@ export function heldUpAsks(
         />
       ),
     },
-    ...(held
+    ...(held && onWhy
       ? [
           {
             id: 'why',

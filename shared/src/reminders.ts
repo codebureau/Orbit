@@ -136,6 +136,8 @@ export function nudge(item: Item, today: DateOnly, askedFor = false): Message | 
   const advice = attention(item, today);
   if (!advice?.actBy) return undefined;
   const left = daysFrom(today, advice.actBy);
+  // The summary that morning says so.
+  if (item.heldUp?.until === today && left < 0) return undefined;
   if (askedFor && left < 0) {
     return {
       title: `${item.name}: ${advice.headline}`,

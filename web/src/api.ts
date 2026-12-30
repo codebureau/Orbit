@@ -213,6 +213,7 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
         id: change.heldId,
         until: change.until,
         unsure: change.unsure,
+        lowId: change.lowId,
         ago,
       });
     case 'whyHeldUp':

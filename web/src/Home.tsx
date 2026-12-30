@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import type { BackupState, Household, Item, Person } from '../../shared/src/api.ts';
 import type { Change, SaidOrder } from '../../shared/src/changes.ts';
 import { clockIn, dayName } from '../../shared/src/dates.ts';
+import { verb } from '../../shared/src/heldUp.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
 import { orbit, type Planet } from '../../shared/src/orbit.ts';
@@ -656,13 +657,21 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   function holdUp(item: Item, until: string | null, unsure?: true) {
     const { id: itemId, name, heldUp: was } = item;
     const heldId = crypto.randomUUID();
-    const verb = item.kind === 'service' ? 'book' : 'order';
+    const doing = verb(item);
     const when = unsure ? 'yet' : until && `until ${dayName(until, today)}`;
     setHeldUpLast(until ? itemId : undefined);
     act(
-      { kind: 'heldUp', itemId, heldId, until, by: person, ...(unsure && { unsure }) },
       {
-        text: when ? `${name}: can’t ${verb} it ${when}` : `${name}: you can ${verb} it now`,
+        kind: 'heldUp',
+        itemId,
+        heldId,
+        until,
+        by: person,
+        lowId: item.low?.id,
+        ...(unsure && { unsure }),
+      },
+      {
+        text: when ? `${name}: can’t ${doing} it ${when}` : `${name}: you can ${doing} it now`,
         undo: () => {
           setHeldUpLast(undefined);
           act({ kind: 'undoHeldUp', itemId, heldId, was });
@@ -811,6 +820,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     setView(next);
     // No longer the thing just done, so coming back doesn't go to it.
     setOrderedLast(undefined);
+    setHeldUpLast(undefined);
   }
 
   const count = (items?.length ?? 0) + routines.length;

@@ -123,6 +123,65 @@ test('Got it ends it, undoing that brings it back, and one said before then is o
   expect(again.heldUp).toBeUndefined();
 });
 
+test('it ends with the report it is about, and is back with it', async () => {
+  const id = randomUUID();
+  await hold(id, day(60), { lowId: low });
+  later(60);
+  await after('PUT', `/running-low/${low}/got-it`, { ago: 0 });
+  expect((await after('GET', '/items')).heldUp).toBeUndefined();
+  const back = await after('DELETE', `/running-low/${low}/got-it`, { ago: 0 });
+  expect(back.heldUp).toMatchObject({ id, lowId: low });
+  // Reported by mistake. The next report is about another time.
+  db.prepare('UPDATE running_low SET undone_at = ? WHERE id = ?').run(clock.toISOString(), low);
+  later(600);
+  const again = await after('POST', `/items/${tea}/running-low`, { id: randomUUID(), ago: 0 });
+  expect(again.low).not.toBeNull();
+  expect(again.heldUp).toBeUndefined();
+});
+
+test('said of a report someone else had already dealt with, it changes nothing', async () => {
+  later(600);
+  await after('PUT', `/running-low/${low}/got-it`, { ago: 300 }, sam);
+  expect((await hold(randomUUID(), day(7), { lowId: low, ago: 200 })).heldUp).toBeUndefined();
+  later(600);
+  const order = randomUUID();
+  await after('POST', `/items/${tea}/orders`, { id: order, ago: 0 });
+  later(60);
+  const { past = [] } = await after('PUT', `/orders/${order}/arrived`, { daysAgo: 0, ago: 0 });
+  expect(past[0]).toMatchObject({ id: order });
+  expect(past[0]).not.toHaveProperty('heldUp');
+});
+
+test('with no report, an order long after that day has nothing to do with it', async () => {
+  await after('PUT', `/running-low/${low}/got-it`, { ago: 0 });
+  later(60);
+  await hold(randomUUID(), day(3));
+  const ordered = async (days: number) => {
+    later(days * 24 * 60 * 60);
+    const order = randomUUID();
+    await after('POST', `/items/${tea}/orders`, { id: order, ago: 0 });
+    later(60);
+    const { past } = await after('PUT', `/orders/${order}/arrived`, { daysAgo: 0, ago: 0 });
+    await after('DELETE', `/orders/${order}/arrived`, { ago: 0 });
+    await after('DELETE', `/orders/${order}`, { everyone: true, ago: 0 });
+    return past?.[0]?.heldUp;
+  };
+  expect(await ordered(9)).toBe(true);
+  expect(await ordered(3)).toBeUndefined();
+});
+
+test('why is only for whoever said it', async () => {
+  const id = randomUUID();
+  await hold(id, day(3));
+  const reply = await send('PUT', `/held-up/${id}/why`, { why: 'Closed', ago: 0 }, sam);
+  expect([reply.statusCode, reply.json()]).toEqual([403, { error: 'cannot_change' }]);
+});
+
+test('said just before midnight, it still means the next day', async () => {
+  clock = new Date('2026-03-02T13:00:03Z'); // Midnight in Sydney was three seconds ago.
+  expect((await hold(randomUUID(), '2026-03-03')).heldUp?.until).toBe('2026-03-03');
+});
+
 test('an order ends it once it comes, and remembers that it was held up', async () => {
   await hold(randomUUID(), day(1));
   later(2 * 24 * 60 * 60);

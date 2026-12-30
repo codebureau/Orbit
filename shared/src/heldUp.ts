@@ -7,14 +7,20 @@ import { type Advice, about, duration, sentence, willRunOut } from './runningLow
 
 /** Nobody knows when, so it is asked again after this long. */
 export const ASK_AGAIN_DAYS = 7;
+/** With no report to end with, it matters for this long after that day. Later is another time. */
+export const OVER_AFTER_DAYS = 7;
 export const LONGEST_HELD_UP_DAYS = 365;
 export const WHY_LENGTH = 60;
 
 type HeldUp = NonNullable<Item['heldUp']>;
 type Kept = Pick<Item, 'kind' | 'leadDays' | 'low'>;
 
+/** Whether it is still about what is needed now. */
+export const stillMatters = ({ until, lowId }: Pick<HeldUp, 'until' | 'lowId'>, on: DateOnly) =>
+  lowId !== undefined || daysFrom(until, on) <= OVER_AFTER_DAYS;
+
 /** "order", "buy", "book" or "do". */
-const verb = ({ kind, leadDays }: Pick<Item, 'kind' | 'leadDays'>) =>
+export const verb = ({ kind, leadDays }: Pick<Item, 'kind' | 'leadDays'>) =>
   kind === 'service' ? (leadDays === 0 ? 'do' : 'book') : leadDays === 0 ? 'buy' : 'order';
 
 /** What it is called on the card, and asked. */
@@ -73,12 +79,20 @@ function whatFollows(item: Kept & { heldUp: HeldUp }, neededBy: DateOnly, today:
     const due = low?.neededOn
       ? `${past ? 'Was needed' : 'Needed'} by ${dayName(neededBy, today)}`
       : `${past ? 'Was due' : 'Due'} ${about(neededBy, today)}`;
+    if (past) {
+      const done = kind === 'service' ? 'be done' : 'come';
+      return vague ? `${due}.` : `${due}. It may not ${done} until ${about(ready, today)}.`;
+    }
     if (short <= 0) return `${due}.`;
     return `${due}, so it may be ${vague ? '' : `about ${duration(short)} `}late.`;
   }
   if (past) {
     const without = vague ? '' : ` You may be without it until ${about(ready, today)}.`;
-    return `Probably run out.${without}`;
+    // Nobody has noticed, so it is only what Orbit worked out.
+    const gone = low
+      ? 'Probably run out.'
+      : `Estimated to run out ${dayName(neededBy, today)}, so it may have.`;
+    return `${gone}${without}`;
   }
   const runsOut = low
     ? sentence(willRunOut(neededBy, today))

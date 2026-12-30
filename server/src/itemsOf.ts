@@ -8,6 +8,7 @@ import {
   usesOf,
 } from '../../shared/src/counting.ts';
 import { addDays, type DateOnly, daysFrom, todayIn } from '../../shared/src/dates.ts';
+import { OVER_AFTER_DAYS } from '../../shared/src/heldUp.ts';
 import { type Facts, MOST_PAST, type Past } from '../../shared/src/past.ts';
 import type { Away } from '../../shared/src/routines.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
@@ -175,6 +176,8 @@ function heldUpNow(db: Db, householdId: string): Map<string, NonNullable<Item['h
        JOIN person ON person.id = said_by
        WHERE household_id = ? AND removed_at IS NULL AND undone_at IS NULL
          AND NOT ${gotBetween('held_up.item_id', 'said_at')}
+         AND (low_id IS NULL OR EXISTS (SELECT 1 FROM running_low
+           WHERE id = low_id AND got_at IS NULL AND undone_at IS NULL))
        ORDER BY said_at, held_up.rowid`,
     )
     .all(householdId);
@@ -188,6 +191,7 @@ function heldUpNow(db: Db, householdId: string): Map<string, NonNullable<Item['h
         ...(row.unsure === 1 && { unsure: true as const }),
         ...(row.why !== null && { why: String(row.why) }),
         by: { id: String(row.said_by), name: String(row.name) },
+        ...(row.low_id !== null && { lowId: String(row.low_id) }),
       });
     }
   }
@@ -221,7 +225,13 @@ function pastOrders(
     .prepare(
       `SELECT item_order.*, EXISTS (SELECT 1 FROM held_up
          WHERE held_up.item_id = item_order.item_id AND held_up.undone_at IS NULL
-           AND until_on IS NOT NULL AND said_at <= ordered_at
+           AND until_on IS NOT NULL
+           -- A slow request makes it look later than it was.
+           AND julianday(said_at) <= julianday(ordered_at, '+15 seconds')
+           AND CASE WHEN held_up.low_id IS NULL
+             THEN ordered_on <= date(until_on, '+${OVER_AFTER_DAYS} days')
+             ELSE EXISTS (SELECT 1 FROM running_low WHERE id = held_up.low_id
+               AND running_low.undone_at IS NULL AND (got_at IS NULL OR got_at >= ordered_at)) END
            AND NOT ${gotBetween('held_up.item_id', 'said_at', 'ordered_at')}) AS held_up
        FROM item_order JOIN item ON item.id = item_id
        WHERE household_id = ? AND undone_at IS NULL AND arrived_at IS NOT NULL

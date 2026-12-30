@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Item } from '../src/api.ts';
 import { applyChange, type ItemChange } from '../src/changes.ts';
+import { addDays } from '../src/dates.ts';
 import { nextWeek } from '../src/heldUp.ts';
 import { nudge, summary } from '../src/reminders.ts';
 import { suggest } from '../src/suggest.ts';
@@ -76,6 +77,56 @@ test('an estimate still says that it is one', () => {
   expect(says({ low: null, supply })[1]).toMatch(/^Estimated to run out about Friday, so you may/);
 });
 
+test('an estimate that has passed is never told as if someone had noticed', () => {
+  const supply = { on: '2026-02-20', left: 7, orders: 0 };
+  expect(says({ low: null, supply })[1]).toBe(
+    'Estimated to run out Fri 27 Feb, so it may have. You may be without it until about Fri 13 Mar.',
+  );
+});
+
+test('something a Routine uses can be held up too', () => {
+  const uses = [
+    {
+      parts: [{ id: 'p', name: null, every: 1, unit: 'day', startsOn: '2026-03-01', until: null }],
+      portions: [
+        { id: 'q', itemId: 'tea', name: null, halves: 2, from: '2026-03-01', until: null },
+      ],
+      done: [],
+    },
+  ] as unknown as NonNullable<Item['uses']>;
+  const supply = { on: today, left: 0, orders: 0, count: { on: today, halves: 8 } };
+  const plain = attention(tea({ low: null, supply, uses, heldUp: undefined }), today);
+  const waits = attention(tea({ low: null, supply, uses }), today);
+  expect(plain?.neededBy).toBe('2026-03-06');
+  expect(waits).toMatchObject({
+    neededBy: '2026-03-06',
+    headline: 'order from Tue 10 Mar',
+    soon: false,
+  });
+  expect(waits?.detail).toMatch(/^Estimated to run out about Friday, so you may be without it/);
+});
+
+test('late already, it says when it may come instead', () => {
+  const low = { id: 'low', noticedOn: '2026-02-20', lastsDays: 7 };
+  expect(says({ kind: 'service', low })[1]).toBe(
+    'Was due about Fri 27 Feb. It may not be done until about Fri 13 Mar.',
+  );
+  expect(says({ kind: 'service', low, ...held({ unsure: true }) })[1]).toMatch(
+    /^Was due about Fri 27 Feb\. Orbit/,
+  );
+});
+
+test('about nothing anyone had reported, it stops mattering a week after that day', () => {
+  const later = (on: string, lowId?: string) =>
+    says(
+      { low: { id: 'low', noticedOn: on, lastsDays: 4 }, ...held({ unsure: true, lowId }) },
+      on,
+    )[1];
+  expect(later('2026-03-17')).toMatch(/See if you can now/);
+  expect(later('2026-03-18')).not.toMatch(/See if you can now/);
+  expect(later('2026-03-18', 'low')).toMatch(/See if you can now/);
+});
+
 test('a Service can be held up, and a One-off can’t', () => {
   const service = { kind: 'service', leadDays: 3, ...held({ why: 'Nobody is free' }) } as const;
   expect(says(service)).toEqual([
@@ -113,6 +164,8 @@ test('nothing is sent until that day, then the summary has it once', () => {
     canOrder: { itemId: 'tea' },
   });
   expect(nudge(tea(), '2026-03-10')).toBeUndefined();
+  // One put off from the evening before doesn't come as well.
+  expect(nudge(tea(), '2026-03-10', true)).toBeUndefined();
   expect(summary([tea()], '2026-03-11')).toBeUndefined();
   // Asked for again that evening, it comes even after midnight.
   expect(summary([tea()], '2026-03-11', true)).toBeDefined();
@@ -163,6 +216,14 @@ test('running out because of it is never a reason for different timing', () => {
     }));
   expect(suggest(tea({ past: past() }))?.kind).toBe('soon');
   expect(suggest(tea({ past: past(true) }))).toBeUndefined();
+  // Nor for a longer Lead time, though each took three weeks to come.
+  const slow = (heldUp?: true) =>
+    past(heldUp).map(({ timing: _, ...one }) => ({
+      ...one,
+      arrivedOn: addDays(one.orderedOn, 21),
+    }));
+  expect(suggest(tea({ past: slow() }))?.kind).toBe('lead');
+  expect(suggest(tea({ past: slow(true) }))).toBeUndefined();
 });
 
 test('the phone shows it at once, and puts back what was there', () => {

@@ -127,13 +127,11 @@ export function historyWords(one: Happened, today: DateOnly): { what: string; de
           one.was && `Moved from ${on(one.was)}.`,
         ),
       };
-    case 'heldUp': {
-      const act = service ? 'be booked' : 'be ordered';
+    case 'heldUp':
       return {
-        what: `${one.until > today ? 'Can’t' : 'Couldn’t'} ${act} ${one.unsure ? 'yet' : `until ${on(one.until)}`}`,
+        what: one.unsure ? 'Held up, with no day known' : `Held up until ${on(one.until)}`,
         detail: join(one.why && stop(sentence(one.why)), `Said by ${one.by}.`),
       };
-    }
     case 'removed':
       return { what: 'Removed', detail: `By ${one.by}.` };
   }

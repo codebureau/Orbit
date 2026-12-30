@@ -36,7 +36,7 @@ export function suggest(item: Item): Suggestion | undefined {
 
 /** What the Lead time would be, going by past orders. Never none, which is how buying locally is said. */
 function usualLead(past: Past[]): number | undefined {
-  const all = known(past);
+  const all = known(past.filter(({ heldUp }) => !heldUp));
   return all.length < ENOUGH_ORDERS ? undefined : Math.min(365, Math.max(1, usual(all)));
 }
 

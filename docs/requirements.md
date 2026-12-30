@@ -65,6 +65,8 @@ built around that moment.
 - It waits under Coming up. Nothing is sent until that day, when it is in the Daily summary once. "Not sure"
   comes back after a week, to ask again.
 - Ordered and Got it stay, as it may be found somewhere else. Saying it can be ordered after all ends it.
+- It ends with the report it is about. With none, it stops mattering a week after that day.
+- Why is said by whoever said it is Held up. Someone else can say it themselves instead.
 - It is for this time only: the Lead time and what is usual stay as they are, and how that order went is never a
   reason to suggest different timing.
 - Anyone who can use an Item can say it. A Service can be Held up too, such as when nobody is free. A One-off

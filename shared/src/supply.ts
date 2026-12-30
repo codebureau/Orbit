@@ -13,7 +13,7 @@ import {
 } from './counting.ts';
 import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
 import { adviseDue } from './due.ts';
-import { adviseHeldUp } from './heldUp.ts';
+import { adviseHeldUp, stillMatters } from './heldUp.ts';
 import { onItsWay } from './onItsWay.ts';
 import { type Advice, advise, inShort, SOON_DAYS, sentence } from './runningLow.ts';
 
@@ -155,7 +155,7 @@ export function arrivedAbout(
 export function attention(item: Item, today: DateOnly): Advice | undefined {
   const advice = needs(item, today);
   const { heldUp } = item;
-  if (!advice || !heldUp || isOneOff(item)) return advice;
+  if (!advice || !heldUp || isOneOff(item) || !stillMatters(heldUp, today)) return advice;
   if (heldUp.until > today) return adviseHeldUp({ ...item, heldUp }, advice, today);
   if (!heldUp.unsure) return advice;
   return { ...advice, detail: `${advice.detail} See if you can now.`.trim() };
