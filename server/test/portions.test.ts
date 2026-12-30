@@ -188,7 +188,13 @@ test('the phone works out the same as the server, for every kind of change', asy
     id: lowId,
     ago: 0,
   });
-  await both({ kind: 'gotIt', itemId, lowId }, 'PUT', `/running-low/${lowId}/got-it`, { ago: 0 });
+  const gotId = randomUUID();
+  await both(
+    { kind: 'gotIt', itemId, lowId, orderId: gotId },
+    'PUT',
+    `/running-low/${lowId}/got-it`,
+    { id: gotId, ago: 0 },
+  );
   expect(await now()).toBe(12);
   const orderId = randomUUID();
   await both({ kind: 'ordered', itemId, orderId }, 'POST', `/items/${itemId}/orders`, {

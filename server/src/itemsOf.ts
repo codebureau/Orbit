@@ -9,7 +9,7 @@ import {
 } from '../../shared/src/counting.ts';
 import { addDays, type DateOnly, daysFrom, todayIn } from '../../shared/src/dates.ts';
 import { OVER_AFTER_DAYS } from '../../shared/src/heldUp.ts';
-import { type Facts, MOST_PAST, type Past } from '../../shared/src/past.ts';
+import { type Facts, latest, type Past } from '../../shared/src/past.ts';
 import type { Away } from '../../shared/src/routines.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { olderShop } from '../../shared/src/shops.ts';
@@ -220,7 +220,6 @@ function pastOrders(
   answered: Map<string, PastAnswers>,
 ): { past: Map<string, Past[]>; shops: Map<string, NonNullable<Item['shop']>> } {
   const past = new Map<string, Past[]>();
-  const every = new Map<string, Pick<Facts, 'supplier' | 'link'>[]>();
   for (const row of db
     .prepare(
       `SELECT item_order.*, EXISTS (SELECT 1 FROM held_up
@@ -238,12 +237,8 @@ function pastOrders(
        ORDER BY arrived_at DESC, item_order.rowid DESC`,
     )
     .all(id)) {
-    const own = past.get(String(row.item_id)) ?? [];
-    const { supplier, link } = facts.get(String(row.id)) ?? {};
-    every.set(String(row.item_id), [...(every.get(String(row.item_id)) ?? []), { supplier, link }]);
-    if (own.length >= MOST_PAST) continue;
     past.set(String(row.item_id), [
-      ...own,
+      ...(past.get(String(row.item_id)) ?? []),
       {
         id: String(row.id),
         orderedOn: String(row.ordered_on),
@@ -257,7 +252,8 @@ function pastOrders(
     ]);
   }
   const shops = new Map<string, NonNullable<Item['shop']>>();
-  for (const [itemId, all] of every) {
+  for (const [itemId, all] of past) {
+    past.set(itemId, latest(all));
     const older = olderShop(all);
     if (older) shops.set(itemId, older);
   }
@@ -420,7 +416,11 @@ function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
     `SELECT item_order.*, lead_days,
        (SELECT noticed_on FROM running_low WHERE id = low_id) AS noticed_on
      FROM item_order JOIN item ON item.id = item_id
-     WHERE undone_at IS NULL AND arrived_at IS NOT NULL`,
+     WHERE undone_at IS NULL AND arrived_at IS NOT NULL
+       -- Two can be left with one report by undoing a correction. It was only dealt with once.
+       AND NOT (got = 1 AND low_id IS NOT NULL AND EXISTS (SELECT 1 FROM item_order AS other
+         WHERE other.low_id = item_order.low_id AND other.undone_at IS NULL
+           AND (other.got = 0 OR other.rowid < item_order.rowid)))`,
   )) {
     const at = String(order.arrived_at);
     const arrived = order.arrived_on ?? order.arrived_about;

@@ -184,5 +184,6 @@ test('at large text, the end of the page is never covered, and focus is kept', a
   const last = page.getByRole('region').last().getByRole('button').last();
   await last.click({ trial: true, timeout: 2000 });
   await card(page, 'Monthly cat').getByRole('button', { name: 'Got it' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  // What is asked where the card was.
+  await expect(page.locator('.asking .next')).toBeFocused();
 });

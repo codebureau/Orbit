@@ -36,8 +36,13 @@ export interface Past extends Facts {
   heldUp?: true;
 }
 
-/** How many each Item keeps on the phone. */
+/** How many each Item keeps on the phone, of those ordered and again of those got there and then. */
 export const MOST_PAST = 6;
+/** The latest to keep, newest first. Apart, so getting some locally never hides how orders went. */
+export function latest<T extends Pick<Past, 'got'>>(all: T[]): T[] {
+  const kept = { got: 0, ordered: 0 };
+  return all.filter(({ got }) => kept[got ? 'got' : 'ordered']++ < MOST_PAST);
+}
 export const SUPPLIER_LENGTH = 40;
 export const LINK_LENGTH = 1000;
 const MOST_PRICE = 100_000_00;

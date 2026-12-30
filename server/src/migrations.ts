@@ -426,4 +426,16 @@ export const migrations: readonly string[] = [
   ) STRICT;
   CREATE INDEX held_up_item ON held_up (item_id);
   `,
+  // 26: a Got it on something reported is an order that arrived at once too, so what it cost can be said
+  `
+  INSERT INTO item_order (id, item_id, ordered_on, ordered_at, ordered_by,
+      arrived_on, arrived_at, arrived_by, low_id, got)
+    SELECT new_id(), item_id, day_in(time_zone, got_at), got_at, got_by,
+      day_in(time_zone, got_at), got_at, got_by, running_low.id, 1
+    FROM running_low JOIN item ON item.id = item_id JOIN household ON household.id = household_id
+    WHERE undone_at IS NULL AND got_at IS NOT NULL AND got_by IS NOT NULL AND not_got = 0
+      AND NOT EXISTS (SELECT 1 FROM item_order
+        WHERE low_id = running_low.id AND item_order.undone_at IS NULL)
+    ORDER BY got_at, running_low.rowid;
+  `,
 ];

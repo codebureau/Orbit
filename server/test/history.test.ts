@@ -95,7 +95,8 @@ test('a day nobody was sure of is never made up, and one bought there and then i
   await send('POST', `/items/${litter}/got`, got);
   expect(await told(`?of=${litter}`)).toEqual([
     ['2026-03-30', 'Cat litter', 'Got it', 'Said by Alex.'],
-    ['2026-03-20', 'Cat litter', 'Running low', 'Said by Alex. Got Sat 21 Mar by Sam.'],
+    ['2026-03-21', 'Cat litter', 'Got it', 'Said by Sam.'],
+    ['2026-03-20', 'Cat litter', 'Running low', 'Said by Alex.'],
     [
       '2026-03-12',
       'Cat litter',

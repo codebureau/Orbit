@@ -13,7 +13,7 @@ const PARTS = [
   ['timing', 'compact', 'notes', 'panels', 'one-offs', 'needed-by', 'pairs'],
   ['order-emails', 'types', 'find', 'topics', 'sort'],
   ['storable', 'people'],
-  ['notifications', 'photos', 'ordering', 'held-up'],
+  ['notifications', 'photos', 'ordering', 'held-up', 'got-it'],
 ];
 const FIRST_PORT = Number(process.env.ORBIT_E2E_PORT ?? 8461);
 /** Which one to run, from 1. All of them if missing. */

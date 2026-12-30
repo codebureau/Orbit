@@ -221,8 +221,12 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
     case 'undoHeldUp':
       return send('DELETE', `/held-up/${change.heldId}`);
     case 'gotIt':
-      return send('PUT', `/running-low/${change.lowId}/got-it`, { ago });
+      return send('PUT', `/running-low/${change.lowId}/got-it`, {
+        id: change.orderId,
+        ago,
+      });
     case 'undoGotIt':
+      if (change.orderId) return send('DELETE', `/orders/${change.orderId}/got`, { ago });
       return send('DELETE', `/running-low/${change.lowId}/got-it`, { ago });
     case 'undoReport':
       return send('DELETE', `/running-low/${change.lowId}`);
@@ -309,7 +313,7 @@ export function explain(error: unknown): string {
   if (reason === 'not_a_date')
     return 'That day doesn’t fit with the rest. Check it, then try again.';
   if (reason === 'newer_since') {
-    return 'That can’t be undone, because of what has been recorded since.';
+    return 'That stays as it is, because of what has been recorded since.';
   }
   if (reason === 'not_a_photo') return 'That can’t be used as a photo. Try another.';
   if (reason === 'person_here')

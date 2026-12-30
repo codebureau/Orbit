@@ -1,8 +1,8 @@
-import { type ComponentProps, Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import { addDays, type Clock, dayName, daysFrom } from '../../shared/src/dates.ts';
 import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
-import { lastFrom, type SaidFact } from '../../shared/src/past.ts';
+import { lastFrom, type Past, type SaidFact } from '../../shared/src/past.ts';
 import {
   type Doing,
   type Occurrence,
@@ -25,6 +25,7 @@ import { CountAsk } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import { Glyph } from './Glyph.tsx';
 import { heldUpAsks, type OnHeldUp } from './HeldUp.tsx';
+import { InTurn } from './InTurn.tsx';
 import { useMayChange } from './mayChange.ts';
 import { Note } from './Note.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
@@ -257,8 +258,15 @@ export function NeedingCard({
   const { low, heldUp } = item;
   const isHeldUp = heldUp !== undefined && heldUp.until > today;
   const asksWhy = justHeldUp && isHeldUp && !heldUp.why;
-  const [before] = item.past ?? [];
-  const from = before && factAsks(before, item.kind, known, (fact) => onFact(before.id, fact));
+  const { past = [] } = item;
+  const [before] = past;
+  /** Of the last that says, as the card does while closed. */
+  const linesOf = (one: Past | undefined) =>
+    one ? factAsks(one, item.kind, known, (fact) => onFact(one.id, fact)) : [];
+  const from = [
+    ...linesOf(past.find(({ supplier }) => supplier) ?? before).slice(0, 2),
+    ...linesOf(past.find(({ price }) => typeof price === 'number') ?? before).slice(2),
+  ];
   /** How long there is, one way or another. How long it takes follows, if nobody has said. */
   const go = (done: (next?: string) => void) => done(unsaid ? 'lead' : undefined);
   const lasts: Asked[] = [
@@ -371,7 +379,7 @@ export function NeedingCard({
         ]
       : []),
     ...heldUpAsks(item, today, onHeldUp, heldUpBy ? undefined : onWhyHeldUp),
-    ...(from ?? []).map((one) => ({
+    ...from.map((one) => ({
       ...one,
       ...(one.id !== 'link' && { fact: `Last ${one.fact.toLowerCase()}` }),
     })),
@@ -649,13 +657,6 @@ export function toAsk(
   ].filter((one): one is string => Boolean(one) && !skipped.includes(`${order.id} ${one}`));
 }
 
-/** So it is plain that there is more, and what. */
-const NEXT: Record<string, string> = {
-  from: 'where it is from',
-  cost: 'what it cost',
-  lead: 'how long it usually takes',
-};
-
 export function ComingCard({
   item,
   today,
@@ -749,18 +750,6 @@ export function ComingCard({
     lead: () => takes.ask?.(nothing),
   };
 
-  // The button just used has gone, so carry on from the next question. Only in the card it was in, or the
-  // one it made: several can change at once.
-  const place = useRef<HTMLDivElement>(null);
-  const was = useRef(justNow ? undefined : question);
-  const here = place.current ? place.current.contains(document.activeElement) : justNow;
-  useEffect(() => {
-    if (here && was.current !== question && document.activeElement === document.body) {
-      place.current?.focus({ preventScroll: true });
-    }
-    was.current = question;
-  }, [question, here]);
-
   return (
     <Card
       id={item.id}
@@ -780,22 +769,15 @@ export function ComingCard({
       questions={
         <>
           {open && late && when}
-          <div ref={place} tabIndex={-1} className="next">
-            {question && (
-              <Fragment key={question}>
-                {questions[question]?.()}
-                <button
-                  className="quiet"
-                  type="button"
-                  aria-label={`Skip: ${item.name}`}
-                  onClick={() => onSkip(question)}
-                >
-                  Skip
-                </button>
-                {next && <p>Next: {NEXT[next]}</p>}
-              </Fragment>
-            )}
-          </div>
+          <InTurn
+            question={question}
+            next={next}
+            name={item.name}
+            justNow={justNow}
+            onSkip={() => question && onSkip(question)}
+          >
+            {question && questions[question]?.()}
+          </InTurn>
         </>
       }
       lines={asks}

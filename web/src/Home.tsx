@@ -38,6 +38,7 @@ import {
   toAsk,
 } from './Cards.tsx';
 import { Choices } from './Choices.tsx';
+import { GotAsk, gotAsks } from './GotAsk.tsx';
 import { HistorySheet } from './HistorySheet.tsx';
 import { ItemSheet } from './ItemSheet.tsx';
 import { ItemsSheet } from './ItemsSheet.tsx';
@@ -107,6 +108,13 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   const [email, setEmail] = useState<{ text?: string; about?: Item }>();
   /** The last order made here, which is the one to ask about. */
   const [orderedLast, setOrderedLast] = useState<string>();
+  /** What was last got here, which can be asked about where its card was: before the first of `next`. */
+  const [gotLast, setGotLast] = useState<{
+    itemId: string;
+    orderId: string;
+    soon: boolean;
+    next: string[];
+  }>();
   /** What was last said here to be held up, which is asked why. */
   const [heldUpLast, setHeldUpLast] = useState<string>();
   /** Questions put aside. Kept, so opening Orbit again doesn't ask them again. */
@@ -210,7 +218,10 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       acted.current = true;
       // With the order itself, so no other card is taken for it in between.
       const made = [change].flat().findLast(({ kind }) => kind === 'ordered');
-      if (made && 'itemId' in made) setOrderedLast(made.itemId);
+      if (made && 'itemId' in made) {
+        setOrderedLast(made.itemId);
+        setGotLast(undefined);
+      }
       for (const one of [change].flat()) store.do(one);
       setNotice(next);
       setOpen(opened);
@@ -615,6 +626,13 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     ),
   )?.id;
 
+  function skip(orderId: string, question: string) {
+    ignoreSecondTap();
+    const next = [...skipped, `${orderId} ${question}`].slice(-MOST_SKIPPED);
+    save('skipped', next);
+    setSkipped(next);
+  }
+
   const comingCard = (item: ComingItem) => (
     <ComingCard
       key={item.id}
@@ -630,12 +648,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       fresh={item.id === askedOf}
       justNow={item.id === orderedLast}
       skipped={skipped}
-      onSkip={(question) => {
-        ignoreSecondTap();
-        const next = [...skipped, `${item.order.id} ${question}`].slice(-MOST_SKIPPED);
-        save('skipped', next);
-        setSkipped(next);
-      }}
+      onSkip={(question) => skip(item.order.id, question)}
       onEmail={() => setEmail({ about: item })}
       onNotOrdered={() =>
         act(
@@ -683,15 +696,19 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   function gotIt(item: NeedingItem) {
     const { id: itemId, name, kind, low, supply, heldUp, past = [] } = item;
     const text = kind === 'service' ? `Done: ${name}` : `Got ${name}`;
+    const orderId = crypto.randomUUID();
+    const among = item.advice.soon ? soon : later;
+    const next = among.slice(among.findIndex(({ id }) => id === itemId) + 1).map(({ id }) => id);
+    setGotLast({ itemId, orderId, soon: item.advice.soon, next });
     if (low) {
       const lowId = low.id;
+      const back = { itemId, lowId, orderId, low, supply, heldUp };
       act(
-        { kind: 'gotIt', itemId, lowId },
-        { text, undo: () => act({ kind: 'undoGotIt', itemId, lowId, low, supply, heldUp }) },
+        { kind: 'gotIt', itemId, lowId, orderId },
+        { text, undo: () => act({ kind: 'undoGotIt', ...back }) },
       );
       return;
     }
-    const orderId = crypto.randomUUID();
     act(
       {
         kind: 'got',
@@ -762,6 +779,50 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       />
     );
 
+  /** Where what was just got came from, and what it cost. */
+  function gotAsk() {
+    const item = items?.find(({ id }) => id === gotLast?.itemId);
+    const one = item?.past?.find(({ id }) => id === gotLast?.orderId);
+    const asks = one ? gotAsks(one, today, skipped) : [];
+    if (!item || !one || asks.length === 0) return null;
+    // After the last there is nothing there to carry on from, and going to the top would lose the place.
+    const leave = () => asks.length === 1 && heading.current?.focus({ preventScroll: true });
+    return (
+      <GotAsk
+        key={one.id}
+        item={item}
+        one={one}
+        asks={asks}
+        known={knownFor(item)}
+        // What was got can still be undone.
+        onFact={(fact) => {
+          leave();
+          // If it turns out someone else had already said, theirs stands.
+          const was = { was: null, ...(fact.what === 'supplier' && { wasLink: null }) };
+          const said = { kind: 'fact', itemId: item.id, orderId: one.id, ...fact, ...was } as const;
+          act(said, notice);
+        }}
+        onSkip={(question) => {
+          leave();
+          skip(one.id, question);
+        }}
+      />
+    );
+  }
+  const askingGot = gotAsk();
+  /** Asked where the card was, so what is around it stays where it is. */
+  function cardsOf(some: NeedingItem[], areSoon: boolean) {
+    const at = some.findIndex(({ id }) => gotLast?.next.includes(id));
+    const before = at < 0 ? some : some.slice(0, at);
+    return (
+      <>
+        {before.map(card)}
+        {gotLast?.soon === areSoon && askingGot}
+        {at >= 0 && some.slice(at).map(card)}
+      </>
+    );
+  }
+
   function changeCompact(next: boolean) {
     save('compact', next);
     setCompact(next);
@@ -820,6 +881,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     setView(next);
     // No longer the thing just done, so coming back doesn't go to it.
     setOrderedLast(undefined);
+    setGotLast(undefined);
     setHeldUpLast(undefined);
   }
 
@@ -1030,11 +1092,12 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             onPick={(id) => {
               setPicked(id);
               setOpen(undefined);
+              setGotLast(undefined);
             }}
           />
           {together.map(cardOf)}
           {quiet && !chosen && <p>Nothing needs you right now.</p>}
-          {oneAsk(items.filter(({ id }) => together.includes(id)))}
+          {askingGot ?? oneAsk(items.filter(({ id }) => together.includes(id)))}
           {sky.more > 0 && <p>And {sky.more} more in Everything.</p>}
           {allItems}
         </div>
@@ -1047,7 +1110,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           </h1>
           <p>Nothing needs you right now.</p>
           {connection}
-          {oneAsk(items)}
+          {askingGot ?? oneAsk(items)}
           {whenThereIsTime && <div className="cards">{whenThereIsTime}</div>}
           {allItems}
         </div>
@@ -1059,14 +1122,14 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           </h1>
           {connection}
           {due.map(routineCard)}
-          {soon.map(card)}
+          {cardsOf(soon, true)}
           {bought.length > 0 && <h2>On its way</h2>}
           {bought.map(comingCard)}
           {oneAsk(items)}
           {booked.length > 0 && <h2>Booked</h2>}
           {booked.map(comingCard)}
           {later.length > 0 && <h2>Coming up</h2>}
-          {later.map(card)}
+          {cardsOf(later, false)}
           {whenThereIsTime}
           {allItems}
         </div>
