@@ -47,6 +47,7 @@ export interface About extends Thing {
 }
 type Row = Record<string, unknown>;
 
+const isOld = (at: string, now: Date) => now.getTime() - Date.parse(at) >= NEWS_MS;
 const same = (one: Thing) => `${one.itemId ?? one.routineId} ${one.on}`;
 const thingOf = (row: Row): Thing => ({
   itemId: row.item_id === null ? null : String(row.item_id),
@@ -54,7 +55,10 @@ const thingOf = (row: Row): Thing => ({
   on: String(row.on_date),
 });
 
-/** What has lately been dealt with here and still stands, by whom, oldest first. Only what is still news. */
+/**
+ * What has lately been dealt with here and still stands, by whom, oldest first. It goes back further than
+ * what is news, so as to know if someone did the same before that.
+ */
 export function lately(db: Db, householdId: string, now: Date): Done[] {
   return db
     .prepare(
@@ -79,7 +83,7 @@ export function lately(db: Db, householdId: string, now: Date): Done[] {
            WHERE household_id = ?1 AND undone_at IS NULL AND done_at > ?2)
        WHERE by IS NOT NULL ORDER BY at, nth, key`,
     )
-    .all(householdId, new Date(now.getTime() - NEWS_MS).toISOString())
+    .all(householdId, new Date(now.getTime() - 2 * NEWS_MS).toISOString())
     .map((row) => ({
       ...thingOf(row),
       key: String(row.key),
@@ -91,11 +95,11 @@ export function lately(db: Db, householdId: string, now: Date): Done[] {
 }
 
 /** What someone else did about it that this Person would want to know, if that is the last that happened. */
-function newsOf(thing: Thing, acts: Done[], personId: string): Done | undefined {
+function newsOf(thing: Thing, acts: Done[], personId: string, now: Date): Done | undefined {
   const about = acts.filter((act) => same(act) === same(thing));
   if (didToo(thing, about, personId)) return undefined;
   const last = about.at(-1);
-  return last?.by === personId ? undefined : last;
+  return !last || last.by === personId || isOld(last.at, now) ? undefined : last;
 }
 
 /** Whether they said that they did the same, which is no news to them unless they take that back. */
@@ -245,7 +249,6 @@ export function watchOthers(
   tell: (kind: FromOthers, by: string, at: string, about: About[]) => void,
 ): void {
   const personId = home.viewer;
-  const isOld = (at: string) => now.getTime() - Date.parse(at) >= NEWS_MS;
   transaction(db, () => {
     const since = watchingSince(db, personId, home.id, now);
     const rows = db
@@ -272,7 +275,7 @@ export function watchOthers(
       const still = Object.entries(was?.known ?? {}).concat(known.map(({ key, at }) => [key, at]));
       const is: Noted = {
         // What is older can't come back as news.
-        known: Object.fromEntries(still.filter(([, at]) => !isOld(at))),
+        known: Object.fromEntries(still.filter(([, at]) => !isOld(at, now))),
         act: news?.key ?? null,
         by: news?.by ?? null,
         seenAt: !news ? null : was?.act === news.key ? was.seenAt : now.toISOString(),
@@ -308,7 +311,7 @@ export function watchOthers(
       const theirs = was?.endedAt === null;
       // If it was theirs already, saying so again is no news, but may change what is yet to be told.
       const fresh = theirs ? was.act !== null : !was?.known[gift.key] && !hadIt(gift);
-      const news = fresh && gift.by !== personId && gift.at > since && !isOld(gift.at);
+      const news = fresh && gift.by !== personId && gift.at > since && !isOld(gift.at, now);
       note('given', gift, row, {
         ends: false,
         ...(news ? { news: gift, known: [] } : { known: [gift] }),
@@ -326,14 +329,14 @@ export function watchOthers(
     ])) {
       const row = dealt.get(key);
       const was = notedIn(row);
-      const act = newsOf(thing, acts, personId);
+      const act = newsOf(thing, acts, personId, now);
       // More may be done to it before they are told.
       const mattered =
         was && (was.endedAt === null || was.act !== null || (act && act.at <= was.endedAt));
       const news = act && mattered && !was.known[act.key] ? act : undefined;
       const about = actsOn(thing);
       const too = was !== undefined && didToo(thing, about, personId);
-      const ends = !matters.has(key) && !too;
+      const ends = !matters.has(key);
       note('dealt', thing, row, {
         ends,
         ...(news ? { news, known: [] } : { known: too ? [] : about }),
@@ -418,7 +421,7 @@ export function fromOthers(
   }
   const acts = lately(db, home.id, now);
   const things = about.flatMap((one) => {
-    const act = newsOf(one, acts, home.viewer);
+    const act = newsOf(one, acts, home.viewer, now);
     if (act?.key !== one.key || act.by !== by || replaced(one)) return [];
     // A One-off that has been done is no longer among everything.
     const [table, id] = one.itemId ? ['item', one.itemId] : ['routine', one.routineId];

@@ -692,13 +692,39 @@ test('if you take back that you did it too, you hear who did', async () => {
   await assign(routine, ids.alex);
   await at(DAY, '09:00');
   await order(tea);
-  await at(DAY, '09:01');
-  const [mine, done] = [await order(tea, alex), await did(routine, '2026-03-05', alex)];
-  await at(DAY, '09:02');
-  clock = new Date(clock.getTime() + 20_000);
   await did(routine, '2026-03-05');
+  await at(DAY, '09:01');
+  const mine = await order(tea, alex);
+  const done = await did(routine, '2026-03-05', alex);
   expect(await alexHears(DAY, '09:03', 5)).toEqual([]);
   await ok('DELETE', `/orders/${mine}`, alex, { everyone: false, ago: 0 });
   await ok('DELETE', `/routine-done/${done}`, alex, { ago: 0 });
   expect(await alexHears(DAY, '09:10', 5)).toEqual(['alex: Sam ordered Tea and did Bins']);
+});
+
+test('if you both ordered it, its arrival on time is still no news', async () => {
+  const id = await lowBySam('Tea');
+  await at(DAY, '09:00');
+  const orderId = await order(id);
+  await order(id, alex);
+  await by(DAY, '09:01', 5);
+  await ok('PUT', `/orders/${orderId}/arrived`, sam, { daysAgo: 0, ago: 0 });
+  expect(await alexHears(DAY, '10:00', 6)).toEqual([]);
+});
+
+test('what you did is still yours four hours later, though someone else did it since', async () => {
+  const [one, two] = [await bins(null), await bins(null, 'Compost')];
+  for (const id of [one, two]) {
+    await ok('PUT', `/routines/${id}/cut-off`, alex, { value: '20:00', ago: 0 });
+  }
+  await at('2026-03-05', '09:00');
+  await did(one, '2026-03-05', alex);
+  await at('2026-03-05', '09:01');
+  clock = sydney('2026-03-05', '09:30');
+  await did(one, '2026-03-05');
+  // Alex's was earlier, but came in late.
+  await did(two, '2026-03-05');
+  await did(two, '2026-03-05', alex, 1200);
+  await by('2026-03-05', '09:31', 5);
+  expect(await alexHears('2026-03-05', '12:55', 45)).toEqual([]);
 });
