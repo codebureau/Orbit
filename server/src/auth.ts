@@ -10,6 +10,7 @@ import type {
 import { GuessLimit, hashCode, sameHash } from './codes.ts';
 import type { Db } from './db.ts';
 import { noteUse } from './devices.ts';
+import { givesTaken, type Made } from './newIds.ts';
 import {
   acceptInvitation,
   createDeviceCode,
@@ -38,6 +39,8 @@ declare module 'fastify' {
     shares?: boolean;
     /** It changes how much was used, so the same goes if that was of something others see. */
     counts?: boolean;
+    /** Which of what is sent is the id of something new, and what that is. */
+    makes?: Record<string, Made>;
   }
 }
 
@@ -187,7 +190,7 @@ export function registerAuth(
     request.household = householdsOf(db, person.id).find(({ id }) => id === household.id) ?? null;
     if (!request.household) return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
     const looking = request.method === 'GET' || request.method === 'HEAD';
-    const { use, shares, counts } = request.routeOptions.config;
+    const { use, shares, counts, makes } = request.routeOptions.config;
     const seers = whoSees(db, idsIn([request.params, request.query, request.body]));
     const onlyThey = (seen: typeof seers) =>
       seen.length > 0 && seen.every((id) => id === person.id);
@@ -207,6 +210,9 @@ export function registerAuth(
     // The same answer as if there were no such thing.
     if (seers.some((id) => id !== null && id !== person.id)) {
       return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
+    }
+    if (makes && givesTaken(db, makes, request.body, request.params)) {
+      return reply.code(400).send({ error: 'id_used' } satisfies ApiError);
     }
     // Said when the phone showed it as Just me, so it isn't to be said to everyone.
     if (request.headers['orbit-just-me'] !== undefined && seers.includes(null)) {

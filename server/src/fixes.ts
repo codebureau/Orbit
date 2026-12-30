@@ -440,7 +440,10 @@ export function registerFixes(
 
   app.put<{ Params: { fixId: string }; Body: { about: string; fix: Fix; ago: number } }>(
     path,
-    { config: USE, schema: body({ about: text(80), fix: FIX, ago }) },
+    {
+      config: { ...USE, makes: { fixId: 'fix' } },
+      schema: body({ about: text(80), fix: FIX, ago }),
+    },
     (request, reply) => {
       const { person, household } = acting(request);
       const { fixId } = request.params;

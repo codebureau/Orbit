@@ -44,6 +44,7 @@ export function registerPhotos(
   }>(
     `${base}/items/:itemId/photo`,
     {
+      config: { makes: { id: 'photo' } },
       onRequest: async (request) => {
         request.beganAt = now().getTime();
       },

@@ -159,7 +159,7 @@ export function registerOrders(
   }>(
     `${base}/items/:itemId/orders`,
     {
-      config: USE,
+      config: { ...USE, makes: { id: 'order' } },
       schema: {
         body: { ...body({ id, ago }).body, properties: { id, said: { type: 'object' }, ago } },
       },
@@ -407,7 +407,7 @@ export function registerOrders(
   }>(
     `${base}/items/:itemId/got`,
     {
-      config: USE,
+      config: { ...USE, makes: { id: 'order' } },
       schema: {
         body: {
           ...body({ id, since: {}, orders: {}, ago }).body,
@@ -536,7 +536,10 @@ export function registerOrders(
    */
   app.put<{ Params: { lowId: string }; Body: { id?: string; ago: number } }>(
     `${base}/running-low/:lowId/got-it`,
-    { config: USE, schema: { body: { ...body({ ago }).body, properties: { id, ago } } } },
+    {
+      config: { ...USE, makes: { id: 'order' } },
+      schema: { body: { ...body({ ago }).body, properties: { id, ago } } },
+    },
     (request, reply) => {
       const { person, household } = acting(request);
       const { id: said, ago: seconds } = request.body;

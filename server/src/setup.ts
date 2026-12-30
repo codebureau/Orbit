@@ -86,7 +86,7 @@ export function registerSetup(
   app.post<{ Params: { itemId: string }; Body: { id: string; days: number; ago: number } }>(
     `${base}/supply`,
     {
-      config: USE,
+      config: { ...USE, makes: { id: 'check' } },
       schema: body({ id, days: { type: 'integer', minimum: 0, maximum: LONGEST_ORDER_DAYS }, ago }),
     },
     (request, reply) => {
@@ -113,7 +113,7 @@ export function registerSetup(
   app.post<{ Params: { itemId: string }; Body: { id: string; halves: number; ago: number } }>(
     `${base}/count`,
     {
-      config: USE,
+      config: { ...USE, makes: { id: 'check' } },
       schema: body({ id, halves: { type: 'integer', minimum: 0, maximum: MOST_HALVES }, ago }),
     },
     (request, reply) => {
