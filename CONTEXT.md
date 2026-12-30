@@ -84,6 +84,10 @@ _Avoid_: Purchased, completed
 Who an order is from, or who a service is with. A name, and the web address it was ordered at if someone gives it. Only what someone says.
 _Avoid_: Shop, vendor, store, merchant
 
+**Held up**:
+The state of an Item that needs acting on but can't be yet, such as while its Supplier has none, until a day a Person gives. Needed by doesn't move. It is for this time only, and ends once the Item is acted on or got.
+_Avoid_: Snoozed, paused, postponed, on hold, back order
+
 **On its way**:
 The state of an Item between Ordered and Arrived.
 _Avoid_: Pending, in progress, in transit

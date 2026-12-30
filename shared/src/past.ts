@@ -32,6 +32,8 @@ export interface Past extends Facts {
   got?: true;
   /** Done as a service, so its days say how far ahead it was booked. */
   booked?: true;
+  /** It couldn't be ordered when it should have been, so how that went says nothing about timing. */
+  heldUp?: true;
 }
 
 /** How many each Item keeps on the phone. */

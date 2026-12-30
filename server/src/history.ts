@@ -197,6 +197,25 @@ export function historyOf(
     }
   }
 
+  for (const row of rows(
+    `SELECT held_up.*, person.name AS by_name FROM held_up
+     JOIN item ON item.id = item_id JOIN person ON person.id = said_by
+     WHERE household_id = ? AND undone_at IS NULL AND until_on IS NOT NULL`,
+  )) {
+    const base = about(row);
+    if (!base) continue;
+    found.push({
+      ...base,
+      kind: 'heldUp',
+      at: String(row.said_at),
+      day: dayOf(row.said_at),
+      by: String(row.by_name),
+      until: String(row.until_on),
+      unsure: row.unsure === 1,
+      why: text(row.why),
+    });
+  }
+
   for (const what of ['item', 'routine'] as const) {
     // One added by mistake and undone was never really there.
     const undone =

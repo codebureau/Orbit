@@ -13,6 +13,7 @@ import {
 } from './counting.ts';
 import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
 import { adviseDue } from './due.ts';
+import { adviseHeldUp, stillMatters } from './heldUp.ts';
 import { onItsWay } from './onItsWay.ts';
 import { type Advice, advise, inShort, SOON_DAYS, sentence } from './runningLow.ts';
 
@@ -147,8 +148,21 @@ export function arrivedAbout(
   return expected < saidOn ? expected : saidOn;
 }
 
-/** What to say about an Item that needs ordering, now or soon. Running low overrides the estimate. */
+/**
+ * What to say about an Item that needs ordering, now or soon. While it can't be, it waits, and says
+ * what that means.
+ */
 export function attention(item: Item, today: DateOnly): Advice | undefined {
+  const advice = needs(item, today);
+  const { heldUp } = item;
+  if (!advice || !heldUp || isOneOff(item) || !stillMatters(heldUp, today)) return advice;
+  if (heldUp.until > today) return adviseHeldUp({ ...item, heldUp }, advice, today);
+  if (!heldUp.unsure) return advice;
+  return { ...advice, detail: `${advice.detail} See if you can now.`.trim() };
+}
+
+/** Running low overrides the estimate. */
+function needs(item: Item, today: DateOnly): Advice | undefined {
   if (item.order) return undefined;
   if (isOneOff(item)) {
     const advice = estimate(item, today);

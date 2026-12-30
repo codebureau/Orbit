@@ -100,11 +100,15 @@ export function summary(
       }
       const advice = attention(item, today);
       if (!advice) return [];
-      const day = advice.actBy ?? advice.neededBy;
+      const act = advice.actBy ?? advice.neededBy;
+      // The day it was held up until is when it can first be acted on, though it should have been sooner.
+      const until = !isOneOff(item) && item.heldUp?.until;
+      const back = until && until <= today && until > act;
+      const day = back ? until : act;
       const left = daysFrom(today, day);
       if (!advice.soon || left < earliest) return [];
       // Asked for again, it is wanted whatever the day.
-      if (!askedFor && !mentioned(left, soonDays(item))) return [];
+      if (!askedFor && until !== today && !mentioned(left, soonDays(item))) return [];
       return [{ button, name: item.name, advice, day }];
     })
     .concat(routines)
@@ -132,6 +136,8 @@ export function nudge(item: Item, today: DateOnly, askedFor = false): Message | 
   const advice = attention(item, today);
   if (!advice?.actBy) return undefined;
   const left = daysFrom(today, advice.actBy);
+  // The summary that morning says so.
+  if (item.heldUp?.until === today && left < 0) return undefined;
   if (askedFor && left < 0) {
     return {
       title: `${item.name}: ${advice.headline}`,

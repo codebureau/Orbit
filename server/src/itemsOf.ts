@@ -8,6 +8,7 @@ import {
   usesOf,
 } from '../../shared/src/counting.ts';
 import { addDays, type DateOnly, daysFrom, todayIn } from '../../shared/src/dates.ts';
+import { OVER_AFTER_DAYS } from '../../shared/src/heldUp.ts';
 import { type Facts, MOST_PAST, type Past } from '../../shared/src/past.ts';
 import type { Away } from '../../shared/src/routines.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
@@ -40,6 +41,7 @@ export function itemsOf(
   const answered = pastAnswers(db, householdId);
   const takers = everyUse(db, household);
   const facts = factsOf(db, householdId);
+  const held = heldUpNow(db, householdId);
   const { past, shops } = pastOrders(db, household, facts, answered);
   function supplyNow(id: string): Item['supply'] {
     const own = takers.get(id) ?? [];
@@ -131,6 +133,7 @@ export function itemsOf(
                 lastsDays: lastsDays(row),
                 ...(row.needed_on !== null && { neededOn: String(row.needed_on) }),
               },
+        ...(held.has(id) && { heldUp: held.get(id) }),
         order:
           row.order_id === null
             ? null
@@ -155,6 +158,44 @@ export function itemsOf(
         ...(shops.has(id) && { shop: shops.get(id) }),
       };
     });
+}
+
+/** That it was got between two times, one way or another. */
+const gotBetween = (item: string, from: string, to = "'9999'") => `EXISTS (
+  SELECT 1 FROM (
+    SELECT arrived_at AS at FROM item_order WHERE item_id = ${item} AND undone_at IS NULL
+    UNION ALL SELECT got_at FROM running_low
+      WHERE item_id = ${item} AND undone_at IS NULL AND not_got = 0)
+  WHERE at > ${from} AND at < ${to})`;
+
+/** What can't be ordered yet, and until when. Worked out, so undoing a Got it brings it back. */
+function heldUpNow(db: Db, householdId: string): Map<string, NonNullable<Item['heldUp']>> {
+  const latest = db
+    .prepare(
+      `SELECT held_up.*, person.name FROM held_up JOIN item ON item.id = item_id
+       JOIN person ON person.id = said_by
+       WHERE household_id = ? AND removed_at IS NULL AND undone_at IS NULL
+         AND NOT ${gotBetween('held_up.item_id', 'said_at')}
+         AND (low_id IS NULL OR EXISTS (SELECT 1 FROM running_low
+           WHERE id = low_id AND got_at IS NULL AND undone_at IS NULL))
+       ORDER BY said_at, held_up.rowid`,
+    )
+    .all(householdId);
+  const held = new Map<string, NonNullable<Item['heldUp']>>();
+  for (const row of latest) {
+    if (row.until_on === null) held.delete(String(row.item_id));
+    else {
+      held.set(String(row.item_id), {
+        id: String(row.id),
+        until: String(row.until_on),
+        ...(row.unsure === 1 && { unsure: true as const }),
+        ...(row.why !== null && { why: String(row.why) }),
+        by: { id: String(row.said_by), name: String(row.name) },
+        ...(row.low_id !== null && { lowId: String(row.low_id) }),
+      });
+    }
+  }
+  return held;
 }
 
 /** What has been said about each order. */
@@ -182,7 +223,17 @@ function pastOrders(
   const every = new Map<string, Pick<Facts, 'supplier' | 'link'>[]>();
   for (const row of db
     .prepare(
-      `SELECT item_order.* FROM item_order JOIN item ON item.id = item_id
+      `SELECT item_order.*, EXISTS (SELECT 1 FROM held_up
+         WHERE held_up.item_id = item_order.item_id AND held_up.undone_at IS NULL
+           AND until_on IS NOT NULL
+           -- A slow request makes it look later than it was.
+           AND julianday(said_at) <= julianday(ordered_at, '+15 seconds')
+           AND CASE WHEN held_up.low_id IS NULL
+             THEN ordered_on <= date(until_on, '+${OVER_AFTER_DAYS} days')
+             ELSE EXISTS (SELECT 1 FROM running_low WHERE id = held_up.low_id
+               AND running_low.undone_at IS NULL AND (got_at IS NULL OR got_at >= ordered_at)) END
+           AND NOT ${gotBetween('held_up.item_id', 'said_at', 'ordered_at')}) AS held_up
+       FROM item_order JOIN item ON item.id = item_id
        WHERE household_id = ? AND undone_at IS NULL AND arrived_at IS NOT NULL
        ORDER BY arrived_at DESC, item_order.rowid DESC`,
     )
@@ -201,6 +252,7 @@ function pastOrders(
         ...(answersAt(answered.get(String(row.item_id)), String(row.arrived_at)).kind ===
           'service' && { booked: true as const }),
         ...facts.get(String(row.id)),
+        ...(row.held_up === 1 && { heldUp: true as const }),
       },
     ]);
   }

@@ -43,6 +43,8 @@ export type Happened = { id: string; of: Subject; day: DateOnly; yours?: Yours[]
   | { kind: 'left'; by: string; until: DateOnly }
   | { kind: 'count'; by: string; halves: number }
   | { kind: 'day'; parts: string; was: DateOnly | null; doneBy: string[] }
+  /** It couldn't be ordered until then, or nobody knew when it could. */
+  | { kind: 'heldUp'; by: string; until: DateOnly; unsure: boolean; why: string | null }
   | { kind: 'removed'; by: string }
 );
 
@@ -124,6 +126,11 @@ export function historyWords(one: Happened, today: DateOnly): { what: string; de
           one.doneBy.length > 0 && `Said by ${one.doneBy.join(' and ')}.`,
           one.was && `Moved from ${on(one.was)}.`,
         ),
+      };
+    case 'heldUp':
+      return {
+        what: one.unsure ? 'Held up, with no day known' : `Held up until ${on(one.until)}`,
+        detail: join(one.why && stop(sentence(one.why)), `Said by ${one.by}.`),
       };
     case 'removed':
       return { what: 'Removed', detail: `By ${one.by}.` };

@@ -153,6 +153,7 @@ test('someone who can only use things is refused everything not known to be usin
   // Adding to this list lets someone who can't change things do it. Its handler must allow for that.
   expect(used.sort()).toEqual([
     'DELETE /fixes/:fixId',
+    'DELETE /held-up/:heldId',
     'DELETE /invitations/:invitationId',
     'DELETE /orders/:orderId',
     'DELETE /orders/:orderId/arrived',
@@ -164,11 +165,13 @@ test('someone who can only use things is refused everything not known to be usin
     'POST /invitations',
     'POST /items/:itemId/count',
     'POST /items/:itemId/got',
+    'POST /items/:itemId/held-up',
     'POST /items/:itemId/orders',
     'POST /items/:itemId/running-low',
     'POST /items/:itemId/supply',
     'POST /routines/:routineId/done',
     'PUT /fixes/:fixId',
+    'PUT /held-up/:heldId/why',
     'PUT /orders/:orderId/arrived',
     'PUT /orders/:orderId/expected',
     'PUT /orders/:orderId/facts/:what',

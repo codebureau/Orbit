@@ -24,6 +24,7 @@ import { Choices } from './Choices.tsx';
 import { CountAsk } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import { Glyph } from './Glyph.tsx';
+import { heldUpAsks, type OnHeldUp } from './HeldUp.tsx';
 import { useMayChange } from './mayChange.ts';
 import { Note } from './Note.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
@@ -99,6 +100,7 @@ function Card({
   questions,
   lines = [],
   first,
+  carryOn,
   hint,
   actions,
   last,
@@ -110,6 +112,8 @@ function Card({
   lines?: Asked[];
   /** The line that begins open. */
   first?: string;
+  /** It has just moved here with that open. */
+  carryOn?: boolean;
   /** What else can be said, but not yet. */
   hint?: ReactNode;
   actions: ReactNode;
@@ -158,6 +162,7 @@ function Card({
       {open && (
         <Asks
           first={first}
+          carryOn={carryOn}
           all={[
             ...lines,
             ...(mayChange
@@ -212,6 +217,12 @@ interface NeedingProps extends Common {
   known: Known;
   /** Something about the last order. */
   onFact: (orderId: string, fact: SaidFact) => void;
+  onHeldUp: OnHeldUp;
+  onWhyHeldUp: (why: string | null) => void;
+  /** Someone here has just said it can't be ordered yet, so why is asked. */
+  justHeldUp: boolean;
+  /** Who said so, if it was someone else. */
+  heldUpBy?: string;
   onOrdered: () => void;
   onGotIt: () => void;
 }
@@ -228,6 +239,10 @@ export function NeedingCard({
   onGotIt,
   known,
   onFact,
+  onHeldUp,
+  onWhyHeldUp,
+  justHeldUp,
+  heldUpBy,
   ...common
 }: NeedingProps) {
   const mayChange = useMayChange();
@@ -239,7 +254,9 @@ export function NeedingCard({
   const shop = shopFor(item);
   const lead = leadQuestion(item.kind);
   const unsaid = mayChange && item.leadDays === null;
-  const { low } = item;
+  const { low, heldUp } = item;
+  const isHeldUp = heldUp !== undefined && heldUp.until > today;
+  const asksWhy = justHeldUp && isHeldUp && !heldUp.why;
   const [before] = item.past ?? [];
   const from = before && factAsks(before, item.kind, known, (fact) => onFact(before.id, fact));
   /** How long there is, one way or another. How long it takes follows, if nobody has said. */
@@ -353,6 +370,7 @@ export function NeedingCard({
           },
         ]
       : []),
+    ...heldUpAsks(item, today, onHeldUp, heldUpBy ? undefined : onWhyHeldUp),
     ...(from ?? []).map((one) => ({
       ...one,
       ...(one.id !== 'link' && { fact: `Last ${one.fact.toLowerCase()}` }),
@@ -364,7 +382,12 @@ export function NeedingCard({
       type={typeOf(item)}
       name={item.name}
       headline={item.advice.headline}
-      detail={[item.advice.detail, usually(item), !common.open && lastFrom(item)]
+      detail={[
+        item.advice.detail,
+        isHeldUp && heldUpBy && `Said by ${heldUpBy}.`,
+        usually(item),
+        !common.open && lastFrom(item),
+      ]
         .filter(Boolean)
         .join(' ')}
       note={item.note}
@@ -391,7 +414,8 @@ export function NeedingCard({
         </>
       }
       lines={lines}
-      first={unsaid && low && low.lastsDays !== null ? 'lead' : lasts[0]?.id}
+      carryOn={asksWhy}
+      first={asksWhy ? 'why' : unsaid && low && low.lastsDays !== null ? 'lead' : lasts[0]?.id}
       hint={
         !before &&
         `${service ? 'Who it is with' : 'Where it is from'} and what it cost are asked once you say ${ordered}.`
@@ -400,7 +424,8 @@ export function NeedingCard({
         <>
           {!local && (
             <button
-              className="primary"
+              // With no hurry, nothing is solid.
+              className={isHeldUp ? 'chip' : 'primary'}
               type="button"
               aria-label={`${ordered}: ${item.name}`}
               onClick={onOrdered}
@@ -409,7 +434,7 @@ export function NeedingCard({
             </button>
           )}
           <button
-            className={local ? 'primary' : 'chip'}
+            className={local && !isHeldUp ? 'primary' : 'chip'}
             type="button"
             aria-label={`${gotIt}: ${item.name}`}
             onClick={onGotIt}

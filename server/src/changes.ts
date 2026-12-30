@@ -10,7 +10,7 @@ export const id = { type: 'string', format: 'uuid' };
 /** Seconds since it was done. Unlike a time, this is right even if the phone's clock is wrong. */
 export const ago = { type: 'integer', minimum: 0, maximum: 366 * 24 * 60 * 60 };
 /** The phone gives up after 10 seconds, so nothing arrives much later than that. */
-const SLOWEST_REQUEST_MS = 15_000;
+export const SLOWEST_REQUEST_MS = 15_000;
 
 /**
  * The latest time something else can have been done and still count as before `at`. A slow request
@@ -36,6 +36,7 @@ export function afterLast(db: Db, itemId: string, at: Date): string {
          UNION ALL SELECT got_at FROM running_low WHERE item_id = ?1 AND undone_at IS NULL
          UNION ALL SELECT reported_at FROM running_low WHERE item_id = ?1 AND undone_at IS NULL
          UNION ALL SELECT set_at FROM item_answer WHERE item_id = ?1
+         UNION ALL SELECT said_at FROM held_up WHERE item_id = ?1 AND undone_at IS NULL
        ) WHERE at BETWEEN ?2 AND ?3`,
     )
     .get(itemId, at.toISOString(), orJustAfter(at));

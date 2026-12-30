@@ -91,7 +91,7 @@ export function advise(
 
 export const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
-function willRunOut(date: DateOnly, today: DateOnly): string {
+export function willRunOut(date: DateOnly, today: DateOnly): string {
   const near = daysFrom(today, date) < 2;
   return `${near ? 'probably runs out' : 'runs out about'} ${dayName(date, today)}`;
 }
