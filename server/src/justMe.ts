@@ -70,7 +70,7 @@ export function registerJustMe(
   for (const what of ['items', 'routines'] as const) {
     app.put<{ Params: { thingId: string }; Body: { value: boolean; ago: number } }>(
       `/api/households/:householdId/${what}/:thingId/just-me`,
-      { schema: body({ value: { type: 'boolean' }, ago }) },
+      { config: { shares: true }, schema: body({ value: { type: 'boolean' }, ago }) },
       (request, reply) => {
         const { value } = request.body;
         const at = before(request.body.ago);

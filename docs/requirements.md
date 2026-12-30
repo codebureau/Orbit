@@ -218,6 +218,8 @@ Agreed in ADR-0010, and built a part at a time.
   editing, removing, setting it up, and moving a Routine's day.
 - Someone who can use but not change can still undo and correct what they recorded themselves, unless
   someone else has since added to it.
+- What they marked Just me is theirs to edit and remove, as it is nobody else's. Showing it to everyone, and
+  adding anything new, still takes someone who can change things.
 - They aren't shown what they can't do. The server refuses anything it hasn't been told is using.
 - Someone who can invite people can change this at any time, for themselves too. Anything still waiting on a
   phone that is no longer allowed is dropped, and Orbit says so.

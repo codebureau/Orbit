@@ -60,7 +60,7 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 - **What someone else is doing is under their name,** below what is On its way. It isn't counted as needing you, but
   anyone can still deal with it.
 - Someone who can only use things sees the same cards without what they can't do: no pencil, no Add, and no
-  Change where all it holds is how something is set up.
+  Change where all it holds is how something is set up. What is Just me has all of it, for whoever marked it.
 
 ## Everything that can be stored
 
@@ -75,7 +75,7 @@ The same on a card and in a panel, so nobody has to guess what else Orbit could 
 - Opening a group closes nothing else, and what was tapped stays under the finger. It moves only if what
   opened couldn't be seen otherwise.
 - What can only be known later says when: "asked once you say Ordered".
-- Someone who can only use things sees only the lines they can change.
+- Someone who can only use things sees only the lines they can change, which is all of them for what is Just me.
 
 ## The bar at the bottom
 

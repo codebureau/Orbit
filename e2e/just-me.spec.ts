@@ -311,6 +311,54 @@ test('it stays just for one Person, whatever everyone sees of the same name', as
   await phone.context().close();
 });
 
+test('someone who can only use things can change and remove what only they see', async ({
+  page,
+  browser,
+}, info) => {
+  const [lamp, glass] = [randomUUID(), randomUUID()];
+  await page.goto('/');
+  for (const id of [lamp, glass]) {
+    await send(page, 'POST', '/tracked', {
+      id,
+      name: id === lamp ? 'Lamp wicks' : 'Lantern glass',
+    });
+    await send(page, 'PUT', `/items/${id}/answers/kind`, { value: 'buy' });
+    await send(page, 'POST', `/items/${id}/running-low`, { id: randomUUID() });
+  }
+  const phone = await samsPhone(page, browser, info);
+  await phone.setViewportSize({ width: 320, height: 720 });
+  const ribbon = randomUUID();
+  await send(phone, 'POST', '/tracked', { id: ribbon, name: 'Ribbon', justMe: true });
+  await send(phone, 'PUT', `/items/${ribbon}/answers/kind`, { value: 'buy' });
+  await send(phone, 'POST', `/items/${ribbon}/running-low`, { id: randomUUID() });
+  const { people } = await (await page.request.get(`${await homeOf(page)}/people`)).json();
+  const { id } = people.find(({ name }: { name: string }) => name === 'Sam');
+  await send(page, 'PUT', `/people/${id}/can-change`, { value: false });
+  await phone.reload();
+
+  // Only on their own is there anything to change.
+  await expect(phone.getByRole('button', { name: /^Edit:/ })).toHaveCount(1);
+  await expect(card(phone, 'Lamp wicks')).toBeVisible();
+  await expect(phone.getByRole('button', { name: 'Add', exact: true })).toHaveCount(0);
+  await phone.getByRole('button', { name: 'Edit: Ribbon' }).click();
+  await ask(phone, /^Seen by/);
+  await expect(sheet(phone).getByText('can’t show it to everyone')).toBeVisible();
+  await phone.screenshot({ path: info.outputPath('own.png'), animations: 'disabled' });
+  await pause(phone);
+  await ask(phone, /^It is for|what it is for/i);
+  await expect(sheet(phone).getByText('Is it for something done on set days?')).toBeVisible();
+  await expect(sheet(phone).getByRole('button', { name: 'Something new' })).toHaveCount(0);
+  await pause(phone);
+  await sheet(phone).getByRole('button', { name: 'Remove' }).click();
+  await expect(card(phone, 'Ribbon')).toHaveCount(0);
+  await pause(phone);
+  await phone.getByRole('button', { name: 'Undo' }).click();
+  await expect(card(phone, 'Ribbon')).toBeVisible();
+  const kept = await (await phone.request.get(`${await homeOf(phone)}/items`)).json();
+  expect(kept.map(({ name }: { name: string }) => name)).toContain('Ribbon');
+  await phone.context().close();
+});
+
 test('something someone else has used stays with everyone, and says why', async ({
   page,
   browser,

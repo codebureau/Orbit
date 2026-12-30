@@ -45,7 +45,7 @@ import { HistorySheet } from './HistorySheet.tsx';
 import { ItemSheet } from './ItemSheet.tsx';
 import { ItemsSheet } from './ItemsSheet.tsx';
 import { type Left, LeftAsk, LookSheet } from './LookSheet.tsx';
-import { MayChange } from './mayChange.ts';
+import { MayChange, mayChangeIt } from './mayChange.ts';
 import { OneAsk } from './OneAsk.tsx';
 import { Loading, Orbit } from './Orbit.tsx';
 import { OrbitView } from './OrbitView.tsx';
@@ -319,7 +319,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   ];
   /** The same, for something already here. A Service keeps what it is. */
   function giveBarcode(item: Item, code?: string) {
-    if (!mayChange || !code || item.kind === 'service') return;
+    if (!mayChangeIt(mayChange, item) || !code || item.kind === 'service') return;
     for (const change of barcodeOf(item.id, code).slice(item.kind ? 1 : 0)) store.do(change);
   }
 
@@ -748,7 +748,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   /** Of those ordered today, only one is asked about: the last one here, or the first that needs it. */
   const since = coming.filter(({ order }) => order.orderedOn === today);
   const askedOf = [...since.filter(({ id }) => id === orderedLast), ...since].find((item) =>
-    toAsk(item, { fresh: true, mayChange, skipped }).some(
+    toAsk(item, { fresh: true, mayChange: mayChangeIt(mayChange, item), skipped }).some(
       (one) => one === 'from' || one === 'cost',
     ),
   )?.id;
@@ -1344,7 +1344,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           onClose={closeList}
         />
       )}
-      {shown && !mayChange && (
+      {shown && !mayChangeIt(mayChange, shown) && (
         <LookSheet
           name={shown.name}
           problem={stoppedAbout(shown.id)}
@@ -1361,7 +1361,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           )}
         </LookSheet>
       )}
-      {shownRoutine && !mayChange && (
+      {shownRoutine && !mayChangeIt(mayChange, shownRoutine) && (
         <LookSheet
           name={shownRoutine.name}
           problem={stoppedAbout(shownRoutine.id)}
@@ -1374,7 +1374,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           {cardOf(shownRoutine.id)}
         </LookSheet>
       )}
-      {shown && mayChange && (
+      {shown && mayChangeIt(mayChange, shown) && (
         <ItemSheet
           // Not its own id, which changes if someone else had just added it. What is typed stays.
           key={about?.id}
@@ -1435,7 +1435,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           name={seen.name}
           src={photoAt(household.id, seen.photo)}
           onChange={
-            mayChange
+            mayChangeIt(mayChange, seen)
               ? () => {
                   setSeeing(undefined);
                   setOnly('photo');
@@ -1446,7 +1446,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           onClose={() => setSeeing(undefined)}
         />
       )}
-      {shownRoutine && mayChange && (
+      {shownRoutine && mayChangeIt(mayChange, shownRoutine) && (
         <RoutineSheet
           key={aboutRoutine?.id}
           routine={shownRoutine}

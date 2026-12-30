@@ -579,6 +579,70 @@ test('someone who can only use things can’t mark any of them', async () => {
   expect((await justMe('items', tea, true, sam)).statusCode).toBe(403);
 });
 
+test('someone who can only use things can change and remove what only they see, and nothing else', async () => {
+  const [tea, bins] = [await track('Tea'), await routine('Bins')];
+  const oil = await track('Lantern oil', sam, { justMe: true });
+  const filling = await routine('Lantern filling', sam, { justMe: true });
+  const { people = [] } = await everything();
+  const samId = people.find(({ name }) => name === 'Sam')?.id;
+  await call('PUT', `/people/${samId}/can-change`, alex, { value: false });
+  const before = await everything();
+  const refused = async (...given: Parameters<typeof call>) => {
+    const reply = await call(...given);
+    expect([reply.statusCode, reply.json().error], given[1]).toEqual([403, 'cannot_change']);
+  };
+  const fix = (about: string, what: object, id = uuid()) =>
+    [`/fixes/${id}`, sam, { about, fix: what, ago: 0 }] as const;
+
+  // Set up, corrected, linked, taken away and brought back.
+  await ok('PUT', `/items/${oil}/lead-time`, sam, { days: 3, ago: 0 });
+  await ok('PUT', `/items/${oil}/answers/note`, sam, { value: 'Top shelf', ago: 0 });
+  await ok('PUT', `/routines/${filling}/once/2026-03-05`, sam, {
+    to: '2026-03-06',
+    parts: null,
+    ago: 0,
+  });
+  expect((await uses(filling, oil, sam)).statusCode).toBe(200);
+  const renamed = uuid();
+  await ok('PUT', ...fix(oil, { kind: 'rename', name: 'Lamp oil' }, renamed));
+  expect((await everything(sam)).items.map(({ name }) => name)).toContain('Lamp oil');
+  await ok('DELETE', `/fixes/${renamed}`, sam, { ago: 0 });
+  await ok('PUT', `/items/${oil}/removed`, sam, { ago: 0 });
+  expect(names(await everything(sam))).toEqual(['Bins', 'Lantern filling', 'Tea']);
+  await ok('PUT', ...fix(oil, { kind: 'bringBack' }));
+  await ok('PUT', `/routines/${filling}/removed`, sam, { ago: 0 });
+  await ok('DELETE', `/routines/${filling}/removed`, sam);
+  expect((await everything(sam)).items.find(({ id }) => id === oil)).toMatchObject({
+    leadDays: 3,
+    note: 'Top shelf',
+  });
+
+  // Showing it to everyone, or adding anything, is for someone who can change things.
+  for (const [what, id] of [
+    ['items', oil],
+    ['routines', filling],
+  ] as const) {
+    const reply = await justMe(what, id, false, sam);
+    expect(reply.statusCode).toBe(403);
+  }
+  // Whatever of theirs is named with it.
+  const naming = { justMe: true, also: oil, ago: 0 };
+  await refused('POST', '/tracked', sam, { id: uuid(), name: 'Ribbon', ...naming });
+  await refused('POST', '/tracked', sam, { id: uuid(), name: oil, ago: 0 });
+  await refused('POST', '/routines', sam, { id: uuid(), name: 'Ribbon', ...naming });
+  await refused('PUT', `/items/${tea}/lead-time`, sam, { days: 3, also: oil, ago: 0 });
+  await refused('PUT', `/items/${tea}/removed`, sam, { ago: 0 });
+  await refused('PUT', `/items/${uuid()}/lead-time`, sam, { days: 3, also: oil, ago: 0 });
+  await refused('PUT', `/routines/${bins}/note`, sam, { value: oil, ago: 0 });
+  await refused('PUT', ...fix(tea, { kind: 'rename', name: 'Lantern tea' }));
+  expect((await uses(filling, tea, sam)).statusCode).toBe(403);
+  expect((await uses(bins, oil, sam)).statusCode).toBe(403);
+  expect(await everything()).toEqual(before);
+  expect(names(await everything(sam))).toEqual(['Bins', 'Lantern filling', 'Lantern oil', 'Tea']);
+  // Alex, who can change things, still can't tell it is there.
+  expect((await call('PUT', `/items/${oil}/removed`, alex, { ago: 0 })).statusCode).toBe(404);
+});
+
 test('the phone works out the same as the server', async () => {
   const [bins, tea] = [await routine('Bins'), await track('Tea')];
   await uses(bins, tea);
