@@ -501,6 +501,8 @@ export const migrations: readonly string[] = [
   `
   ALTER TABLE household_person ADD COLUMN hears_given INTEGER NOT NULL DEFAULT 1;
   ALTER TABLE household_person ADD COLUMN hears_dealt INTEGER NOT NULL DEFAULT 1;
+  -- Nothing from before then is news to them.
+  ALTER TABLE household_person ADD COLUMN watching_since TEXT;
   -- What is theirs ('given'), or would matter to them if someone else dealt with it ('dealt').
   CREATE TABLE watched (
     person_id TEXT NOT NULL REFERENCES person (id),
@@ -511,12 +513,14 @@ export const migrations: readonly string[] = [
     routine_id TEXT REFERENCES routine (id),
     -- The day a Routine is for. '' if it doesn't matter.
     on_date TEXT NOT NULL,
-    -- What is no longer news: a list.
+    -- What is no longer news, and when each was done.
     known TEXT NOT NULL,
     -- What is, until they are told, with who did it and when Orbit first saw it.
     act TEXT,
     act_by TEXT REFERENCES person (id),
-    seen_at TEXT
+    seen_at TEXT,
+    -- When it stopped being theirs, or mattering. Kept a while, as what was done before then can come late.
+    ended_at TEXT
   ) STRICT;
   CREATE UNIQUE INDEX watched_once
     ON watched (person_id, household_id, kind, coalesce(item_id, routine_id), on_date);
@@ -530,7 +534,7 @@ export const migrations: readonly string[] = [
     act TEXT NOT NULL
   ) STRICT;
   CREATE INDEX reminder_about_reminder ON reminder_about (reminder_id);
-  -- 1 if what took its place on that device said that it had been done.
-  ALTER TABLE reminder_device ADD COLUMN told_done INTEGER NOT NULL DEFAULT 0;
+  -- The Done that what took its place on that device told of.
+  ALTER TABLE reminder_device ADD COLUMN told_done TEXT REFERENCES routine_done (id);
   `,
 ];

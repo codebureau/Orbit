@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { dealtWith, givenTo, type How } from '../src/others.ts';
+import type { Item } from '../src/api.ts';
+import { dealtWith, givenTo, type How, itemMatters } from '../src/others.ts';
 
 const did = (how: How, ...names: string[]) => names.map((name) => ({ name, how }));
 
@@ -42,4 +43,37 @@ test('what was given says which are just this once', () => {
     title: 'Sam gave you 4 things',
     body: 'Tea, Soap, Foil and Twine.',
   });
+});
+
+test('having been nudged about something counts only while it needs someone', () => {
+  const people = [
+    { id: 'alex', name: 'Alex' },
+    { id: 'sam', name: 'Sam' },
+  ];
+  const tea: Item = {
+    id: 'tea',
+    name: 'Tea',
+    leadDays: 3,
+    usualDays: 7,
+    kind: 'buy',
+    orderLasts: null,
+    pack: null,
+    packs: null,
+    supply: null,
+    low: null,
+    order: null,
+    assigned: 'sam',
+  };
+  const matters = (item: Item, asked: string[]) =>
+    itemMatters(
+      item,
+      { items: [item], routines: [], people },
+      'alex',
+      '2026-03-02',
+      new Set(asked),
+    );
+  const low = { ...tea, low: { id: 'low', noticedOn: '2026-03-01', lastsDays: 7 } };
+  expect(matters(low, ['tea'])).toBe(true);
+  expect(matters(low, [])).toBe(false);
+  expect(matters(tea, ['tea'])).toBe(false);
 });

@@ -19,6 +19,9 @@ import { type Home, SEEN } from './seen.ts';
 
 // Telling someone what others did for them, and gave them (ADR-0011).
 
+/** One they were nudged about longer ago than this isn't on their mind. */
+const NUDGED_MS = 14 * 24 * 60 * 60 * 1000;
+
 export type FromOthers = 'given' | 'dealt';
 
 /** An Item, or a Routine and the day it is for. */
@@ -35,6 +38,8 @@ interface Act extends Thing {
 }
 interface Done extends Act {
   how: 'ordered' | 'got' | 'did';
+  /** Who else said that they did the same. */
+  too: string[];
 }
 /** One thing to be told of. */
 export interface About extends Thing {
@@ -53,18 +58,26 @@ const thingOf = (row: Row): Thing => ({
 export function lately(db: Db, householdId: string, now: Date): Done[] {
   return db
     .prepare(
-      `SELECT * FROM (
+      `SELECT *, (SELECT json_group_array(said_by) FROM same_as
+           WHERE real_id = also AND withdrawn = 0 AND said_by IS NOT NULL) AS too
+       FROM (
          SELECT 'ordered ' || item_order.id AS key, item_id, NULL AS routine_id, '' AS on_date,
-           ordered_at AS at, ordered_by AS by, 'ordered' AS how, 0 AS nth
+           ordered_at AS at,
+           -- Whoever took theirs back no longer did.
+           CASE WHEN given_up = 0 THEN ordered_by ELSE (SELECT said_by FROM same_as
+             WHERE real_id = item_order.id AND withdrawn = 0 ORDER BY id LIMIT 1) END AS by,
+           'ordered' AS how, 0 AS nth, item_order.id AS also
            FROM item_order JOIN item ON item.id = item_id
            WHERE household_id = ?1 AND undone_at IS NULL AND got = 0 AND ordered_at > ?2
-         UNION ALL SELECT 'got ' || item_order.id, item_id, NULL, '', arrived_at, arrived_by, 'got', 1
+         UNION ALL SELECT 'got ' || item_order.id || ' ' || arrived_at, item_id, NULL, '', arrived_at,
+           -- The same of what was On its way may only have been ordering it.
+           arrived_by, 'got', 1, iif(got = 1, item_order.id, NULL)
            FROM item_order JOIN item ON item.id = item_id
            WHERE household_id = ?1 AND undone_at IS NULL AND arrived_at > ?2
-         UNION ALL SELECT 'did ' || routine_done.id, NULL, routine_id, on_date, done_at, done_by, 'did', 1
+         UNION ALL SELECT 'did ' || routine_done.id, NULL, routine_id, on_date, done_at, done_by, 'did', 1, NULL
            FROM routine_done JOIN routine ON routine.id = routine_id
            WHERE household_id = ?1 AND undone_at IS NULL AND done_at > ?2)
-       WHERE by IS NOT NULL ORDER BY at, nth`,
+       WHERE by IS NOT NULL ORDER BY at, nth, key`,
     )
     .all(householdId, new Date(now.getTime() - NEWS_MS).toISOString())
     .map((row) => ({
@@ -73,6 +86,7 @@ export function lately(db: Db, householdId: string, now: Date): Done[] {
       at: String(row.at),
       by: String(row.by),
       how: row.how as Done['how'],
+      too: JSON.parse(String(row.too)),
     }));
 }
 
@@ -82,7 +96,7 @@ function newsOf(thing: Thing, acts: Done[], personId: string): Done | undefined 
   // A Routine they did as well is no news to them.
   if (thing.routineId && about.some(({ by }) => by === personId)) return undefined;
   const last = about.at(-1);
-  return last?.by === personId ? undefined : last;
+  return last?.by === personId || last?.too.includes(personId) ? undefined : last;
 }
 
 /** What is this Person's now because it was said to be, and who said so. */
@@ -145,10 +159,10 @@ function mattersTo(db: Db, all: Everything, personId: string, home: Home, now: D
              WHERE real_id = running_low.id AND said_by = ?1 AND withdrawn = 0))
          UNION SELECT item_id FROM reminder WHERE person_id = ?1 AND household_id = ?2 AND kind = 'nudge'
            AND EXISTS (SELECT 1 FROM reminder_device WHERE reminder_id = reminder.id)
-           AND due_at > coalesce((SELECT max(arrived_at) FROM item_order
+           AND due_at > ?3 AND due_at > coalesce((SELECT max(arrived_at) FROM item_order
              WHERE item_id = reminder.item_id AND undone_at IS NULL), '')`,
       )
-      .all(personId, home.id)
+      .all(personId, home.id, new Date(now.getTime() - NUDGED_MS).toISOString())
       .map(({ item_id }) => String(item_id)),
   );
   const told = db
@@ -178,6 +192,40 @@ function mattersTo(db: Db, all: Everything, personId: string, home: Home, now: D
   ];
 }
 
+/** Whether there is anything to tell about one thing, as it was last noted. */
+interface Noted {
+  known: Record<string, string>;
+  act: string | null;
+  by: string | null;
+  seenAt: string | null;
+  endedAt: string | null;
+}
+
+const notedIn = (row: Row | undefined): Noted | undefined =>
+  row && {
+    known: JSON.parse(String(row.known)),
+    act: text(row.act),
+    by: text(row.act_by),
+    seenAt: text(row.seen_at),
+    endedAt: text(row.ended_at),
+  };
+const text = (value: unknown) => (value === null ? null : String(value));
+
+/** From when what others do is news to this Person: when it was first asked. */
+function watchingSince(db: Db, personId: string, householdId: string, now: Date): string {
+  const own = [personId, householdId] as const;
+  const row = db
+    .prepare(
+      'SELECT watching_since AS at FROM household_person WHERE person_id = ? AND household_id = ?',
+    )
+    .get(...own);
+  if (row?.at) return String(row.at);
+  db.prepare(
+    'UPDATE household_person SET watching_since = ? WHERE person_id = ? AND household_id = ?',
+  ).run(now.toISOString(), ...own);
+  return now.toISOString();
+}
+
 /**
  * Notes what matters to a Person, and what someone else has since done about it or given them. Nothing
  * recorded before it was noted counts, so an update never announces what is long done. `tell` is called
@@ -192,67 +240,95 @@ export function watchOthers(
   tell: (kind: FromOthers, by: string, at: string, about: About[]) => void,
 ): void {
   const personId = home.viewer;
-  // Nobody else to do anything.
-  if ((all.people?.length ?? 0) < 2) return;
-  const gifts = new Map(giftsOf(db, all, personId, home, now).map((gift) => [same(gift), gift]));
-  const matters = new Map(mattersTo(db, all, personId, home, now).map((one) => [same(one), one]));
+  const isOld = (at: string) => now.getTime() - Date.parse(at) >= NEWS_MS;
   transaction(db, () => {
+    const since = watchingSince(db, personId, home.id, now);
     const rows = db
       .prepare('SELECT rowid, * FROM watched WHERE person_id = ? AND household_id = ?')
       .all(personId, home.id);
+    // Nobody else to do anything, unless they did it just before they left.
+    const alone = (all.people?.length ?? 0) < 2;
+    if (alone && rows.length === 0) return;
+    const byThing = (things: Thing[]) => new Map(things.map((one) => [same(one), one]));
+    const gifts = alone ? [] : giftsOf(db, all, personId, home, now);
+    const matters = byThing(alone ? [] : mattersTo(db, all, personId, home, now));
+    const actsOn = (thing: Thing) => acts.filter((act) => same(act) === same(thing));
     const kept = (kind: FromOthers) =>
       new Map(rows.filter((row) => row.kind === kind).map((row) => [same(thingOf(row)), row]));
-    const drop = (row: Row) =>
-      db.prepare('DELETE FROM watched WHERE rowid = ?').run(Number(row.rowid));
-    const note = (kind: FromOthers, thing: Thing, known: string[], news?: Act) =>
-      db
-        .prepare(
-          `INSERT INTO watched (person_id, household_id, kind, item_id, routine_id, on_date, known, act, act_by, seen_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          personId,
-          home.id,
-          kind,
-          thing.itemId,
-          thing.routineId,
-          thing.on,
-          JSON.stringify(known),
-          news?.key ?? null,
-          news?.by ?? null,
-          news ? now.toISOString() : null,
-        );
-    /** Only when something has changed, as this is asked every few seconds. */
-    const change = (row: Row, known: string[], news?: Act) => {
-      const [was, is] = [row.known, JSON.stringify(known)];
-      if (was === is && row.act === (news?.key ?? null)) return;
-      const seenAt = !news ? null : row.act === news.key ? String(row.seen_at) : now.toISOString();
+
+    /** Writes only what has changed, as this is asked every few seconds. */
+    const note = (
+      kind: FromOthers,
+      thing: Thing,
+      row: Row | undefined,
+      { news, known, ends }: { news?: Act; known: Act[]; ends: boolean },
+    ) => {
+      const was = notedIn(row);
+      const still = Object.entries(was?.known ?? {}).concat(known.map(({ key, at }) => [key, at]));
+      const is: Noted = {
+        // What is older can't come back as news.
+        known: Object.fromEntries(still.filter(([, at]) => !isOld(at))),
+        act: news?.key ?? null,
+        by: news?.by ?? null,
+        seenAt: !news ? null : was?.act === news.key ? was.seenAt : now.toISOString(),
+        endedAt: ends ? (was?.endedAt ?? now.toISOString()) : null,
+      };
+      if (JSON.stringify(was) === JSON.stringify(is)) return;
+      const values = [JSON.stringify(is.known), is.act, is.by, is.seenAt, is.endedAt];
+      if (row) {
+        db.prepare(
+          'UPDATE watched SET known = ?, act = ?, act_by = ?, seen_at = ?, ended_at = ? WHERE rowid = ?',
+        ).run(...values, Number(row.rowid));
+        return;
+      }
       db.prepare(
-        'UPDATE watched SET known = ?, act = ?, act_by = ?, seen_at = ? WHERE rowid = ?',
-      ).run(is, news?.key ?? null, news?.by ?? null, seenAt, Number(row.rowid));
+        `INSERT INTO watched (known, act, act_by, seen_at, ended_at,
+           person_id, household_id, kind, item_id, routine_id, on_date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(...values, personId, home.id, kind, thing.itemId, thing.routineId, thing.on);
     };
 
     const given = kept('given');
-    const isNews = ({ by, at }: Act) => by !== personId && now.getTime() - Date.parse(at) < NEWS_MS;
-    for (const [key, gift] of gifts) {
-      const row = given.get(key);
-      if (!row) note('given', gift, [gift.key], isNews(gift) ? gift : undefined);
-      // It was theirs already, so only what is yet to be told can change.
-      else change(row, [gift.key], row.act !== null && isNews(gift) ? gift : undefined);
+    const isTheirs = (id: string) => given.get(`${id} `)?.ended_at === null;
+    /** What is linked is theirs with it, so it was theirs already. */
+    const hadLinked = ({ itemId, routineId }: Thing) => {
+      const thing = [...all.items, ...all.routines].find(({ id }) => id === (itemId ?? routineId));
+      return (
+        thing !== undefined && linked(thing, all).some(({ id }) => id !== thing.id && isTheirs(id))
+      );
+    };
+    for (const gift of gifts) {
+      const row = given.get(same(gift));
+      const was = notedIn(row);
+      const theirs = was?.endedAt === null;
+      // If it was theirs already, saying so again is no news, but may change what is yet to be told.
+      const fresh = theirs ? was.act !== null : !was?.known[gift.key] && !hadLinked(gift);
+      const news = fresh && gift.by !== personId && gift.at > since && !isOld(gift.at);
+      note('given', gift, row, {
+        ends: false,
+        ...(news ? { news: gift, known: [] } : { known: [gift] }),
+      });
     }
-    for (const [key, row] of given) if (!gifts.has(key)) drop(row);
+    const mine = byThing(gifts);
+    for (const [key, row] of given) {
+      if (!mine.has(key)) note('given', thingOf(row), row, { known: [], ends: true });
+    }
 
     const dealt = kept('dealt');
-    const keysOf = (thing: Thing) =>
-      acts.filter((act) => same(act) === same(thing)).map((act) => act.key);
-    for (const [key, thing] of matters) if (!dealt.has(key)) note('dealt', thing, keysOf(thing));
-    for (const [key, row] of dealt) {
-      const thing = thingOf(row);
-      const known: string[] = JSON.parse(String(row.known));
-      const news = newsOf(thing, acts, personId);
-      if (news && !known.includes(news.key)) change(row, known, news);
-      else if (matters.has(key)) change(row, [...new Set([...known, ...keysOf(thing)])].sort());
-      else drop(row);
+    for (const [key, thing] of new Map([
+      ...matters,
+      ...[...dealt].map(([key, row]) => [key, thingOf(row)] as const),
+    ])) {
+      const row = dealt.get(key);
+      const was = notedIn(row);
+      const act = newsOf(thing, acts, personId);
+      const mattered = was && (was.endedAt === null || (act && act.at <= was.endedAt));
+      const news = act && mattered && !was.known[act.key] ? act : undefined;
+      const ends = !matters.has(key);
+      note('dealt', thing, row, {
+        ends,
+        ...(news ? { news, known: [] } : { known: actsOn(thing) }),
+      });
     }
 
     const waiting = db
@@ -269,20 +345,25 @@ export function watchOthers(
         // They may be doing more, or about to undo it.
         if (age(theirs.at(-1)) < SETTLE_MS && age(theirs[0]) < MOST_WAIT_MS) continue;
         const ready = theirs.filter((row) => age(row) >= SETTLE_MS);
-        const keys = new Set(ready.map((row) => String(row.act)));
-        const at = (kind === 'given' ? [...gifts.values()] : acts)
-          .filter(({ key }) => keys.has(key))
+        const about = ready.map((row) => ({ ...thingOf(row), key: String(row.act) }));
+        const known = (thing: Thing) =>
+          kind === 'dealt' ? actsOn(thing) : gifts.filter((gift) => same(gift) === same(thing));
+        const at = about
+          .flatMap((one) => known(one).filter(({ key }) => key === one.key))
           .map((act) => act.at)
           .sort()
           .at(-1);
-        const about = ready.map((row) => ({ ...thingOf(row), key: String(row.act) }));
         if (at) tell(kind, by, at, about);
         for (const row of ready) {
-          const known: string[] = JSON.parse(String(row.known));
-          change(row, [...new Set([...known, ...(kind === 'dealt' ? keysOf(thingOf(row)) : [])])]);
+          const thing = thingOf(row);
+          note(kind, thing, row, { known: known(thing), ends: row.ended_at !== null });
         }
       }
     }
+    db.prepare(
+      `DELETE FROM watched
+       WHERE person_id = ? AND household_id = ? AND act IS NULL AND ended_at <= ?`,
+    ).run(personId, home.id, new Date(now.getTime() - NEWS_MS).toISOString());
   });
 }
 
@@ -299,7 +380,7 @@ export function fromOthers(
   all: Everything,
   home: Home,
   now: Date,
-  replaced: (thing: Thing) => boolean,
+  replaced: (one: About) => boolean,
   told: (thing: Thing, since: string) => boolean,
 ): Message | undefined {
   const { name } = db.prepare('SELECT name FROM person WHERE id = ?').get(by) ?? {};
@@ -329,7 +410,7 @@ export function fromOthers(
   const acts = lately(db, home.id, now);
   const things = about.flatMap((one) => {
     const act = newsOf(one, acts, home.viewer);
-    if (act?.key !== one.key || replaced(one)) return [];
+    if (act?.key !== one.key || act.by !== by || replaced(one)) return [];
     // A One-off that has been done is no longer among everything.
     const [table, id] = one.itemId ? ['item', one.itemId] : ['routine', one.routineId];
     const thing = db

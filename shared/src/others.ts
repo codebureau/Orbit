@@ -35,8 +35,9 @@ export function itemMatters(
   const person = assignedTo(item, all);
   if (person?.id === personId) return true;
   if (item.order) return !person && onItsWay({ ...item, order: item.order }, today).late;
-  if (asked.has(item.id)) return true;
-  return !person && (item.low !== null || attention(item, today)?.soon === true);
+  const advice = attention(item, today);
+  if (asked.has(item.id) && (item.low || advice)) return true;
+  return !person && (item.low !== null || advice?.soon === true);
 }
 
 /** The same for a Routine: the days it is for. `told` has the days everyone was told it wasn't done. */

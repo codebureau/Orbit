@@ -68,6 +68,9 @@ beforeEach(async () => {
       300,
     );
   }
+  // From here on, what others do is news.
+  await at('2026-03-02', '06:59');
+  clock = sydney('2026-03-02', '07:00');
 });
 
 afterEach(async () => {
@@ -418,7 +421,12 @@ test('after an update, nothing done or given before it is told', async () => {
   const [tea, soap] = [await lowBySam('Tea'), await tracked('Soap')];
   await got(tea);
   await assignItem(soap, ids.alex, sam);
-  expect(await by('2026-03-02', '13:00', 5)).toEqual([]);
+  // As it is just after one.
+  db.exec('DELETE FROM watched; UPDATE household_person SET watching_since = NULL');
+  expect(await by('2026-03-02', '08:00', 5)).toEqual(
+    sent.map(({ to, push }) => `${to}: ${push.title}`),
+  );
+  expect(told('alex').join()).not.toMatch(/Sam /);
 });
 
 test('if the phone can’t be reached at once, it still comes, once', async () => {
@@ -480,4 +488,137 @@ test('what was done before it became yours isn’t told', async () => {
   await got(id);
   await assignItem(id, ids.alex, alex);
   expect(await by('2026-03-02', '09:00', 5)).toEqual([]);
+});
+
+/** What Alex is told, without what the morning brings. */
+const alexHears = async (...given: Parameters<typeof by>) =>
+  (await by(...given)).filter((one) => /^alex: (Sam|Kim) /.test(one));
+const DAY = '2026-03-02';
+
+test('what comes back to you is not given again', async () => {
+  const [tea, routine] = [await tracked('Tea'), await bins(null)];
+  await assignItem(tea, ids.alex, sam);
+  await ok('PUT', `/routines/${routine}/assigned/2026-03-05`, sam, { value: ids.alex, ago: 0 });
+  expect(await alexHears(DAY, '09:00', 5)).toHaveLength(1);
+  // Handed over and taken back, done and undone, removed and brought back.
+  await answer(tea, 'assignedOnce', ids.sam);
+  const doneId = await did(routine, '2026-03-05', alex);
+  await at(DAY, '09:10');
+  await answer(tea, 'assignedOnce', null);
+  await ok('DELETE', `/routine-done/${doneId}`, alex, { ago: 0 });
+  expect(await alexHears(DAY, '09:11', 5)).toEqual([]);
+  await ok('PUT', `/routines/${routine}/removed`, alex, { ago: 0 });
+  await at(DAY, '09:20');
+  await ok('DELETE', `/routines/${routine}/removed`, alex);
+  expect(await alexHears(DAY, '09:21', 5)).toEqual([]);
+});
+
+test('what you also said you did is no news', async () => {
+  const [tea, soap] = [await lowBySam('Tea'), await lowBySam('Soap')];
+  await at(DAY, '09:00');
+  await order(tea);
+  const lowId = (await everything()).items.find(({ id }) => id === soap)?.low?.id;
+  await ok('PUT', `/running-low/${lowId}/got-it`, sam, { id: uuid(), ago: 0 });
+  await at(DAY, '09:01');
+  await order(tea, alex, 40);
+  await ok('PUT', `/running-low/${lowId}/got-it`, alex, { id: uuid(), ago: 40 });
+  expect(await alexHears(DAY, '09:02', 5)).toEqual([]);
+});
+
+test('an arrival said by mistake doesn’t hide the real one', async () => {
+  const id = await tracked('Tea');
+  await assignItem(id, ids.alex);
+  await at(DAY, '09:00');
+  const orderId = await order(id);
+  await by(DAY, '09:01', 4);
+  const arrived = () => ok('PUT', `/orders/${orderId}/arrived`, sam, { daysAgo: 0, ago: 0 });
+  await arrived();
+  expect(await alexHears(DAY, '09:10', 4)).toEqual(['alex: Sam got Tea']);
+  await ok('DELETE', `/orders/${orderId}/arrived`, sam, { ago: 0 });
+  await by(DAY, '09:20', 4);
+  await arrived();
+  expect(await alexHears(DAY, '09:30', 4)).toEqual(['alex: Sam got Tea']);
+});
+
+test('taken back, and then kept after all, is told once', async () => {
+  const id = await lowBySam('Tea');
+  await at(DAY, '09:00');
+  const orderId = await order(id);
+  expect(await alexHears(DAY, '09:01', 4)).toEqual(['alex: Sam ordered Tea']);
+  await ok('DELETE', `/orders/${orderId}`, sam, { everyone: false, ago: 0 });
+  await at(DAY, '09:10');
+  await ok('PUT', `/orders/${orderId}/kept`, sam, { ago: 0 });
+  expect(await alexHears(DAY, '09:11', 5)).toEqual([]);
+});
+
+test('if one of two takes theirs back, the other is named', async () => {
+  const kim = await joins('Kim');
+  const id = await lowBySam('Tea');
+  await at(DAY, '09:00');
+  const orderId = await order(id);
+  await order(id, kim);
+  await at(DAY, '09:01');
+  await ok('DELETE', `/orders/${orderId}`, sam, { everyone: false, ago: 0 });
+  expect(await alexHears(DAY, '09:02', 5)).toEqual(['alex: Kim ordered Tea']);
+});
+
+test('given just before its reminder, the reminder is enough', async () => {
+  const id = await bins();
+  await at('2026-03-04', '18:57');
+  clock = sydney('2026-03-04', '18:58');
+  await assign(id, ids.alex, sam);
+  await at('2026-03-04', '18:58');
+  expect(await by('2026-03-04', '18:59', 6)).toEqual(['alex: Bins: tomorrow']);
+});
+
+test('done before its Cut-off but heard of after it is told', async () => {
+  const id = await bins(null);
+  await assign(id, ids.alex);
+  await by('2026-03-05', '09:58', 4);
+  await did(id, '2026-03-05', sam, 15 * 60);
+  expect(await alexHears('2026-03-05', '10:03', 5)).toEqual(['alex: Sam did Bins']);
+});
+
+test('what someone did just before they left is still told', async () => {
+  const id = await lowBySam('Tea');
+  await at(DAY, '09:00');
+  await got(id);
+  await at(DAY, '09:01');
+  await call('DELETE', `/people/${ids.sam}`, sam);
+  expect(await alexHears(DAY, '09:02', 5)).toEqual(['alex: Sam got Tea']);
+});
+
+test('once undone, someone else doing it is news, whatever the phone said before', async () => {
+  const kim = await joins('Kim');
+  const id = await bins();
+  await at('2026-03-04', '19:00');
+  const doneId = await did(id, '2026-03-05');
+  expect(await by('2026-03-04', '19:01', 5)).toContain('alex: Bins: done by Sam');
+  await ok('DELETE', `/routine-done/${doneId}`, sam, { ago: 0 });
+  await at('2026-03-04', '19:10');
+  await did(id, '2026-03-05', kim);
+  expect(await alexHears('2026-03-04', '19:11', 5)).toEqual(['alex: Kim did Bins']);
+});
+
+test('one linked with what is yours already isn’t given', async () => {
+  const [item, routine] = [await tracked('Lantern oil'), await bins(null, 'Lantern filling')];
+  const portion = { version: uuid(), name: null, itemId: item, halves: 2, ago: 0 };
+  await ok('PUT', `/routines/${routine}/portions/${uuid()}`, alex, portion);
+  await assign(routine, ids.alex);
+  await at(DAY, '09:00');
+  await assignItem(item, ids.alex, sam);
+  expect(await alexHears(DAY, '09:01', 5)).toEqual([]);
+});
+
+test('a nudge isn’t held on to once it has been dealt with', async () => {
+  const id = await low('Foil');
+  await assignItem(id, ids.sam, sam);
+  db.prepare('UPDATE running_low SET reported_by = ? WHERE item_id = ?').run(ids.sam, id);
+  await at('2026-03-06', '18:00');
+  await got(id, sam, 3600);
+  await by('2026-03-06', '18:01', 5);
+  await got(id, sam, 0);
+  expect(await alexHears('2026-03-10', '09:00', 5)).toEqual([]);
+  await got(id);
+  expect(await alexHears('2026-03-10', '09:10', 5)).toEqual([]);
 });

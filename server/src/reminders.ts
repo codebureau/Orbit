@@ -388,13 +388,13 @@ function sayFromOthers(
   const replaced = db.prepare(
     `SELECT 1 FROM reminder JOIN reminder_device ON reminder_id = reminder.id
      WHERE person_id = ? AND device_id = ? AND routine_id = ? AND on_date = ?
-       AND sent_at IS NOT NULL AND (told_done = 1 OR gone_at IS NULL)`,
+       AND sent_at IS NOT NULL AND ('did ' || told_done = ? OR gone_at IS NULL)`,
   );
-  // That was enough to know it is theirs.
+  // That is enough to know it is theirs, even if it is only now being sent.
   const reminded = db.prepare(
     `SELECT 1 FROM reminder JOIN reminder_device ON reminder_id = reminder.id
      WHERE person_id = ? AND device_id = ? AND coalesce(item_id, routine_id) = ? AND due_at > ?
-       AND about_person IS NULL AND sent_at IS NOT NULL`,
+       AND about_person IS NULL AND (sent_at IS NULL OR gone_at IS NOT sent_at)`,
   );
   const [person, device] = [home.viewer, String(row.device_id)];
   return fromOthers(
@@ -405,7 +405,8 @@ function sayFromOthers(
     all,
     home,
     now,
-    ({ routineId, on }) => Boolean(routineId && replaced.get(person, device, routineId, on)),
+    ({ routineId, on, key }) =>
+      Boolean(routineId && replaced.get(person, device, routineId, on, key)),
     ({ itemId, routineId }, since) =>
       reminded.get(person, device, itemId ?? routineId, since) !== undefined,
   );
@@ -571,7 +572,7 @@ export async function clearReminders(db: Db, clock: () => Date, send: Send): Pro
       const time = clockIn(household.timeZone, now);
       const by = routine && whoElseDid(db, routine.id, String(row.on_date), household.viewer);
       const message = routine
-        ? (noLongerNeeded(routine, String(row.on_date), time, by) ??
+        ? (noLongerNeeded(routine, String(row.on_date), time, by && String(by.name)) ??
           (other && takenOn(routine.name, other.name)))
         : // Not by name if they can't see it now, as it may have a new one.
           notDue(row.only_for === null || row.only_for === row.person_id ? String(row.name) : '');
@@ -595,26 +596,25 @@ export async function clearReminders(db: Db, clock: () => Date, send: Send): Pro
       if (outcome === 'failed') return;
       if (outcome === 'gone') forgetPhone(db, device, String(row.endpoint));
       isGone(db, String(row.id), device, now);
-      if (routine?.done.includes(on)) {
+      if (by) {
         db.prepare(
-          'UPDATE reminder_device SET told_done = 1 WHERE reminder_id = ? AND device_id = ?',
-        ).run(String(row.id), device);
+          'UPDATE reminder_device SET told_done = ? WHERE reminder_id = ? AND device_id = ?',
+        ).run(String(by.id), String(row.id), device);
       }
       if (other) undecide(db, row);
     }),
   );
 }
 
-/** Whoever did it, unless this Person did too. */
-function whoElseDid(db: Db, routineId: string, on: string, personId: string): string | undefined {
+/** The latest to have done it, and who, unless this Person did too. */
+function whoElseDid(db: Db, routineId: string, on: string, personId: string): Row | undefined {
   const did = db
     .prepare(
-      `SELECT person.id, name FROM routine_done JOIN person ON person.id = done_by
-       WHERE routine_id = ? AND on_date = ? AND undone_at IS NULL ORDER BY done_at DESC`,
+      `SELECT routine_done.id, done_by, name FROM routine_done JOIN person ON person.id = done_by
+       WHERE routine_id = ? AND on_date = ? AND undone_at IS NULL ORDER BY done_at DESC, routine_done.id DESC`,
     )
     .all(routineId, on);
-  if (did.some(({ id }) => id === personId)) return undefined;
-  return did[0] && String(did[0].name);
+  return did.some(({ done_by }) => done_by === personId) ? undefined : did[0];
 }
 
 /** Other parts are due than it says. The same reminder again, so the phone replaces it silently. */
