@@ -163,6 +163,7 @@ function sendRoutineChange(send: Sending, change: RoutineChange, ago: number) {
         id: change.routineId,
         name: change.name,
         justMe: change.justMe,
+        insteadOf: change.insteadOf,
         ago,
       });
     case 'setPart': {

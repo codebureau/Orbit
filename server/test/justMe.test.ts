@@ -643,6 +643,58 @@ test('someone who can only use things can change and remove what only they see, 
   expect((await call('PUT', `/items/${oil}/removed`, alex, { ago: 0 })).statusCode).toBe(404);
 });
 
+test('someone who can only use things can’t change what everyone sees by moving a day of their own', async () => {
+  const [litter, litterDay, own] = [
+    await track('Cat litter'),
+    await routine('Litter day', sam),
+    await routine('Lantern filling', sam, { justMe: true }),
+  ];
+  await ok('POST', `/items/${litter}/count`, alex, { id: uuid(), halves: 40, ago: 0 });
+  const portion = uuid();
+  await ok('PUT', `/routines/${litterDay}/portions/${portion}`, sam, {
+    version: uuid(),
+    name: null,
+    itemId: litter,
+    halves: 2,
+    ago: 0,
+  });
+  clock = sydney('2026-03-06', '09:00');
+  await ok('DELETE', `/routines/${litterDay}/portions/${portion}`, sam, { ago: 0 });
+  await ok('PUT', `/routines/${litterDay}/just-me`, sam, { value: true, ago: 0 });
+  const { people = [] } = await everything();
+  const samId = people.find(({ name }) => name === 'Sam')?.id;
+  await call('PUT', `/people/${samId}/can-change`, alex, { value: false });
+  const before = await everything();
+  const move = (id: string) =>
+    call('PUT', `/routines/${id}/once/2026-03-05`, sam, { to: '2026-03-07', parts: null, ago: 0 });
+  expect((await move(litterDay)).statusCode).toBe(403);
+  expect(await everything()).toEqual(before);
+  expect((await move(own)).statusCode).toBe(200);
+});
+
+test('an Item that turns out to be a Routine is only gone once that is there', async () => {
+  const oil = await track('Lantern oil', sam, { justMe: true });
+  const { people = [] } = await everything();
+  const samId = people.find(({ name }) => name === 'Sam')?.id;
+  const may = (value: boolean) => call('PUT', `/people/${samId}/can-change`, alex, { value });
+  await may(false);
+  const given = { id: uuid(), name: 'Lantern oil', justMe: true, insteadOf: oil, ago: 0 };
+  expect((await call('POST', '/routines', sam, given)).statusCode).toBe(403);
+  expect((await everything(sam)).items.map(({ id }) => id)).toEqual([oil]);
+  await may(true);
+  await ok('POST', '/routines', sam, given);
+  const now = await everything(sam);
+  expect([now.items, now.routines.map(({ id }) => id)]).toEqual([[], [given.id]]);
+  // Brought back since, and then sent again because the answer was lost.
+  await ok('DELETE', `/items/${oil}/removed`, sam);
+  await ok('POST', '/routines', sam, given);
+  expect((await everything(sam)).items.map(({ id }) => id)).toEqual([oil]);
+  // Nobody can be rid of what they can't see.
+  const theirs = { ...given, id: uuid(), name: 'Pond care', justMe: undefined };
+  expect((await call('POST', '/routines', alex, theirs)).statusCode).toBe(404);
+  expect((await everything(sam)).items).toHaveLength(1);
+});
+
 test('the phone works out the same as the server', async () => {
   const [bins, tea] = [await routine('Bins'), await track('Tea')];
   await uses(bins, tea);
@@ -671,5 +723,10 @@ test('the phone works out the same as the server', async () => {
   await both(
     { kind: 'addRoutine', routineId: compost, name: 'Compost', justMe: true },
     ok('POST', '/routines', alex, { id: compost, name: 'Compost', justMe: true, ago: 0 }),
+  );
+  const care = uuid();
+  await both(
+    { kind: 'addRoutine', routineId: care, name: 'Soap', insteadOf: shared },
+    ok('POST', '/routines', alex, { id: care, name: 'Soap', insteadOf: shared, ago: 0 }),
   );
 });

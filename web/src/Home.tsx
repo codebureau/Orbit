@@ -1393,12 +1393,12 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           onPhoto={(data) => changePhoto(shown, data)}
           onRoutine={() => {
             const routineId = crypto.randomUUID();
-            store.do({ kind: 'remove', itemId: shown.id });
             const { justMe } = shown;
             store.do({
               kind: 'addRoutine',
               routineId,
               name: shown.name,
+              insteadOf: shown.id,
               ...(justMe && { justMe }),
             });
             for (const kind of ['note', 'topic', 'assigned'] as const) {

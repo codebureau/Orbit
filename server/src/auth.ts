@@ -19,7 +19,7 @@ import {
   setUp,
   signedIn,
 } from './people.ts';
-import { idsIn, whoSees } from './seen.ts';
+import { idsIn, usedShared, whoSees } from './seen.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -36,6 +36,8 @@ declare module 'fastify' {
     use?: boolean;
     /** It decides who sees something, so it needs someone who can change things even for their own. */
     shares?: boolean;
+    /** It changes how much was used, so the same goes if that was of something others see. */
+    counts?: boolean;
   }
 }
 
@@ -103,9 +105,14 @@ export const body = (properties: Record<string, object>) => ({
 });
 
 /** For something new, which can be only for whoever adds it. */
-export const adding = (properties: Record<string, object>) => {
+export const adding = (
+  properties: Record<string, object>,
+  optional: Record<string, object> = {},
+) => {
   const { body: plain } = body(properties);
-  return { body: { ...plain, properties: { ...properties, justMe: { type: 'boolean' } } } };
+  return {
+    body: { ...plain, properties: { ...properties, ...optional, justMe: { type: 'boolean' } } },
+  };
 };
 
 /** A Household as one Person sees it, without what someone else marked Just me. */
@@ -180,7 +187,7 @@ export function registerAuth(
     request.household = householdsOf(db, person.id).find(({ id }) => id === household.id) ?? null;
     if (!request.household) return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
     const looking = request.method === 'GET' || request.method === 'HEAD';
-    const { use, shares } = request.routeOptions.config;
+    const { use, shares, counts } = request.routeOptions.config;
     const seers = whoSees(db, idsIn([request.params, request.query, request.body]));
     const onlyThey = (seen: typeof seers) =>
       seen.length > 0 && seen.every((id) => id === person.id);
@@ -189,7 +196,8 @@ export function registerAuth(
       !looking &&
       !shares &&
       onlyThey(seers) &&
-      (use || onlyThey(whoSees(db, idsIn(request.params))))
+      (use || onlyThey(whoSees(db, idsIn(request.params)))) &&
+      !(counts && usedShared(db, idsIn(request.params)))
     ) {
       request.household = { ...request.household, canChange: true };
     }

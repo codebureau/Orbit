@@ -13,6 +13,21 @@ import { partIfSeenApart } from './seen.ts';
 
 const HOUSE_ITEM = 'id = ? AND household_id = ?';
 
+/**
+ * Nothing recorded is lost. If it has been reported or ordered since, it stays. `own` is its id, then its
+ * Household's.
+ */
+export function removeItem(db: Db, own: string[], personId: string, at: Date): void {
+  const since = orJustAfter(at);
+  db.prepare(
+    `UPDATE item SET removed_at = ?, removed_by = ? WHERE ${HOUSE_ITEM} AND removed_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM running_low
+         WHERE item_id = item.id AND undone_at IS NULL AND reported_at > ?)
+       AND NOT EXISTS (SELECT 1 FROM item_order
+         WHERE item_id = item.id AND undone_at IS NULL AND ordered_at > ?)`,
+  ).run(at.toISOString(), personId, ...own, since, since);
+}
+
 /** Telling Orbit about an Item, one answer at a time, and removing one. */
 export function registerSetup(
   app: FastifyInstance,
@@ -121,22 +136,13 @@ export function registerSetup(
     },
   );
 
-  /** Nothing recorded is lost. If it has been reported or ordered since, it stays. */
   app.put<{ Params: { itemId: string }; Body: { ago: number } }>(
     `${base}/removed`,
     { schema: body({ ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const own = [meaning(request, request.params.itemId), household.id];
-      const at = before(request.body.ago);
-      const since = orJustAfter(at);
-      db.prepare(
-        `UPDATE item SET removed_at = ?, removed_by = ? WHERE ${HOUSE_ITEM} AND removed_at IS NULL
-           AND NOT EXISTS (SELECT 1 FROM running_low
-             WHERE item_id = item.id AND undone_at IS NULL AND reported_at > ?)
-           AND NOT EXISTS (SELECT 1 FROM item_order
-             WHERE item_id = item.id AND undone_at IS NULL AND ordered_at > ?)`,
-      ).run(at.toISOString(), person.id, ...own, since, since);
+      removeItem(db, own, person.id, before(request.body.ago));
       const known = db.prepare(`SELECT 1 FROM item WHERE ${HOUSE_ITEM}`).get(...own);
       return answer(request, reply, known !== undefined);
     },
