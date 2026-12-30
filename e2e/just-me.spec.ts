@@ -186,6 +186,20 @@ test('someone leaving can share what only they saw, and has the rest again if th
   await expect(ribbon).toHaveAttribute('aria-pressed', 'true');
   await sheet(phone).getByText('for 30 days, then deleted').scrollIntoViewIfNeeded();
   await phone.screenshot({ path: info.outputPath('leaving.png'), animations: 'disabled' });
+
+  // One that can't be is named, where it can be seen, and they are still here.
+  const taken = randomUUID();
+  await send(page, 'POST', '/tracked', { id: taken, name: 'Foil' });
+  await phone.addStyleTag({ content: 'html { font-size: 200% }' });
+  const foil = sheet(phone).getByRole('button', { name: 'Foil' });
+  await foil.click();
+  await sheet(phone).getByRole('button', { name: 'Leave', exact: true }).click();
+  const alert = sheet(phone).getByRole('alert');
+  await expect(alert).toContainText('something called Foil');
+  await expect(alert).toBeInViewport();
+  await phone.screenshot({ path: info.outputPath('leaving-large.png'), animations: 'disabled' });
+  await send(page, 'PUT', `/items/${taken}/removed`, {});
+  await foil.click();
   await sheet(phone).getByRole('button', { name: 'Leave', exact: true }).click();
   await expect(phone.getByRole('heading', { name: 'Sign in this device' })).toBeVisible();
 

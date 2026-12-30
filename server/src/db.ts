@@ -12,6 +12,8 @@ export function openDb(dataDir: string): Db {
   const db = new DatabaseSync(dataDir === ':memory:' ? dataDir : join(dataDir, 'orbit.sqlite'));
   try {
     db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+    // What is deleted is written over, not only forgotten about.
+    db.exec('PRAGMA secure_delete = ON');
     migrate(db);
     return db;
   } catch (error) {

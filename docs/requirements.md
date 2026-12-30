@@ -247,7 +247,10 @@ Agreed in ADR-0010, and built a part at a time.
   Backups made before then still hold it until they are cleared out.
 - Coming back takes an invitation in the same name, opened on a device that was theirs when they left.
   Otherwise whoever invites someone could use that name to read what they had marked Just me. On any other
-  device they join as someone new.
+  device they join as someone new. A device they signed out themselves no longer counts, nor do earlier ones
+  once they are back.
+- If what is deleted had used something everyone sees, the days it was done stay without saying what it was,
+  so that how much is left doesn't change.
 - Whoever removes someone is always told that anything kept as Just me will go, in the same words whether or
   not there is any.
 - The last Person who can invite people can't leave until someone else can.

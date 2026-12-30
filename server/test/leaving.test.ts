@@ -1,6 +1,10 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join as join_ } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { Everything } from '../../shared/src/api.ts';
+import { leftNow } from '../../shared/src/counting.ts';
 import { buildApp } from '../src/app.ts';
 import { type Db, openDb } from '../src/db.ts';
 import { forgetLeavers } from '../src/leavers.ts';
@@ -110,7 +114,7 @@ test('if any can’t be shared, none is, and they are still here', async () => {
   ];
   await track('Foil', alex);
   const reply = await leave(sam, [ribbon, foil]);
-  expect([reply.statusCode, reply.json()]).toEqual([400, { error: 'name_used' }]);
+  expect([reply.statusCode, reply.json()]).toEqual([400, { error: 'name_used', name: 'Foil' }]);
   expect(names(await everything())).toEqual(['Foil']);
   expect(names(await everything(sam))).toEqual(['Foil', 'Foil', 'Ribbon']);
   expect((await leave(sam, [uuid()])).statusCode).toBe(404);
@@ -173,6 +177,154 @@ test('a device they had signed out before they left is not enough', async () => 
   await call('DELETE', `/api/devices/${known.find(({ current }) => !current)?.id}`, sam);
   await remove(sam);
   expect(await idOf(await join('Sam', lost))).not.toBe(samId);
+});
+
+test('whoever sent an invitation can’t use it again to be who it brought back', async () => {
+  const samId = await idOf(sam);
+  await track('Ribbon', sam, { justMe: true });
+  await remove(sam);
+  const { code } = await ok('POST', '/invitations', alex, { name: 'Sam' });
+  const use = (before?: string) => call('POST', '/api/devices', before, { code });
+  const cookieOf = (reply: Awaited<ReturnType<typeof use>>) =>
+    String(reply.headers['set-cookie']).split(';')[0] ?? '';
+  // Sam's answer was lost, so nothing has been opened there.
+  const first = cookieOf(await use(sam));
+  for (const other of [undefined, alex]) expect((await use(other)).statusCode).toBe(403);
+  // Sam can try again.
+  const second = cookieOf(await use(sam));
+  expect((await call('GET', '/items', first)).statusCode).toBe(401);
+  expect(await idOf(second)).toBe(samId);
+  expect(names(await everything(second))).toEqual(['Ribbon']);
+  expect((await use(sam)).statusCode).toBe(403);
+});
+
+test('a lost answer at the end of the 30 days starts them again', async () => {
+  const samId = await idOf(sam);
+  await track('Ribbon', sam, { justMe: true });
+  await remove(sam);
+  days(29.5);
+  const { code } = await ok('POST', '/invitations', alex, { name: 'Sam' });
+  expect((await call('POST', '/api/devices', sam, { code })).statusCode).toBe(204);
+  days(0.75);
+  forgetLeavers(db, clock);
+  // The same code still works there, and so does a new one.
+  expect((await call('POST', '/api/devices', sam, { code })).statusCode).toBe(204);
+  const again = await ok('POST', '/invitations', alex, { name: 'Sam' });
+  forgetLeavers(db, clock);
+  const reply = await call('POST', '/api/devices', sam, { code: again.code });
+  const back = String(reply.headers['set-cookie']).split(';')[0] ?? '';
+  expect(await idOf(back)).toBe(samId);
+  expect(names(await everything(back))).toEqual(['Ribbon']);
+});
+
+test('once they are back, only the devices they have then can bring them back again', async () => {
+  const samId = await idOf(sam);
+  await track('Ribbon', sam, { justMe: true });
+  const { code } = (await call('POST', '/api/device-codes', sam, {})).json();
+  const reply = await call('POST', '/api/devices', undefined, { code });
+  const tablet = String(reply.headers['set-cookie']).split(';')[0] ?? '';
+  expect(await idOf(tablet)).toBe(samId);
+  await remove(sam);
+  const phone = await join('Sam', sam);
+  expect(await idOf(phone)).toBe(samId);
+  days(5);
+  await remove(phone);
+  const other = await join('Sam', tablet);
+  expect(await idOf(other)).not.toBe(samId);
+  await remove(other);
+  expect(await idOf(await join('Sam', phone))).toBe(samId);
+});
+
+test('a device they sign out after leaving, being somewhere else too, can’t bring them back', async () => {
+  const samId = await idOf(sam);
+  db.exec("INSERT INTO household VALUES ('other', 'Shed', 'UTC', '2026-03-02')");
+  db.prepare("INSERT INTO household_person (household_id, person_id) VALUES ('other', ?)").run(
+    samId,
+  );
+  const { code } = (await call('POST', '/api/device-codes', sam, {})).json();
+  const reply = await call('POST', '/api/devices', undefined, { code });
+  const lost = String(reply.headers['set-cookie']).split(';')[0] ?? '';
+  await call('GET', '/api/session', lost);
+  await remove(sam);
+  const known = (await call('GET', '/api/devices', sam)).json() as {
+    id: string;
+    current: boolean;
+  }[];
+  await call('DELETE', `/api/devices/${known.find(({ current }) => !current)?.id}`, sam);
+  expect(await idOf(await join('Sam', lost))).not.toBe(samId);
+});
+
+test('how much is left of what everyone sees stays the same when what used it is deleted', async () => {
+  const tea = await track('Tea', alex);
+  await ok('PUT', `/items/${tea}/answers/kind`, alex, { value: 'buy', ago: 0 });
+  const [filling, portion] = [uuid(), uuid()];
+  await ok('POST', '/routines', sam, { id: filling, name: 'Lantern filling', ago: 0 });
+  await ok('PUT', `/routines/${filling}/parts/${uuid()}`, sam, {
+    version: uuid(),
+    name: 'Lantern glass',
+    every: 1,
+    unit: 'day',
+    startsOn: '2026-03-02',
+    ago: 0,
+  });
+  await ok('PUT', `/routines/${filling}/portions/${portion}`, sam, {
+    version: uuid(),
+    name: 'Lantern oil',
+    itemId: tea,
+    halves: 2,
+    ago: 0,
+  });
+  await ok('PUT', `/routines/${filling}/note`, sam, { value: 'Lantern on the porch', ago: 0 });
+  await ok('POST', `/items/${tea}/count`, alex, { id: uuid(), halves: 20, ago: 0 });
+  for (const on of ['2026-03-03', '2026-03-04']) {
+    days(1);
+    await ok('POST', `/routines/${filling}/done`, sam, { id: uuid(), on, ago: 0 });
+  }
+  days(1);
+  await ok('DELETE', `/routines/${filling}/portions/${portion}`, sam, { ago: 0 });
+  await ok('PUT', `/routines/${filling}/just-me`, sam, { value: true, ago: 0 });
+  await ok('PUT', `/routines/${filling}/assigned/2026-03-06`, sam, {
+    value: await idOf(sam),
+    ago: 0,
+  });
+  await remove(sam);
+  days(29);
+  const left = async () => {
+    const [item] = (await everything()).items;
+    return item?.supply?.count && leftNow(item.supply.count, item.uses ?? [], '2026-04-10');
+  };
+  expect(await left()).toBe(14);
+  days(1);
+  forgetLeavers(db, clock);
+  expect(await left()).toBe(14);
+  expect(names(await everything())).toEqual(['Tea']);
+  expect(wholeDatabase()).not.toContain('Lantern');
+  expect(db.prepare('SELECT * FROM routine_turn').all()).toEqual([]);
+  expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+});
+
+test('what is deleted can’t be read in the file either', async () => {
+  const dir = mkdtempSync(join_(tmpdir(), 'orbit-leaving-'));
+  const own = openDb(dir);
+  const details = { personName: 'Alex', householdName: 'Sample House', timeZone: 'UTC' };
+  setUp(own, details, clock);
+  const alexId = String(own.prepare('SELECT id FROM person').get()?.id);
+  own.exec("INSERT INTO person VALUES ('sam', 'Sam', '2026-03-02')");
+  own
+    .prepare(
+      `INSERT INTO item (id, household_id, name, created_at, created_by, only_for)
+       SELECT 'ribbon', id, 'Lantern ribbon', '2026-03-02', ?, 'sam' FROM household`,
+    )
+    .run(alexId);
+  own.exec("INSERT INTO leaver SELECT id, 'sam', '2026-01-01' FROM household");
+  const inFiles = () =>
+    readdirSync(dir).some((name) => readFileSync(join_(dir, name)).includes('Lantern ribbon'));
+  expect(inFiles()).toBe(true);
+  own.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  forgetLeavers(own, clock);
+  expect(inFiles()).toBe(false);
+  own.close();
+  rmSync(dir, { recursive: true });
 });
 
 test('too late, they are someone new', async () => {
@@ -254,6 +406,15 @@ test('after 30 days nothing is left of what only they saw, and all else stays', 
   });
   clock = new Date('2026-03-02T07:31:00+11:00');
   planReminders(db, clock);
+  // A part set up twice at once, which is one.
+  await ok('PUT', `/routines/${filling}/parts/${uuid()}`, sam, {
+    version: uuid(),
+    name: null,
+    every: 1,
+    unit: 'day',
+    startsOn: '2026-03-02',
+    ago: 0,
+  });
   await ok('POST', `/routines/${filling}/done`, sam, { id: done, on: '2026-03-02', ago: 0 });
   await ok('PUT', `/routines/${filling}/once/2026-03-03`, sam, {
     to: '2026-03-04',
@@ -290,6 +451,7 @@ test('after 30 days nothing is left of what only they saw, and all else stays', 
   for (const trace of ['Lantern', 'Example Lamps', oil, low, again, order, filling, done]) {
     expect(left).not.toContain(trace);
   }
+  expect(db.prepare('SELECT * FROM same_as').all()).toEqual([]);
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   expect(db.prepare('SELECT * FROM leaver').all()).toEqual([]);
   expect(db.prepare('SELECT * FROM leaver_device').all()).toEqual([]);

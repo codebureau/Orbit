@@ -3,7 +3,7 @@ import type { Household, Person } from '../../shared/src/api.ts';
 import { hashCode, newCode, newToken, sha256 } from './codes.ts';
 import { type Db, transaction } from './db.ts';
 import { signOut } from './devices.ts';
-import { comingBack, noteBack } from './leavers.ts';
+import { comingBack, isTheirs, noteBack } from './leavers.ts';
 
 export const CODE_MINUTES = 10;
 
@@ -78,7 +78,8 @@ export function redeemDeviceCode(db: Db, code: string, now: Date): string | unde
  * Joins a Household as someone new, or as who they were if they left it a short while ago. `tokens` are what
  * their browser still has from before. Returns their device's token, or undefined if the code is wrong or
  * expired. The answer may never reach the phone, so the code works again until that Person has
- * opened Orbit. It then replaces the device that never did, rather than adding the Person twice.
+ * opened Orbit. It then replaces the device that never did, rather than adding the Person twice. For someone
+ * who came back it takes one of their devices too.
  */
 export function acceptInvitation(
   db: Db,
@@ -97,6 +98,7 @@ export function acceptInvitation(
         .prepare('SELECT id, last_used_at FROM device WHERE person_id = ?')
         .all(personId);
       if (devices.some((device) => device.last_used_at !== null)) return undefined;
+      if (invitation.back === 1 && !isTheirs(db, personId, tokens)) return undefined;
       for (const { id } of devices) signOut(db, String(id));
       return addDevice(db, personId, now);
     }
@@ -115,8 +117,9 @@ export function acceptInvitation(
     db.prepare(
       'INSERT INTO household_person (household_id, person_id, can_change) VALUES (?, ?, ?)',
     ).run(householdId, personId, Number(invitation.can_change));
-    db.prepare('UPDATE invitation SET person_id = ? WHERE id = ?').run(
+    db.prepare('UPDATE invitation SET person_id = ?, back = ? WHERE id = ?').run(
       personId,
+      back ? 1 : 0,
       String(invitation.id),
     );
     return addDevice(db, personId, now);

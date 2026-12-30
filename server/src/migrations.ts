@@ -488,9 +488,13 @@ export const migrations: readonly string[] = [
     PRIMARY KEY (household_id, person_id)
   ) STRICT, WITHOUT ROWID;
   CREATE TABLE leaver_device (
-    token_hash TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL,
+    household_id TEXT NOT NULL REFERENCES household (id),
     person_id TEXT NOT NULL REFERENCES person (id),
-    left_at TEXT NOT NULL
+    left_at TEXT NOT NULL,
+    PRIMARY KEY (token_hash, household_id)
   ) STRICT, WITHOUT ROWID;
+  -- 1 if whoever used it was coming back, so using it again takes one of their devices too.
+  ALTER TABLE invitation ADD COLUMN back INTEGER NOT NULL DEFAULT 0;
   `,
 ];

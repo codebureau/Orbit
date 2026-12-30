@@ -6,6 +6,7 @@ import { acting, body, text, USE } from './auth.ts';
 import { hashCode, newCode } from './codes.ts';
 import { type Db, transaction } from './db.ts';
 import { signOut } from './devices.ts';
+import { everythingOf } from './itemsOf.ts';
 import { setSeen } from './justMe.ts';
 import { noteLeaving } from './leavers.ts';
 
@@ -59,7 +60,13 @@ function someoneElseCan(db: Db, householdId: string, personId: string): boolean 
 }
 
 /** Why something couldn't be shared by someone leaving, so they haven't left. */
-class NotShared extends Error {}
+class NotShared extends Error {
+  readonly thingId: string;
+  constructor(why: string, thingId: string) {
+    super(why);
+    this.thingId = thingId;
+  }
+}
 
 /** Someone who may no longer invite people can't have an invitation still waiting. */
 function cancelInvitationsBy(db: Db, householdId: string, personId: string): void {
@@ -270,13 +277,16 @@ export function registerJoining(
         transaction(db, () => {
           for (const thingId of share) {
             const wrong = setSeen(db, household, { thingId, value: false, at: now(), now: now() });
-            if (wrong) throw new NotShared(wrong);
+            if (wrong) throw new NotShared(wrong, thingId);
           }
           leave(db, household.id, personId, now());
         });
       } catch (error) {
         if (!(error instanceof NotShared)) throw error;
-        return reply.code(error.message === 'not_found' ? 404 : 400).send(refusal(error.message));
+        if (error.message === 'not_found') return reply.code(404).send(refusal('not_found'));
+        const { items, routines } = everythingOf(db, household, now());
+        const thing = [...items, ...routines].find(({ id }) => id === error.thingId);
+        return reply.code(400).send({ error: error.message, name: thing?.name } satisfies ApiError);
       }
       if (self) return reply.code(204).send();
       return reply.send(peopleOf(db, household.id, now()));

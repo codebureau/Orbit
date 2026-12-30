@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Household, People, Person } from '../../shared/src/api.ts';
 import { linked } from '../../shared/src/pairs.ts';
 import {
@@ -48,6 +48,12 @@ export function PeopleSheet({ person, household, onLeft, onChanged, onClose }: P
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [said, setSaid] = useState('');
+
+  // It may be below what fits, and nothing else shows that a tap did nothing.
+  const wrong = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (problem) wrong.current?.scrollIntoView({ block: 'nearest' });
+  }, [problem]);
 
   const asking: Asking = { personId: person.id, householdId: household.id };
   const { personId, householdId } = asking;
@@ -297,7 +303,7 @@ export function PeopleSheet({ person, household, onLeft, onChanged, onClose }: P
         </section>
       ))}
       <p role="status">{said}</p>
-      <p className="problem" role="alert">
+      <p className="problem" role="alert" ref={wrong}>
         {problem}
       </p>
       {!known && problem && (

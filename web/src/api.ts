@@ -348,7 +348,12 @@ export function explain(error: unknown): string {
   if (reason === 'signed_out') return 'This device is signed out. Reload to sign in.';
   if (reason === 'not_found') return 'That changed on another device. This is the latest.';
   if (reason === 'notifications_off') return 'Notifications are off. Turn them on again.';
-  if (reason === 'name_used') return 'Something else already has that name.';
+  if (reason === 'name_used') {
+    const { name } = error.reason;
+    return name
+      ? `Everyone already sees something called ${name}, so that one can’t be shared.`
+      : 'Something else already has that name.';
+  }
   if (reason === 'not_a_date')
     return 'That day doesn’t fit with the rest. Check it, then try again.';
   if (reason === 'newer_since') {

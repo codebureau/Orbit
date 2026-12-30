@@ -85,6 +85,8 @@ export interface ApiError {
   error: string;
   /** With "slow_down": seconds before another code can be tried. */
   waitSeconds?: number;
+  /** With "name_used": whose name, if it was one of several. */
+  name?: string;
 }
 
 export interface Item {
