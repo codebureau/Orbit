@@ -25,7 +25,8 @@ built around that moment.
   doesn't become the usual timing. From there, a Routine that uses the Item can be set up to say each day.
 - **Act by** is Needed by minus Lead time. If that has already passed, Orbit says so and suggests
   acting today or buying locally.
-- Lead time is one value per Item, not per supplier.
+- Lead time is one value per Item, not per supplier. Earlier ones are kept with when they were said, for looking
+  back; nothing shows them yet.
 - An Item records its pack size, usual order quantity, and either measured use (Portions per
   Routine) or a rough "an order lasts about this long".
 - Without Portions, Supply is estimated from when an order last came, how long one lasts, and roughly
