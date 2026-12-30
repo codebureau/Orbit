@@ -21,6 +21,7 @@ import {
   signedIn,
 } from './people.ts';
 import { idsIn, usedShared, whoSees } from './seen.ts';
+import { sightOf } from './sight.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -198,7 +199,7 @@ export function registerAuth(
     const { use, shares, counts, makes } = request.routeOptions.config;
     const seers = whoSees(db, idsIn([request.params, request.query, request.body]));
     const onlyThey = (seen: typeof seers) =>
-      seen.length > 0 && seen.every((id) => id === person.id);
+      seen.length > 0 && seen.every(({ onlyFor }) => onlyFor === person.id);
     // What is changed is in the address. Anything else sent could name one of theirs while adding another.
     if (
       !looking &&
@@ -213,14 +214,18 @@ export function registerAuth(
       return reply.code(403).send({ error: 'cannot_change' } satisfies ApiError);
     }
     // The same answer as if there were no such thing.
-    if (seers.some((id) => id !== null && id !== person.id)) {
+    const sees = sightOf(db, household.id, person.id, now());
+    if (seers.some(({ id, onlyFor }) => (onlyFor ? onlyFor !== person.id : !sees(id)))) {
       return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
     }
     if (makes && givesTaken(db, makes, request.body, request.params)) {
       return reply.code(400).send({ error: 'id_used' } satisfies ApiError);
     }
     // Said when the phone showed it as Just me, so it isn't to be said to everyone.
-    if (request.headers['orbit-just-me'] !== undefined && seers.includes(null)) {
+    if (
+      request.headers['orbit-just-me'] !== undefined &&
+      seers.some(({ onlyFor }) => onlyFor === null)
+    ) {
       return reply.code(400).send({ error: 'seen_by_all' } satisfies ApiError);
     }
   });

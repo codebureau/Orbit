@@ -57,7 +57,7 @@ export function registerSetup(
       if (!current([itemId, household.id])) return answer(request, reply, false);
       const again =
         (question === 'kind' && value !== 'service') || (question === 'oneOff' && value !== 1);
-      if (again && wouldClash(db, itemId, household)) {
+      if (again && wouldClash(db, itemId, household, now())) {
         return reply.code(400).send({ error: 'name_used' } satisfies ApiError);
       }
       // They left before this was sent, so it changes nothing.

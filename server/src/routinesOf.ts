@@ -3,6 +3,7 @@ import { addDays, todayIn } from '../../shared/src/dates.ts';
 import type { Away, Once, Part, Routine } from '../../shared/src/routines.ts';
 import type { Db } from './db.ts';
 import { type Home, SEEN } from './seen.ts';
+import { sightOf } from './sight.ts';
 
 /** Anything older no longer shows on the home screen. */
 const RECENT_DAYS = 14;
@@ -12,6 +13,7 @@ export function routinesOf(
   { id: householdId, timeZone, viewer }: Home,
   now: Date,
 ): Routine[] {
+  const sees = sightOf(db, householdId, viewer, now);
   const since = addDays(todayIn(timeZone, now), -RECENT_DAYS);
   const own =
     'routine_id IN (SELECT id FROM routine WHERE household_id = ? AND removed_at IS NULL)';
@@ -72,6 +74,7 @@ export function routinesOf(
        ORDER BY name COLLATE NOCASE, id`,
     )
     .all(householdId, viewer)
+    .filter((row) => row.only_for !== null || sees(String(row.id)))
     .map((row) => ({
       id: String(row.id),
       name: String(row.name),

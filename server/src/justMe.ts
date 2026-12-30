@@ -3,27 +3,35 @@ import type { ApiError } from '../../shared/src/api.ts';
 import { canBeJustMe } from '../../shared/src/assigned.ts';
 import { sameName } from '../../shared/src/names.ts';
 import { linked } from '../../shared/src/pairs.ts';
-import { acting, body, type Seen } from './auth.ts';
+import { checkTopic, TOPIC_LENGTH } from '../../shared/src/topics.ts';
+import { acting, body, type Seen, text } from './auth.ts';
 import { ago, changesTo, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { FINISHED } from './finished.ts';
-import { everythingOf } from './itemsOf.ts';
+import { everythingOf, isHere } from './itemsOf.ts';
+import { peopleOf } from './peopleOf.ts';
+import { seesAll, sightOf } from './sight.ts';
 
 /** Whether the same people would then see two of one name: everyone, or only this Person. */
 const twoOf = (
   db: Db,
   table: 'item' | 'routine',
-  { id: householdId }: Seen,
+  { id: householdId, viewer }: Seen,
   { id, name }: { id: string; name: string },
   onlyFor: string | null,
-) =>
-  db
+  now: Date,
+) => {
+  const sees = sightOf(db, householdId, viewer, now);
+  return db
     .prepare(
-      `SELECT name FROM ${table} WHERE household_id = ? AND id <> ? AND only_for IS ?
+      `SELECT id, name FROM ${table} WHERE household_id = ? AND id <> ? AND only_for IS ?
          AND removed_at IS NULL ${table === 'item' ? `AND NOT ${FINISHED}` : ''}`,
     )
     .all(householdId, id, onlyFor)
-    .some((other) => sameName(String(other.name), name));
+    .some(
+      (other) => sameName(String(other.name), name) && (onlyFor !== null || sees(String(other.id))),
+    );
+};
 
 /**
  * Says who sees something, and what is one need with it: only whoever is looking, or everyone. Returns why
@@ -51,12 +59,15 @@ export function setSeen(
   if (value && !canBeJustMe(thing, all, viewer)) return 'others_too';
   const onlyFor = value ? viewer : null;
   const changing = those.filter((one) => Boolean(one.justMe) !== value);
-  if (changing.some((one) => twoOf(db, one.table, household, one, onlyFor))) return 'name_used';
+  if (changing.some((one) => twoOf(db, one.table, household, one, onlyFor, now)))
+    return 'name_used';
   for (const { table, id } of changing) {
     db.prepare(
       `UPDATE ${table} SET only_for = ?, only_for_set_by = ?,
          only_for_set_at = max(coalesce(only_for_set_at, ''), ?) WHERE id = ?`,
     ).run(onlyFor, viewer, at.toISOString(), id);
+    // Or showing it to everyone again would show it to them too.
+    if (value) db.prepare(`DELETE FROM shared_with WHERE ${table}_id = ?`).run(id);
   }
   return undefined;
 }
@@ -67,6 +78,36 @@ export function registerJustMe(
   { db, now }: { db: Db; now: () => Date },
 ): void {
   const { answer, before, meaning } = changesTo(db, now);
+
+  /** Whether everything of a Topic is Shared with someone. Only for those who see all that it would show. */
+  app.put<{ Params: { personId: string }; Body: { topic: string; value: boolean } }>(
+    '/api/households/:householdId/people/:personId/topics',
+    {
+      config: { shares: true },
+      schema: body({ topic: text(TOPIC_LENGTH), value: { type: 'boolean' } }),
+    },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const { personId } = request.params;
+      const topic = checkTopic(request.body.topic);
+      if (!seesAll(db, household.id, person.id)) {
+        return reply.code(403).send({ error: 'not_allowed' } satisfies ApiError);
+      }
+      if (!topic || !isHere(db, household.id, personId)) {
+        return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
+      }
+      const own = [household.id, personId, topic] as const;
+      db.prepare(
+        'DELETE FROM topic_shared WHERE household_id = ? AND person_id = ? AND topic = ? COLLATE NOCASE',
+      ).run(...own);
+      if (request.body.value) {
+        db.prepare(
+          'INSERT INTO topic_shared (household_id, person_id, topic, set_by) VALUES (?, ?, ?, ?)',
+        ).run(...own, person.id);
+      }
+      return reply.send(peopleOf(db, household, now()));
+    },
+  );
   for (const what of ['items', 'routines'] as const) {
     app.put<{ Params: { thingId: string }; Body: { value: boolean; ago: number } }>(
       `/api/households/:householdId/${what}/:thingId/just-me`,
@@ -80,6 +121,47 @@ export function registerJustMe(
         );
         if (result === 'not_found') return answer(request, reply, false);
         if (result) return reply.code(400).send({ error: result } satisfies ApiError);
+        return answer(request, reply, true);
+      },
+    );
+
+    /** Whether it is Shared with someone who doesn't see everything. What it is linked with goes too. */
+    app.put<{
+      Params: { thingId: string; personId: string };
+      Body: { value: boolean; ago: number };
+    }>(
+      `/api/households/:householdId/${what}/:thingId/shared/:personId`,
+      { config: { shares: true }, schema: body({ value: { type: 'boolean' }, ago }) },
+      (request, reply) => {
+        const { person, household } = acting(request);
+        const { personId } = request.params;
+        const at = before(request.body.ago);
+        const all = everythingOf(db, household, now());
+        const thingId = meaning(request, request.params.thingId);
+        const thing = [...all.items, ...all.routines].find(({ id }) => id === thingId);
+        if (!thing) return answer(request, reply, false);
+        // It became just theirs, or that Person left, before this was sent.
+        if (thing.justMe || !isHere(db, household.id, personId))
+          return answer(request, reply, true);
+        transaction(db, () => {
+          for (const one of linked(thing, all)) {
+            const isRoutine = 'parts' in one;
+            db.prepare(
+              `INSERT INTO shared_with (item_id, routine_id, person_id, value, set_at, set_by)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT DO UPDATE SET value = excluded.value, set_by = excluded.set_by,
+                 set_at = max(set_at, excluded.set_at) WHERE set_at <= ?`,
+            ).run(
+              isRoutine ? null : one.id,
+              isRoutine ? one.id : null,
+              personId,
+              Number(request.body.value),
+              at.toISOString(),
+              person.id,
+              orJustAfter(at),
+            );
+          }
+        });
         return answer(request, reply, true);
       },
     );

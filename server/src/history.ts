@@ -22,6 +22,7 @@ import { factsOf } from './itemsOf.ts';
 import { yoursOf } from './own.ts';
 import { awayOf, onceOf, partOf } from './routinesOf.ts';
 import { SEEN } from './seen.ts';
+import { sightOf } from './sight.ts';
 
 const MOST = 9999;
 type Row = Record<string, unknown>;
@@ -49,7 +50,7 @@ export function registerHistory(
       const { of } = request.query;
       const most = Math.min(MOST, Number(request.query.most ?? 30));
       const id = of && meaning(request, of);
-      if (id && !subjects(db, household).has(id)) {
+      if (id && !subjects(db, household, now()).has(id)) {
         return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
       }
       return reply.send(historyOf(db, person.id, household, now(), most, id));
@@ -58,7 +59,8 @@ export function registerHistory(
 }
 
 /** Only what this Person can see, so nothing about the rest is found below. */
-function subjects(db: Db, household: Seen): Map<string, Subject> {
+function subjects(db: Db, household: Seen, now: Date): Map<string, Subject> {
+  const sees = sightOf(db, household.id, household.viewer, now);
   const items = db
     .prepare(
       `SELECT id, name, removed_at, only_for,
@@ -67,6 +69,7 @@ function subjects(db: Db, household: Seen): Map<string, Subject> {
        FROM item WHERE household_id = ? AND ${SEEN}`,
     )
     .all(household.id, household.viewer)
+    .filter((row) => row.only_for !== null || sees(String(row.id)))
     .map(
       (row): Subject => ({
         id: String(row.id),
@@ -82,6 +85,7 @@ function subjects(db: Db, household: Seen): Map<string, Subject> {
       `SELECT id, name, removed_at, only_for FROM routine WHERE household_id = ? AND ${SEEN}`,
     )
     .all(household.id, household.viewer)
+    .filter((row) => row.only_for !== null || sees(String(row.id)))
     .map(
       (row): Subject => ({
         id: String(row.id),
@@ -103,7 +107,7 @@ export function historyOf(
   most: number,
   of?: string,
 ): History {
-  const known = subjects(db, household);
+  const known = subjects(db, household, now);
   const dayOf = (at: unknown) => todayIn(household.timeZone, new Date(String(at)));
   const rows = (sql: string) => db.prepare(sql).all(household.id);
   const found: Found[] = [];

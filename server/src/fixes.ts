@@ -11,6 +11,7 @@ import { type Db, transaction } from './db.ts';
 import { FINISHED, wouldClash } from './finished.ts';
 import { yoursOf } from './own.ts';
 import { partIfSeenApart } from './seen.ts';
+import { sightOf } from './sight.ts';
 
 type Value = string | number | null;
 type Values = Record<string, Value>;
@@ -105,15 +106,22 @@ export function registerFixes(
   }
 
   /** By something else that the same people see. */
-  const nameUsed = (table: string, { id: householdId }: Seen, name: string, except: string) =>
-    db
+  const nameUsed = (table: string, household: Seen, name: string, except: string) => {
+    const sees = sightOf(db, household.id, household.viewer, now());
+    return db
       .prepare(
-        `SELECT id, name FROM ${table} WHERE household_id = ? AND removed_at IS NULL
+        `SELECT id, name, only_for FROM ${table} WHERE household_id = ? AND removed_at IS NULL
            AND only_for IS (SELECT only_for FROM ${table} WHERE id = ?)
            ${table === 'item' ? `AND NOT ${FINISHED}` : ''}`,
       )
-      .all(householdId, except)
-      .some((other) => other.id !== except && sameName(String(other.name), name));
+      .all(household.id, except)
+      .some(
+        (other) =>
+          other.id !== except &&
+          sameName(String(other.name), name) &&
+          (other.only_for !== null || sees(String(other.id))),
+      );
+  };
 
   const get = (table: string, rowId: string) =>
     db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(rowId);
@@ -282,7 +290,7 @@ export function registerFixes(
         if (newer(row.arrived_at ?? null) || newer(row.got_at ?? null)) return null;
         const already = row.undone_at !== null;
         // A One-off that wasn't done after all comes back.
-        if (fix.what !== 'left' && wouldClash(db, String(row.item_id), household)) {
+        if (fix.what !== 'left' && wouldClash(db, String(row.item_id), household, now())) {
           throw new Refusal('name_used');
         }
         const edits = [edit(table, about, undone)];

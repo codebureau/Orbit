@@ -54,6 +54,8 @@ export interface Routine {
   /** As for an Item. */
   justMe?: true;
   others?: true;
+  seenBy?: string[];
+  sharedWith?: string[];
   /** When it wasn't due, because it had been removed. */
   away?: Away[];
 }

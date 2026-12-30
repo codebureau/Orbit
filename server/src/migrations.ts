@@ -537,4 +537,27 @@ export const migrations: readonly string[] = [
   -- The Done that what took its place on that device told of.
   ALTER TABLE reminder_device ADD COLUMN told_done TEXT REFERENCES routine_done (id);
   `,
+  // 33: who sees only what is shared with them, and what is
+  `
+  ALTER TABLE household_person ADD COLUMN sees_all INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE invitation ADD COLUMN sees_all INTEGER NOT NULL DEFAULT 1;
+  CREATE TABLE shared_with (
+    -- One of these.
+    item_id TEXT REFERENCES item (id),
+    routine_id TEXT REFERENCES routine (id),
+    person_id TEXT NOT NULL REFERENCES person (id),
+    -- 0 once it no longer is, so that something said earlier but sent later doesn't share it again.
+    value INTEGER NOT NULL,
+    set_at TEXT NOT NULL,
+    set_by TEXT NOT NULL REFERENCES person (id)
+  ) STRICT;
+  CREATE UNIQUE INDEX shared_with_once ON shared_with (coalesce(item_id, routine_id), person_id);
+  CREATE TABLE topic_shared (
+    household_id TEXT NOT NULL REFERENCES household (id),
+    person_id TEXT NOT NULL REFERENCES person (id),
+    topic TEXT NOT NULL,
+    set_by TEXT NOT NULL REFERENCES person (id),
+    PRIMARY KEY (household_id, person_id, topic)
+  ) STRICT, WITHOUT ROWID;
+  `,
 ];
