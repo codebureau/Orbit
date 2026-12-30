@@ -1,3 +1,7 @@
+import type { Everything, Item, Person } from './api.ts';
+import { cleanName } from './names.ts';
+import type { Routine } from './routines.ts';
+
 /** Room for a few sentences. Anything longer would hide what matters. */
 export const NOTE_LENGTH = 500;
 /** What fits on a card without making it long. */
@@ -113,3 +117,42 @@ export const noteLine = (note: string) =>
   shortNote(note.replace(/\n+/g, ' '))
     .parts.map(({ text }) => text)
     .join('');
+
+/** Those whose name is in it as words of their own, whatever its capitals. An address doesn't count. */
+export function mentioned<T extends Pick<Person, 'name'>>(note: string, people: T[]): T[] {
+  let words = noteParts(note.normalize('NFC'))
+    .map(({ text, href }) => (href ? ' ' : text))
+    .join('');
+  const found = new Set<T>();
+  // Longest first, so that Jo isn't found in Jo Ann.
+  for (const one of [...people].sort((a, b) => b.name.length - a.name.length)) {
+    const name = cleanName(one.name)
+      .split(' ')
+      .map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'))
+      .join('\\s+');
+    const without = words.replace(
+      new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}])`, 'giu'),
+      ' · ',
+    );
+    if (without !== words) found.add(one);
+    words = without;
+  }
+  return people.filter((one) => found.has(one));
+}
+
+/**
+ * Who a new Note mentions that can't see what it is on, for whoever wrote it to be asked about once. Only
+ * someone who sees everything can share, and what is Just me was hidden on purpose.
+ */
+export function mentionsUnseen(
+  { was, note }: { was: string | null; note: string | null },
+  { seenBy = [], justMe }: Pick<Item | Routine, 'seenBy' | 'justMe'>,
+  { people = [] }: Pick<Everything, 'people'>,
+  me: string,
+): Person[] {
+  if (!note || justMe || people.some(({ id, seesSome }) => id === me && seesSome)) return [];
+  const before = mentioned(was ?? '', people);
+  return mentioned(note, people).filter(
+    (one) => one.seesSome && !seenBy.includes(one.id) && !before.includes(one),
+  );
+}

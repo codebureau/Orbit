@@ -164,7 +164,12 @@ export function RoutineSheet({
           setTurns(value);
         };
         const steps = stepsFor(routine, clock, turns, sayTurns, say, start?.on);
-        const note = noteStep(routine.note, (value) => say({ kind: 'note', value }), answered);
+        const note = noteStep(routine.note, (value) => onDo({ kind: 'note', value }), answered, {
+          thing: routine,
+          all,
+          person,
+          onShare,
+        });
         const when = 'When it comes round';
         if (!routine.parts.some(({ until }) => !until)) {
           return {

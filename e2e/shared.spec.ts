@@ -202,3 +202,44 @@ test('something they are asked to do is theirs to see', async ({ page, browser }
   await page.screenshot({ path: info.outputPath('anyway.png'), animations: 'disabled' });
   await phone.context().close();
 });
+
+test('a Note that mentions someone who can’t see it asks whether to share it, once', async ({
+  page,
+  browser,
+}, info) => {
+  await page.goto('/');
+  await add(page, 'Garden twine');
+  const phone = await kimsPhone(page, browser, info);
+  await page.reload();
+  const write = async (note: string) => {
+    await ask(page, /^Note/);
+    await sheet(page).getByLabel('Anything worth remembering?').fill(note);
+    await tap(page, 'Save');
+  };
+  await page.getByRole('button', { name: 'Edit: Garden twine' }).click();
+  await write('Kim knows which one');
+  await expect(sheet(page).getByText('Share it with Kim?')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('mentions.png'), animations: 'disabled' });
+  expect(await tooWide(page)).toEqual([]);
+  await tap(page, 'Leave it as it is');
+  await expect(await line(page, /^Note/)).toContainText('Kim knows which one');
+  await has(phone, '0 things');
+
+  // Asked once of each mention, so it has to go and come back.
+  await write('Kim knows which one, the green');
+  await expect(sheet(page).getByText('Share it with Kim?')).toHaveCount(0);
+  await write('The green one');
+  await expect(await line(page, /^Note/)).toContainText('The green one');
+  // From its card, where there is only the Note, it still asks before it closes.
+  await tap(page, 'Close');
+  await page.getByRole('button', { name: 'Change: Garden twine' }).click();
+  await page.waitForTimeout(450);
+  await page.getByRole('button', { name: 'Change the note: Garden twine' }).click();
+  await sheet(page).getByLabel('Anything worth remembering?').fill('The green one, says kim');
+  await tap(page, 'Save');
+  await tap(page, 'Share with Kim');
+  await expect(sheet(page)).toHaveCount(0);
+  await has(phone, 'One thing');
+  await expect(phone.getByText('The green one, says kim')).toBeVisible();
+  await phone.context().close();
+});
