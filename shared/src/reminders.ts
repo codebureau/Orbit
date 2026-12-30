@@ -1,5 +1,5 @@
 import type { Everything, Item } from './api.ts';
-import { assignedTo, someoneElse } from './assigned.ts';
+import { assignedTo, isShared, someoneElse } from './assigned.ts';
 import { addDays, type Clock, clockIn, type DateOnly, daysFrom, instantOf } from './dates.ts';
 import { onItsWay } from './onItsWay.ts';
 import {
@@ -259,10 +259,15 @@ export function untimely(
 }
 
 /** The same as `ownReminders`, for telling everyone that it still isn't done. */
-export const lateReminders = (routine: Routine, timeZone: string, now: Date) =>
-  routine.tellAll && !untimely(routine, routine.tellAll)
-    ? ownReminders(routine, timeZone, now, routine.tellAll)
-    : [];
+export function lateReminders(routine: Routine, timeZone: string, now: Date) {
+  if (!routine.tellAll || untimely(routine, routine.tellAll)) return [];
+  const { at = null, daysBefore = 0 } = routine.remind ?? {};
+  const minutes = at ? minutesOf(at) : SUMMARY_AT;
+  // On the night the clocks go forward, a time that is skipped can come after a later one.
+  return ownReminders(routine, timeZone, now, routine.tellAll).filter(
+    ({ on, due }) => due > instantOf(timeZone, addDays(on, -daysBefore), minutes),
+  );
+}
 
 /** What one Person is told then. Whoever it is Assigned to is always reminded again. */
 export function lateReminder(
@@ -274,6 +279,8 @@ export function lateReminder(
 ): Message | undefined {
   const message = routineReminder(routine, on, clock, all.items);
   const [occurrence] = occurrences(routine, on, on);
+  // Whoever is left on their own has had the ordinary one.
+  if (!isShared(all)) return undefined;
   if (!message || !occurrence || !assignedTo(routine, all, on)) return undefined;
   const other = someoneElse(routine, all, person.id, on);
   if (other && !person.hearsOthers) return undefined;

@@ -8,9 +8,25 @@ type Thing = Item | Routine;
 /** Said to be for anyone just this once, which is not the same as nobody having said. */
 export const ANYONE = '';
 
-/** The day the pattern says for what is done on this one, which stays the same if it is moved. */
-export const turnOf = (routine: Routine, on: DateOnly): DateOnly =>
-  occurrences(routine, on, on)[0]?.was ?? on;
+/** In a Household of one there is nobody to choose from, and nobody else to tell. */
+export const isShared = ({ people = [] }: Everything): boolean => people.length > 1;
+
+/**
+ * The days the pattern says for what is done on this one, which stay the same if it is moved. Two when
+ * one was moved to another's day.
+ */
+export function turnDays(routine: Routine, on: DateOnly): DateOnly[] {
+  const [occurrence] = occurrences(routine, on, on);
+  const joined = occurrence?.joined;
+  return [occurrence?.was ?? on, ...(joined ? [joined] : [])];
+}
+
+/** The one of those that someone has said something about, or else the first. */
+export function turnOf(routine: Routine, on: DateOnly): DateOnly {
+  const days = turnDays(routine, on);
+  const said = days.find((day) => routine.turns?.some((one) => one.on === day));
+  return said ?? days[0] ?? on;
+}
 
 /**
  * Whose it is just this once, if someone said: an Item's until it is next got, and a Routine's for the

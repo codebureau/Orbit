@@ -128,6 +128,15 @@ test('given to someone, it waits with theirs and stops counting', async ({
     return all.getClientRects().length;
   });
   expect(lines).toBe(1);
+  // A long one breaks rather than pushing the card off the screen.
+  const wide = await who.evaluate((e) => {
+    const was = e.textContent;
+    e.textContent = 'Samantha-Jane Wolverhampton';
+    const width = document.documentElement.scrollWidth;
+    e.textContent = was;
+    return width;
+  });
+  expect(wide).toBeLessThanOrEqual(320);
   await page.evaluate(() => document.querySelector('style:last-of-type')?.remove());
 
   // Sam sees it as theirs, and still has what is for anyone.
@@ -296,8 +305,11 @@ test('just this once is only for now, and everyone can be told if a Routine isnâ
   await pause(page);
   await page.getByRole('button', { name: 'Edit: Fern feeding' }).click();
   await ask(page, /^Who does it/);
-  await sheet(page).getByRole('button', { name: 'Sam', exact: true }).click();
+  // The second half of a double tap lands on what took its place.
+  await pause(page);
+  await sheet(page).getByRole('button', { name: 'Sam', exact: true }).dblclick();
   await expect(sheet(page).getByText('Just this once is for today.')).toBeVisible();
+  await expect(sheet(page).locator('div:focus')).toContainText('Just this once is for today.');
   await page.screenshot({ path: info.outputPath('how-often.png'), animations: 'disabled' });
   await pause(page);
   await sheet(page).getByRole('button', { name: 'Every time', exact: true }).click();
@@ -309,6 +321,9 @@ test('just this once is only for now, and everyone can be told if a Routine isnâ
   await pause(page);
   await sheet(page).getByRole('button', { name: 'Save' }).click();
   await expect(sheet(page).getByText('That is no later than its reminder.')).toBeVisible();
+  await sheet(page).getByRole('button', { name: 'The day before' }).click();
+  await expect(sheet(page).getByText('That is no later than its reminder.')).toHaveCount(0);
+  await sheet(page).getByRole('button', { name: 'On the day', exact: true }).click();
   await sheet(page).getByLabel('What time?').fill('20:30');
   await pause(page);
   await sheet(page).getByRole('button', { name: 'Save' }).click();

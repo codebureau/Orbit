@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Everything, Item, Person } from '../../shared/src/api.ts';
-import { ANYONE, assignedTo, justOnce, usuallyFor } from '../../shared/src/assigned.ts';
+import { ANYONE, assignedTo, isShared, justOnce, usuallyFor } from '../../shared/src/assigned.ts';
 import { dayName } from '../../shared/src/dates.ts';
 import { untimely } from '../../shared/src/reminders.ts';
 import { type Remind, type Routine, timeName } from '../../shared/src/routines.ts';
@@ -10,6 +10,7 @@ import type { Asked } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
 import type { Group, Step } from './Steps.tsx';
 import { TimeAsk } from './TimeAsk.tsx';
+import { ignoreSecondTap } from './taps.ts';
 
 /** Just this once, null is as usual and '' is anyone. Every time, null is anyone. */
 export interface Assigning {
@@ -28,8 +29,16 @@ interface Props {
   onAssign: (said: Assigning) => void;
 }
 
-/** In a Household of one there is nothing to say. */
-const isShared = ({ people = [] }: Everything) => people.length > 1;
+/** A question in place of the one just answered, whose button has gone, so carry on from here. */
+function Next({ children }: { children: ReactNode }) {
+  const here = useRef<HTMLDivElement>(null);
+  useEffect(() => here.current?.focus({ preventScroll: true }), []);
+  return (
+    <div ref={here} tabIndex={-1}>
+      {children}
+    </div>
+  );
+}
 
 /** Whose it is now, as it shows beside what it is. */
 export function whoseOf(thing: Item | Routine, all: Everything, person: Person, on?: string) {
@@ -60,25 +69,27 @@ function WhoAsk({ thing, all, person, today, on, onAssign }: Props) {
           ? 'You'
           : others.find(({ id }) => id === picked)?.name;
     return (
-      <Choices
-        label={`${name}: every time, or just this once?`}
-        hint={
-          isRoutine && on
-            ? `Just this once is for ${dayName(on, today)}.`
-            : `Just this once is until it is next ${!isRoutine && thing.kind === 'service' ? 'done' : 'got'}.`
-        }
-        options={[
-          { value: false, label: 'Every time' },
-          { value: true, label: 'Just this once' },
-        ].map(({ value, label }) => ({ value: String(value), label }))}
-        onChoose={(once) =>
-          onAssign(
-            once === 'true'
-              ? { value: picked ?? ANYONE, once: true }
-              : { value: picked, once: false },
-          )
-        }
-      />
+      <Next>
+        <Choices
+          label={`${name}: every time, or just this once?`}
+          hint={
+            isRoutine && on
+              ? `Just this once is for ${dayName(on, today)}.`
+              : `Just this once is until it is next ${!isRoutine && thing.kind === 'service' ? 'done' : 'got'}.`
+          }
+          options={[
+            { value: false, label: 'Every time' },
+            { value: true, label: 'Just this once' },
+          ].map(({ value, label }) => ({ value: String(value), label }))}
+          onChoose={(once) =>
+            onAssign(
+              once === 'true'
+                ? { value: picked ?? ANYONE, once: true }
+                : { value: picked, once: false },
+            )
+          }
+        />
+      </Next>
     );
   }
   return (
@@ -100,7 +111,10 @@ function WhoAsk({ thing, all, person, today, on, onAssign }: Props) {
           if (isOnce && value === usual) onAssign({ value: null, once: true });
           else if (value === now || !canBeOnce)
             onAssign(isOnce ? { value: value ?? ANYONE, once: true } : { value, once: false });
-          else setPicked(value);
+          else {
+            ignoreSecondTap();
+            setPicked(value);
+          }
         }}
       />
       {isOnce && (
@@ -248,14 +262,16 @@ function TellAsk({
         ]}
         chosen={chosen ? (same ? key(same) : OTHER) : NEVER}
         onChoose={(value) => {
-          if (value === OTHER) setAsking(true);
-          else onChoose(times.find((one) => key(one) === value) ?? null);
+          if (value === OTHER) {
+            ignoreSecondTap();
+            setAsking(true);
+          } else onChoose(times.find((one) => key(one) === value) ?? null);
         }}
       />
     );
   }
   return (
-    <>
+    <Next>
       <Choices
         label="Which day?"
         options={[
@@ -263,7 +279,10 @@ function TellAsk({
           { value: 1, label: 'The day before' },
         ]}
         chosen={daysBefore}
-        onChoose={setDaysBefore}
+        onChoose={(value) => {
+          setDaysBefore(value);
+          setProblem('');
+        }}
       />
       <TimeAsk
         label="What time?"
@@ -277,6 +296,6 @@ function TellAsk({
       <p className="problem" role="alert">
         {problem}
       </p>
-    </>
+    </Next>
   );
 }

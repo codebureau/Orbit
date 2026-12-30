@@ -198,6 +198,9 @@ test('a Routine at its own time reminds only whoever has taken it on', async () 
   const id = await bins();
   await assign(id, ids.sam);
   expect(await at('2026-03-04', '19:00')).toEqual(['sam: Bins: tomorrow']);
+  // Nothing is kept for anyone else, however often it looks.
+  await at('2026-03-04', '19:01');
+  expect(db.prepare('SELECT person_id AS id FROM reminder').all()).toEqual([{ id: ids.sam }]);
   // Its Cut-off passes, and nobody else hears of it.
   expect(await at('2026-03-05', '09:59')).toEqual([]);
 });
@@ -262,6 +265,33 @@ test('handed back the same evening, it reminds the others again', async () => {
     await ok('POST', `/routines/${id}/done`, alex, { id: uuid(), on: '2026-03-05', ago: 0 });
     await at('2026-03-04', '19:30');
   }
+});
+
+test('it does however soon it is, and whatever became of another device', async () => {
+  const code = await ok('POST', '/api/device-codes', alex);
+  const tablet = await call('POST', '/api/devices', undefined, { code: code.code });
+  const cookie = String(tablet.headers['set-cookie']).split(';')[0] ?? '';
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/tablet';
+  await call('PUT', '/api/push', cookie, { endpoint, ...keys });
+  const id = await bins();
+  expect(await at('2026-03-04', '19:00')).toHaveLength(3);
+  await call('DELETE', '/api/push', cookie);
+  clock = sydney('2026-03-04', '19:05');
+  await assign(id, ids.sam, sam);
+  expect(await at('2026-03-04', '19:06')).toEqual(['alex: Bins: Sam is doing this']);
+  await assign(id, null, sam);
+  expect(await at('2026-03-04', '19:06')).toEqual(['alex: Bins: tomorrow']);
+});
+
+test('someone who had put theirs away isn’t told again for a slip', async () => {
+  const id = await bins();
+  await at('2026-03-04', '19:00');
+  const { reminderId } = sent.find(({ to }) => to === 'alex')?.push ?? {};
+  await call('POST', `/api/reminders/${reminderId}/gone`, alex);
+  await assign(id, ids.sam, sam);
+  await at('2026-03-04', '19:01');
+  await assign(id, null, sam);
+  expect(await at('2026-03-04', '19:02')).toEqual([]);
 });
 
 test('taken on and handed straight back, nobody is told twice', async () => {
@@ -504,6 +534,81 @@ test('it can be put off by someone it doesn’t belong to', async () => {
   const later = await call('POST', `/api/reminders/${reminderId}/later`, alex);
   expect(later.statusCode).toBe(204);
   expect(await at('2026-03-04', '22:00')).toEqual(['alex: Bins: not marked as done yet']);
+});
+
+/** Bins, Assigned to Sam, with everyone told at 9pm the evening before. */
+async function told(name = 'Bins'): Promise<string> {
+  const id = await bins('19:00', name);
+  await assign(id, ids.sam);
+  await tellAll(id, 1, '21:00');
+  return id;
+}
+
+test('nobody gets both at once', async () => {
+  await told();
+  // The server was off until both were due.
+  expect(await at('2026-03-04', '21:30')).toEqual([
+    'alex: Bins: not marked as done yet',
+    'sam: Bins: not marked as done yet',
+  ]);
+  // Put off until the same moment.
+  await at('2026-03-11', '19:00');
+  const { reminderId } = sent.findLast(({ push }) => push.title === 'Bins: tomorrow')?.push ?? {};
+  expect((await call('POST', `/api/reminders/${reminderId}/later`, sam)).statusCode).toBe(204);
+  expect(await at('2026-03-11', '21:00')).toEqual([
+    'alex: Bins: not marked as done yet',
+    'sam: Bins: not marked as done yet',
+  ]);
+  expect(await at('2026-03-11', '21:01')).toEqual([]);
+});
+
+test('the ordinary one still comes if that one has nothing to say', async () => {
+  const id = await told();
+  clock = sydney('2026-03-04', '21:30');
+  planReminders(db, clock);
+  await turn(id, '2026-03-05', '');
+  await at('2026-03-04', '21:31');
+  await at('2026-03-04', '21:32');
+  // Alex, who said so, has just seen it.
+  expect(sent.map(({ to, push }) => `${to}: ${push.title}`)).toEqual(['sam: Bins: tomorrow']);
+});
+
+test('someone left on their own isn’t told that theirs isn’t done', async () => {
+  const id = await told();
+  await assign(id, ids.alex);
+  await call('DELETE', `/people/${ids.sam}`, alex);
+  expect(await at('2026-03-04', '19:00')).toEqual(['alex: Bins: tomorrow']);
+  expect(await at('2026-03-04', '21:00')).toEqual([]);
+});
+
+test('handed back after everyone was told, it doesn’t remind them again', async () => {
+  const id = await told();
+  await at('2026-03-04', '19:00');
+  await at('2026-03-04', '21:00');
+  clock = sydney('2026-03-04', '21:10');
+  await assign(id, null, sam);
+  expect(await at('2026-03-04', '21:11')).toEqual([]);
+  // Someone who doesn't want to hear of others' wasn't told, so they are now.
+  const other = await told('Compost');
+  await ok('PUT', '/hears-others', alex, { value: false });
+  await at('2026-03-11', '19:00');
+  await at('2026-03-11', '21:00');
+  clock = sydney('2026-03-11', '21:10');
+  await assign(other, null, sam);
+  expect(await at('2026-03-11', '21:11')).toEqual(['alex: Compost: tomorrow']);
+});
+
+test('taken on after everyone was told, the others see that, and hear if it comes back', async () => {
+  const id = await told();
+  await at('2026-03-04', '19:00');
+  await at('2026-03-04', '21:00');
+  clock = sydney('2026-03-04', '21:10');
+  await assign(id, ids.alex);
+  expect(await at('2026-03-04', '21:11')).toEqual(['sam: Bins: Alex is doing this']);
+  expect(await at('2026-03-04', '21:12')).toEqual([]);
+  await assign(id, null);
+  expect(await at('2026-03-04', '21:13')).toEqual(['sam: Bins: tomorrow']);
+  expect(await at('2026-03-04', '21:14')).toEqual([]);
 });
 
 test('a time that no longer comes in between says nothing', async () => {
