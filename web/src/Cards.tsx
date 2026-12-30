@@ -65,14 +65,17 @@ interface CardProps {
 
 /** What it is, with the way to change anything about it. */
 function Top({
+  mayChange,
   type,
   name,
   photo,
   whose,
   children,
   onEdit,
-}: Pick<CardProps, 'type' | 'name' | 'photo' | 'whose' | 'onEdit'> & { children: ReactNode }) {
-  const mayChange = useMayChange();
+}: Pick<CardProps, 'type' | 'name' | 'photo' | 'whose' | 'onEdit'> & {
+  mayChange: boolean;
+  children: ReactNode;
+}) {
   return (
     <header>
       {photo}
@@ -102,6 +105,7 @@ function Top({
  */
 function Card({
   id,
+  mayChange,
   questions,
   lines = [],
   first,
@@ -113,6 +117,7 @@ function Card({
   ...props
 }: CardProps & {
   id: string;
+  mayChange: boolean;
   questions?: ReactNode;
   lines?: Asked[];
   /** The line that begins open. */
@@ -127,7 +132,7 @@ function Card({
   /** All it asks when opened is how it is set up, so there is nothing there for some people. */
   setUp?: boolean;
 }) {
-  const mayChange = useMayChange();
+  const mayShare = useMayChange();
   const {
     type,
     name,
@@ -159,7 +164,14 @@ function Card({
       aria-label={name}
       style={{ viewTransitionName: `item-${id}` }}
     >
-      <Top type={type} name={name} photo={photo} whose={whose} onEdit={onEdit}>
+      <Top
+        mayChange={mayChange}
+        type={type}
+        name={name}
+        photo={photo}
+        whose={whose}
+        onEdit={onEdit}
+      >
         {headline ? `${name}: ${headline}` : name}
       </Top>
       {detail && <p>{detail}</p>}
@@ -172,7 +184,7 @@ function Card({
           carryOn={carryOn}
           all={[
             ...lines,
-            ...(mayChange && who ? [who] : []),
+            ...(mayShare && who ? [who] : []),
             ...(mayChange
               ? [
                   {
@@ -256,8 +268,9 @@ export function NeedingCard({
   heldUpBy,
   ...common
 }: NeedingProps) {
-  const mayChange = useMayChange();
+  const mayChange = useMayChange(item);
   const { open } = common;
+  const mayAdd = useMayChange();
   const local = item.leadDays === 0;
   const service = item.kind === 'service';
   const counts = !service && Boolean(item.uses?.length);
@@ -396,6 +409,7 @@ export function NeedingCard({
   ];
   return (
     <Card
+      mayChange={mayChange}
       id={item.id}
       type={typeOf(item)}
       name={item.name}
@@ -413,16 +427,11 @@ export function NeedingCard({
       {...common}
       questions={
         <>
-          {mayChange &&
-            open &&
-            low?.neededOn &&
-            !item.regular &&
-            !service &&
-            !item.uses?.length && (
-              <Way hint="Orbit can work out each day" onGo={onRegular}>
-                Is it for something regular?
-              </Way>
-            )}
+          {mayAdd && open && low?.neededOn && !item.regular && !service && !item.uses?.length && (
+            <Way hint="Orbit can work out each day" onGo={onRegular}>
+              Is it for something regular?
+            </Way>
+          )}
           {unsaid && !open && <Choices {...lead} chosen={item.leadDays} onChoose={onLead} />}
           {shop && (
             <WayOut to={shop.link} hint={shop.name === shop.site ? undefined : shop.site}>
@@ -538,7 +547,7 @@ export function OneOffCard({
   onDone,
   ...common
 }: OneOffProps) {
-  const mayChange = useMayChange();
+  const mayChange = useMayChange(item);
   const { open } = common;
   const by = oneOffBy(item);
   const books = Boolean(item.leadDays);
@@ -556,6 +565,7 @@ export function OneOffCard({
   );
   return (
     <Card
+      mayChange={mayChange}
       id={item.id}
       type={typeOf(item)}
       name={item.name}
@@ -683,7 +693,7 @@ export function ComingCard({
   onEmail,
   ...common
 }: ComingProps) {
-  const mayChange = useMayChange();
+  const mayChange = useMayChange(item);
   const [asking, setAsking] = useState(false);
   const { open } = common;
   // Late to be recorded, so today would be a guess.
@@ -762,6 +772,7 @@ export function ComingCard({
 
   return (
     <Card
+      mayChange={mayChange}
       id={item.id}
       type={typeOf(item)}
       name={item.name}
@@ -843,9 +854,10 @@ export function RoutineCard({
   onOnce,
   ...common
 }: RoutineProps) {
-  const mayChange = useMayChange();
+  const mayChange = useMayChange(routine);
   return (
     <Card
+      mayChange={mayChange}
       id={routine.id}
       type="repeats"
       name={routine.name}
@@ -888,7 +900,13 @@ export function RestingRoutineCard({
 }) {
   return (
     <section className="card" aria-label={routine.name}>
-      <Top type="repeats" name={routine.name} whose={whose} onEdit={onEdit}>
+      <Top
+        mayChange={useMayChange(routine)}
+        type="repeats"
+        name={routine.name}
+        whose={whose}
+        onEdit={onEdit}
+      >
         {routine.name}: {routineStanding(routine, clock)}
       </Top>
       <Note name={routine.name} note={routine.note} />
@@ -907,7 +925,14 @@ interface RestingProps extends Pick<CardProps, 'photo' | 'whose'> {
 export function RestingCard({ item, today, photo, whose, onReport, onEdit }: RestingProps) {
   return (
     <section className="card" aria-label={item.name}>
-      <Top type={typeOf(item)} name={item.name} photo={photo} whose={whose} onEdit={onEdit}>
+      <Top
+        mayChange={useMayChange(item)}
+        type={typeOf(item)}
+        name={item.name}
+        photo={photo}
+        whose={whose}
+        onEdit={onEdit}
+      >
         {item.name}: {standing(item, today)}
       </Top>
       <Note name={item.name} note={item.note} />

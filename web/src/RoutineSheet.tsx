@@ -25,6 +25,7 @@ import { sentence } from '../../shared/src/runningLow.ts';
 import { Choices } from './Choices.tsx';
 import { type Counting, countSteps, PortionAsk, unitStep, WordAsk } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
+import { useMayChange } from './mayChange.ts';
 import { noteStep } from './Note.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
 import { PAIR_HINT } from './questions.ts';
@@ -545,6 +546,7 @@ function UsesAsk({
   /** Whether it could be. */
   onNew: (name: string) => boolean;
 }) {
+  const mayAdd = useMayChange();
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState<string>();
   if (asking) {
@@ -576,7 +578,7 @@ function UsesAsk({
         ...items
           .filter(({ kind }) => kind !== 'service')
           .map(({ id, name }) => ({ value: id, label: name })),
-        { value: OTHER, label: 'Something new' },
+        ...(mayAdd ? [{ value: OTHER, label: 'Something new' }] : []),
       ]}
       chosen={chosen}
       onChoose={(value) => (value === OTHER ? setAsking(true) : onChoose(value))}

@@ -12,7 +12,7 @@ import {
   suggestionWords,
 } from '../../shared/src/suggest.ts';
 import { Choices } from './Choices.tsx';
-import { useMayChange } from './mayChange.ts';
+import { mayChangeIt, useMayChange } from './mayChange.ts';
 
 type Without<T> = T extends unknown ? Omit<T, 'id' | 'at'> : never;
 type Doing = Without<ItemChange>;
@@ -64,8 +64,8 @@ function questions({
       },
     };
   });
-  if (!mayChange) return arrived;
-  const offers = items.flatMap((item): Question[] => {
+  const theirs = items.filter((item) => mayChangeIt(mayChange, item));
+  const offers = theirs.flatMap((item): Question[] => {
     const offer = suggest(item);
     if (!offer) return [];
     const { ask, yes, no } = suggestionWords(offer);
@@ -82,7 +82,7 @@ function questions({
       },
     ];
   });
-  const pairs = items.flatMap((item): Question[] => {
+  const pairs = theirs.flatMap((item): Question[] => {
     const routine = likelyFor(item, routines, kept);
     if (!routine) return [];
     const regular = { kind: 'answer', itemId: item.id, question: 'regular' } as const;

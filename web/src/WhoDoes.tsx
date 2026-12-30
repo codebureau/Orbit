@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Everything, Item, Person } from '../../shared/src/api.ts';
 import {
   ANYONE,
@@ -16,6 +16,7 @@ import { sentence } from '../../shared/src/runningLow.ts';
 import { isOneOff } from '../../shared/src/supply.ts';
 import type { Asked } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
+import { useMayChange } from './mayChange.ts';
 import type { Group, Step } from './Steps.tsx';
 import { TimeAsk } from './TimeAsk.tsx';
 import { ignoreSecondTap } from './taps.ts';
@@ -195,6 +196,12 @@ function SeesAsk({
   );
 }
 
+/** Showing it to everyone adds it for them too. */
+function SeesOwn(props: ComponentProps<typeof SeesAsk>) {
+  if (useMayChange()) return <SeesAsk {...props} />;
+  return <p>Just you. Someone who can only use things can’t show it to everyone.</p>;
+}
+
 /** A line of its card. */
 export function whoLine(props: Props): Asked | undefined {
   if (props.thing.justMe) {
@@ -250,7 +257,7 @@ export function whoGroup(
     about: 'Who sees it',
     known: thing.justMe ? 'just me' : 'everyone',
     quiet: true,
-    ask: <SeesAsk {...props} />,
+    ask: <SeesOwn {...props} />,
   };
   if (thing.justMe) return [{ title: 'Who sees it', steps: [sees] }];
   if (!isShared(all)) return [];

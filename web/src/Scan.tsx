@@ -157,7 +157,7 @@ export function ScanSheet({ items, onCode, onPick, onName, onClose }: SheetProps
       <p ref={asking} tabIndex={-1}>
         {mayChange
           ? 'That barcode is new to Orbit. Say what it is once, and it will know next time.'
-          : 'That barcode is new to Orbit. Someone who can change things has to add it.'}
+          : 'That barcode is new to Orbit. Someone who can change things has to add it, unless it is for something only you see.'}
       </p>
       {items.length > 0 && (
         <div className="row">

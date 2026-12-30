@@ -41,6 +41,17 @@ export function whoSees(db: Db, ids: string[]): (string | null)[] {
     .map(({ only_for }) => (only_for === null ? null : String(only_for)));
 }
 
+/** Whether a Routine has ever used something everyone sees, even if it no longer does. */
+export const usedShared = (db: Db, ids: string[]): boolean =>
+  db
+    .prepare(
+      `WITH given (id) AS (SELECT value FROM json_each(?))
+       SELECT 1 FROM routine_portion JOIN item ON item.id = item_id
+       WHERE only_for IS NULL AND routine_id IN (
+         SELECT id FROM given UNION SELECT real_id FROM same_as WHERE id IN (SELECT id FROM given))`,
+    )
+    .get(JSON.stringify(ids)) !== undefined;
+
 /**
  * For something just brought back. Who sees what it went with may have changed meanwhile, and nobody was
  * told that it would go for this too, so they are no longer linked, rather than either being shown or hidden.

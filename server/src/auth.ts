@@ -19,7 +19,7 @@ import {
   setUp,
   signedIn,
 } from './people.ts';
-import { idsIn, whoSees } from './seen.ts';
+import { idsIn, usedShared, whoSees } from './seen.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -34,6 +34,10 @@ declare module 'fastify' {
     public?: boolean;
     /** Someone who can use things, but not change them, may do this too. Its handler says to what. */
     use?: boolean;
+    /** It decides who sees something, so it needs someone who can change things even for their own. */
+    shares?: boolean;
+    /** It changes how much was used, so the same goes if that was of something others see. */
+    counts?: boolean;
   }
 }
 
@@ -46,7 +50,10 @@ export interface AuthOptions {
   version?: string;
 }
 
-/** For a route's config. Any other that isn't a GET is refused to someone who can't change things. */
+/**
+ * For a route's config. Any other that isn't a GET is refused to someone who can't change things, unless it
+ * is about something only they see.
+ */
 export const USE = { use: true } as const;
 
 const COOKIE = 'orbit_device';
@@ -98,9 +105,14 @@ export const body = (properties: Record<string, object>) => ({
 });
 
 /** For something new, which can be only for whoever adds it. */
-export const adding = (properties: Record<string, object>) => {
+export const adding = (
+  properties: Record<string, object>,
+  optional: Record<string, object> = {},
+) => {
   const { body: plain } = body(properties);
-  return { body: { ...plain, properties: { ...properties, justMe: { type: 'boolean' } } } };
+  return {
+    body: { ...plain, properties: { ...properties, ...optional, justMe: { type: 'boolean' } } },
+  };
 };
 
 /** A Household as one Person sees it, without what someone else marked Just me. */
@@ -119,8 +131,8 @@ export function acting(request: FastifyRequest): { person: Person; household: Se
 /**
  * Sign-in, and the rules every other API route gets without asking: a route needs a signed-in Person
  * unless it is marked public, one with :householdId only opens for that Person's own Households, and
- * one that changes something there needs a Person who can change things, unless it is marked `use`. What
- * someone else marked Just me isn't there at all.
+ * one that changes something there needs a Person who can change things, unless it is marked `use` or only
+ * they see it. What someone else marked Just me isn't there at all.
  */
 export function registerAuth(
   app: FastifyInstance,
@@ -175,11 +187,24 @@ export function registerAuth(
     request.household = householdsOf(db, person.id).find(({ id }) => id === household.id) ?? null;
     if (!request.household) return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
     const looking = request.method === 'GET' || request.method === 'HEAD';
-    if (!looking && !request.routeOptions.config.use && !request.household.canChange) {
+    const { use, shares, counts } = request.routeOptions.config;
+    const seers = whoSees(db, idsIn([request.params, request.query, request.body]));
+    const onlyThey = (seen: typeof seers) =>
+      seen.length > 0 && seen.every((id) => id === person.id);
+    // What is changed is in the address. Anything else sent could name one of theirs while adding another.
+    if (
+      !looking &&
+      !shares &&
+      onlyThey(seers) &&
+      (use || onlyThey(whoSees(db, idsIn(request.params)))) &&
+      !(counts && usedShared(db, idsIn(request.params)))
+    ) {
+      request.household = { ...request.household, canChange: true };
+    }
+    if (!looking && !use && !request.household.canChange) {
       return reply.code(403).send({ error: 'cannot_change' } satisfies ApiError);
     }
     // The same answer as if there were no such thing.
-    const seers = whoSees(db, idsIn([request.params, request.query, request.body]));
     if (seers.some((id) => id !== null && id !== person.id)) {
       return reply.code(404).send({ error: 'not_found' } satisfies ApiError);
     }

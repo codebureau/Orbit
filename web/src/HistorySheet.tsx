@@ -10,7 +10,7 @@ import { type Asking, explain, getHistory } from './api.ts';
 import { Choices } from './Choices.tsx';
 import { type Compactness, CompactSwitch } from './Compact.tsx';
 import { DayAsk } from './DayAsk.tsx';
-import { useMayChange } from './mayChange.ts';
+import { mayChangeIt, useMayChange } from './mayChange.ts';
 import { factAsks, type Known } from './OrderFacts.tsx';
 import { Sheet } from './Sheet.tsx';
 import type { Store } from './store.ts';
@@ -214,7 +214,8 @@ function canChange(one: Happened, mayChange: boolean) {
   // It is changed on its card, while it still matters.
   if (one.kind === 'heldUp') return false;
   if (one.of.removed !== (one.kind === 'removed')) return false;
-  if (mayChange || (one.kind === 'day' && one.doneBy.length === 0)) return true;
+  if (mayChangeIt(mayChange, one.of) || (one.kind === 'day' && one.doneBy.length === 0))
+    return true;
   return Boolean(one.yours?.length);
 }
 
@@ -232,7 +233,7 @@ function PutRight({
   suppliersFor: Props['suppliersFor'];
   onDo: (change: Doing, back: Doing) => void;
 }) {
-  const mayChange = useMayChange();
+  const mayChange = useMayChange(one.of);
   const yours = (what: Yours) => mayChange || one.yours?.includes(what);
   function fix(about: string, what: Fix) {
     const fixId = crypto.randomUUID();

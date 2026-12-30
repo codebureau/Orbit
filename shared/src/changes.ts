@@ -45,8 +45,10 @@ export type SeenChange = Kept & { kind: 'justMe'; value: boolean } & (
     | { routineId: string }
   );
 
-export type RoutineChange = Kept & { routineId: string } & (
-    | { kind: 'addRoutine'; name: string; justMe?: true }
+export type RoutineChange = Kept & {
+  routineId: string;
+} /** `insteadOf` is an Item that turned out to be one, which goes. */ & (
+    | { kind: 'addRoutine'; name: string; justMe?: true; insteadOf?: string }
     /** Adds a part, or changes its pattern from today. `version` is new each time. */
     | { kind: 'setPart'; version: string; part: Omit<Part, 'until'> }
     | { kind: 'removePart'; partId: string }
@@ -178,7 +180,9 @@ export function applyTo(all: Everything, change: Change, timeZone: string): Ever
     // One brought back may have been taken from differently since.
     return change.kind === 'undoRemove' ? joined({ ...all, items }) : { ...all, items };
   }
-  const next = joined({ ...all, routines: applyToRoutines(all.routines, change, timeZone) });
+  const turned = change.kind === 'addRoutine' ? change.insteadOf : undefined;
+  const items = all.items.filter(({ id }) => id !== turned);
+  const next = joined({ ...all, items, routines: applyToRoutines(all.routines, change, timeZone) });
   if (change.kind !== 'removeRoutine') return next;
   const gone = all.routines.filter(({ id }) => id === change.routineId);
   return { ...next, items: next.items.map((item) => afterRemoving(item, gone, change, timeZone)) };

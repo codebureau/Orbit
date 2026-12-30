@@ -15,6 +15,7 @@ import { isOneOff, oneOffBy, plan, runsOutOn, soonDays } from '../../shared/src/
 import { Choices } from './Choices.tsx';
 import { type Counting, countSteps, unitStep } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
+import { useMayChange } from './mayChange.ts';
 import { noteStep } from './Note.tsx';
 import { ByAsk } from './OneOff.tsx';
 import { photoStep } from './Photo.tsx';
@@ -100,6 +101,7 @@ export function ItemSheet({
   onRemove,
   onClose,
 }: Props) {
+  const mayAdd = useMayChange();
   return (
     <Steps
       title={item.name}
@@ -116,6 +118,7 @@ export function ItemSheet({
           today,
           onRoutine,
           onRegular,
+          mayAdd,
           say,
         });
         // Until it is known what it is, that comes first.
@@ -204,8 +207,10 @@ function stepsFor({
   today,
   onRoutine,
   onRegular,
+  mayAdd,
   say,
 }: Pick<Props, 'item' | 'today' | 'onRoutine' | 'onRegular'> & {
+  mayAdd: boolean;
   /** Those it could be for. */
   routines: Routine[];
   say: (...changes: Doing[]) => void;
@@ -227,7 +232,7 @@ function stepsFor({
         label="What is it?"
         options={
           // Only while nothing is recorded about it, or that would be lost.
-          kind || item.supply || item.low || item.order || item.photo
+          !mayAdd || kind || item.supply || item.low || item.order || item.photo
             ? KINDS
             : [...KINDS, { value: 'routine' as const, label: 'Something done on set days' }]
         }
@@ -369,7 +374,7 @@ function stepsFor({
           options={[
             { value: 'no', label: 'No' },
             ...routines.map(({ id, name }) => ({ value: id, label: name })),
-            { value: 'new', label: 'Something new' },
+            ...(mayAdd ? [{ value: 'new', label: 'Something new' }] : []),
           ]}
           chosen={item.regular}
           onChoose={(value) => {

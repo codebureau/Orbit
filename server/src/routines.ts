@@ -16,6 +16,7 @@ import { settleDone } from './fixes.ts';
 import { isHere } from './itemsOf.ts';
 import { routinesOf } from './routinesOf.ts';
 import { partIfSeenApart } from './seen.ts';
+import { removeItem } from './setup.ts';
 
 const OWN = 'id = ? AND household_id = ?';
 export const PART_NAME_LENGTH = 40;
@@ -39,10 +40,15 @@ export function registerRoutines(
     return row && String(row.id);
   };
 
-  /** A name already in use means that Routine. */
-  app.post<{ Body: { id: string; name: string; justMe?: boolean; ago: number } }>(
+  /**
+   * A name already in use means that Routine. An Item that turned out to be one goes in the same step, so
+   * that it is never lost with nothing in its place.
+   */
+  app.post<{
+    Body: { id: string; name: string; justMe?: boolean; insteadOf?: string; ago: number };
+  }>(
     `${base}/routines`,
-    { schema: adding({ id, name: text(60), ago }) },
+    { schema: adding({ id, name: text(60), ago }, { insteadOf: id }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const given = request.body.id;
@@ -53,6 +59,10 @@ export function registerRoutines(
         // A repeat of an earlier request, perhaps after it was removed, must not add it again.
         const seen = db.prepare(`SELECT 1 FROM routine WHERE ${OWN}`).get(given, household.id);
         if (seen || meaning(request, given) !== given) return true;
+        const { insteadOf } = request.body;
+        if (insteadOf) {
+          removeItem(db, [meaning(request, insteadOf), household.id], person.id, at);
+        }
         const known = named(routinesOf(db, household, now()), called, request.body.justMe);
         if (known) {
           sameAs(given, household, known.id);
@@ -460,13 +470,17 @@ export function registerRoutines(
     },
   );
 
-  /** Moves or swaps one occurrence. The latest anyone said counts. */
+  /**
+   * Moves or swaps one occurrence. The latest anyone said counts. If it once used something others see, that
+   * would change how much of it is left for them too.
+   */
   app.put<{
     Params: { routineId: string; on: string };
     Body: { to: string; parts: string[] | null; ago: number };
   }>(
     `${base}/routines/:routineId/once/:on`,
     {
+      config: { counts: true },
       schema: body({
         to: { type: 'string' },
         parts: { type: 'array', nullable: true, minItems: 1, maxItems: 20, items: id },
