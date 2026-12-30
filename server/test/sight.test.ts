@@ -593,3 +593,16 @@ test('Shared with them again, they are reminded again', async () => {
   await share('routines', bins);
   expect(await at('2026-03-04', '19:10')).toEqual(['kim: Bins: tomorrow']);
 });
+
+test('two of one name seen by the same people because of a Topic count as two', async () => {
+  await ok('PUT', `/people/${kimsId}/topics`, alex, { topic: 'House', value: true });
+  for (const what of ['items', 'routines'] as const) {
+    const add = () => (what === 'items' ? track('Tea') : routine('Bins'));
+    const first = await add();
+    await topic(what, first, 'House');
+    await ok('PUT', `/${what}/${first}/removed`, alex, { ago: 0 });
+    await topic(what, await add(), 'House');
+    const fix = { about: first, fix: { kind: 'bringBack' }, ago: 0 };
+    expect((await call('PUT', `/fixes/${uuid()}`, alex, fix)).json().error).toBe('name_used');
+  }
+});
