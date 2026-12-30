@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { BackupState, Household } from '../../shared/src/api.ts';
-import { explain, setHearsOthers } from './api.ts';
+import { explain, setHears } from './api.ts';
 import { Backup } from './Backup.tsx';
 import { Choices } from './Choices.tsx';
 import { Sheet } from './Sheet.tsx';
@@ -13,9 +13,11 @@ const THEMES = [
 ] as const;
 type Theme = (typeof THEMES)[number]['value'];
 
-const OTHERS = [
-  { value: 'yes', label: 'Tell me' },
-  { value: 'no', label: 'Don’t tell me' },
+/** What there is to be told of other people: the switch, and what it was. */
+const ABOUT_OTHERS = [
+  { what: 'given', now: 'hearsGiven', label: 'Gives me something to do' },
+  { what: 'dealt', now: 'hearsDealt', label: 'Deals with what needed me' },
+  { what: 'others', now: 'hearsOthers', label: 'Leaves something to its last day' },
 ] as const;
 
 interface Props {
@@ -43,11 +45,11 @@ export function SettingsSheet({ personId, household, onChanged, backup, version,
     dispatchEvent(new CustomEvent('orbit-theme', { detail: next }));
   }
 
-  async function hear(value: boolean) {
+  async function hear(what: (typeof ABOUT_OTHERS)[number]['what'], value: boolean) {
     if (!household) return;
     setProblem('');
     try {
-      await setHearsOthers({ personId, householdId: household.id }, value);
+      await setHears({ personId, householdId: household.id }, what, value);
       await onChanged();
     } catch (error) {
       setProblem(explain(error));
@@ -65,12 +67,22 @@ export function SettingsSheet({ personId, household, onChanged, backup, version,
       {/* Missing if nobody else is here. */}
       {household?.hearsOthers !== undefined && (
         <>
-          <Choices
-            label="When someone else is doing something and its last day comes, on all your devices"
-            options={OTHERS}
-            chosen={household.hearsOthers ? 'yes' : 'no'}
-            onChoose={(value) => hear(value === 'yes')}
-          />
+          <fieldset className="choices several">
+            <legend>Tell me, on all my devices, when someone else</legend>
+            <div className="row">
+              {ABOUT_OTHERS.map(({ what, now, label }) => (
+                <button
+                  key={what}
+                  className="chip"
+                  type="button"
+                  aria-pressed={household[now]}
+                  onClick={() => hear(what, !household[now])}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
           <p className="problem" role="alert">
             {problem}
           </p>

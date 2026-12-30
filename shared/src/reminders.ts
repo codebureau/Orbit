@@ -18,9 +18,9 @@ import { attention, isOneOff, soonDays } from './supply.ts';
 
 /**
  * `routine`: at a Routine's own time, which someone chose. `late`: at the time chosen for telling everyone
- * that one still isn't done.
+ * that one still isn't done. `given` and `dealt`: what others did (shared/src/others.ts).
  */
-export type ReminderKind = 'summary' | 'nudge' | 'routine' | 'late';
+export type ReminderKind = 'summary' | 'nudge' | 'routine' | 'late' | 'given' | 'dealt';
 type Daily = 'summary' | 'nudge';
 
 /** Minutes after midnight in the Household. The same for everyone until times can be chosen. */
@@ -294,9 +294,19 @@ export function lateReminder(
   };
 }
 
-/** What quietly takes the place of a Routine's reminder once there is nothing more to do (ADR-0007). */
-export function noLongerNeeded(routine: Routine, on: DateOnly, clock: Clock): Message | undefined {
-  if (routine.done.includes(on)) return { title: `${routine.name}: done`, body: '' };
+/**
+ * What quietly takes the place of a Routine's reminder once there is nothing more to do (ADR-0007). `by` is
+ * who did it, if that was someone else.
+ */
+export function noLongerNeeded(
+  routine: Routine,
+  on: DateOnly,
+  clock: Clock,
+  by?: string,
+): Message | undefined {
+  if (routine.done.includes(on)) {
+    return { title: `${routine.name}: done${by ? ` by ${by}` : ''}`, body: '' };
+  }
   if (isOver(routine, on, clock)) {
     return {
       title: `${routine.name}: about ${timeName(routine.cutOff ?? '')} has passed`,

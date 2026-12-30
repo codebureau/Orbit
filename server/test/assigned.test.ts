@@ -465,7 +465,7 @@ test('one still not done tells everyone once, and is replaced when it is', async
   expect(await at('2026-03-04', '21:05')).toEqual([]);
   clock = sydney('2026-03-04', '21:10');
   await ok('POST', `/routines/${id}/done`, alex, { id: uuid(), on: '2026-03-05', ago: 0 });
-  expect(await at('2026-03-04', '21:11')).toEqual(['alex: Bins: done', 'sam: Bins: done']);
+  expect(await at('2026-03-04', '21:11')).toEqual(['alex: Bins: done', 'sam: Bins: done by Alex']);
 });
 
 test('nobody is told of one that is done, or that was never anyone’s', async () => {

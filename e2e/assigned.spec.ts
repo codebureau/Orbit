@@ -250,24 +250,37 @@ test('a Routine is given with what it uses, and Done is still there for anyone',
   await phone.context().close();
 });
 
-test('each Person chooses whether to hear of other people’s last days', async ({
-  page,
-  browser,
-}, info) => {
+test('each Person chooses what to hear of other people', async ({ page, browser }, info) => {
   const phone = await samsPhone(page, browser, info);
   await page.goto('/');
   await page.getByRole('button', { name: 'Alex', exact: true }).click();
   await pause(page);
   await sheet(page).getByRole('button', { name: 'Settings' }).click();
   const choice = (name: string) => sheet(page).getByRole('button', { name, exact: true });
-  await expect(choice('Tell me')).toHaveAttribute('aria-pressed', 'true');
+  const [given, dealt, last] = [
+    choice('Gives me something to do'),
+    choice('Deals with what needed me'),
+    choice('Leaves something to its last day'),
+  ];
+  for (const one of [given, dealt, last]) await expect(one).toHaveAttribute('aria-pressed', 'true');
+  await page.setViewportSize({ width: 320, height: 720 });
   await pause(page);
-  await choice('Don’t tell me').click();
-  await expect(choice('Don’t tell me')).toHaveAttribute('aria-pressed', 'true');
+  await dealt.click();
+  await expect(dealt).toHaveAttribute('aria-pressed', 'false');
+  await pause(page);
+  await last.click();
+  await expect(last).toHaveAttribute('aria-pressed', 'false');
+  await expect(given).toHaveAttribute('aria-pressed', 'true');
   await page.screenshot({ path: info.outputPath('settings.png'), animations: 'disabled' });
   // Only Alex's.
   const session = await (await phone.request.get('/api/session')).json();
-  expect(session.households[0].hearsOthers).toBe(true);
+  expect(session.households[0]).toMatchObject({ hearsOthers: true, hearsDealt: true });
+  const own = await (await page.request.get('/api/session')).json();
+  expect(own.households[0]).toMatchObject({
+    hearsGiven: true,
+    hearsDealt: false,
+    hearsOthers: false,
+  });
   await phone.context().close();
 });
 

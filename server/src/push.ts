@@ -20,6 +20,8 @@ export interface Push {
   done?: { url: string; id: string; on?: string; since?: string; personId: string };
   /** Only takes the place of one that no longer matters: silent, and not shown if that one is gone. */
   over?: true;
+  /** There is nothing to do about it, so it makes no sound. */
+  silent?: true;
 }
 
 /**

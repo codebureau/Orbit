@@ -497,4 +497,40 @@ export const migrations: readonly string[] = [
   -- 1 if whoever used it was coming back, so using it again takes one of their devices too.
   ALTER TABLE invitation ADD COLUMN back INTEGER NOT NULL DEFAULT 0;
   `,
+  // 32: telling someone what others gave them, and dealt with
+  `
+  ALTER TABLE household_person ADD COLUMN hears_given INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE household_person ADD COLUMN hears_dealt INTEGER NOT NULL DEFAULT 1;
+  -- What is theirs ('given'), or would matter to them if someone else dealt with it ('dealt').
+  CREATE TABLE watched (
+    person_id TEXT NOT NULL REFERENCES person (id),
+    household_id TEXT NOT NULL REFERENCES household (id),
+    kind TEXT NOT NULL,
+    -- One of these.
+    item_id TEXT REFERENCES item (id),
+    routine_id TEXT REFERENCES routine (id),
+    -- The day a Routine is for. '' if it doesn't matter.
+    on_date TEXT NOT NULL,
+    -- What is no longer news: a list.
+    known TEXT NOT NULL,
+    -- What is, until they are told, with who did it and when Orbit first saw it.
+    act TEXT,
+    act_by TEXT REFERENCES person (id),
+    seen_at TEXT
+  ) STRICT;
+  CREATE UNIQUE INDEX watched_once
+    ON watched (person_id, household_id, kind, coalesce(item_id, routine_id), on_date);
+  -- Who did what it tells of. Null for a reminder.
+  ALTER TABLE reminder ADD COLUMN about_person TEXT REFERENCES person (id);
+  CREATE TABLE reminder_about (
+    reminder_id TEXT NOT NULL REFERENCES reminder (id),
+    item_id TEXT REFERENCES item (id),
+    routine_id TEXT REFERENCES routine (id),
+    on_date TEXT NOT NULL,
+    act TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX reminder_about_reminder ON reminder_about (reminder_id);
+  -- 1 if what took its place on that device said that it had been done.
+  ALTER TABLE reminder_device ADD COLUMN told_done INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

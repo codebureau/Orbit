@@ -39,5 +39,6 @@ Orbit and gives no extra powers in the app.
 - Reminders are worked out for each Person from what they can see and what is assigned. This replaces the
   last consequence of ADR-0007 for a Routine that is assigned: only that Person is reminded at its own time.
 - One new notification: a Routine that is assigned and still not done can tell everyone who can see it, once,
-  at a time someone chose for that. It is off unless chosen, so notifications stay rationed.
+  at a time someone chose for that. It is off unless chosen, so notifications stay rationed. ADR-0011
+  adds two more.
 - Offering Orbit beyond one household's own server would need a larger change, and isn't designed for here.
