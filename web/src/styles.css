@@ -889,6 +889,21 @@ a.way {
   padding-inline-start: 0.75rem;
 }
 
+/* Reads as one thing, and each step apart. */
+.help {
+  display: grid;
+  gap: 0.625rem;
+  padding: 0.25rem 1.125rem 0.75rem;
+}
+
+.help p {
+  margin: 0;
+}
+
+.help strong {
+  color: var(--ink);
+}
+
 /* So what it is about shows above it. */
 .group-in > .asked {
   scroll-margin-top: 4rem;

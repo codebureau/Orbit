@@ -50,7 +50,7 @@ export function Welcome({ isNew, code: given, onDone }: Props) {
           {isNew
             ? 'A few words and it’s yours. The setup code is in the server’s log.'
             : invited
-              ? 'It keeps track of what a home needs, together. Once you’re in, tap your name to get notifications on this phone.'
+              ? 'It keeps track of what a home needs, together. Once you’re in, tap your name to get notifications on this phone, and to see how to use it.'
               : 'On a device that already has Orbit, tap your name, then “Add a device”. If you were invited, use the code you were given.'}
         </p>
         {isNew && (

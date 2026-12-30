@@ -14,12 +14,13 @@ interface Props {
   onChoose: (householdId: string) => void;
   onSettings: () => void;
   onPeople: () => void;
+  onHelp: () => void;
   onClose: () => void;
 }
 
 /** Slides up from the bottom: who is signed in here, and their devices. */
 export function PersonSheet(props: Props) {
-  const { person, households, current, onChoose, onSettings, onPeople, onClose } = props;
+  const { person, households, current, onChoose, onSettings, onPeople, onHelp, onClose } = props;
   const [added, setAdded] = useState<DeviceCode>();
   const [problem, setProblem] = useState('');
 
@@ -65,6 +66,7 @@ export function PersonSheet(props: Props) {
       </button>
       {current && <Way onGo={onPeople}>People in {current.name}</Way>}
       <Way onGo={onSettings}>Settings</Way>
+      <Way onGo={onHelp}>How to use Orbit</Way>
     </Sheet>
   );
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Session } from '../../shared/src/api.ts';
 import { explain, getSession } from './api.ts';
+import { HelpSheet } from './HelpSheet.tsx';
 import { Home } from './Home.tsx';
 import { forgetInvitation, invitationCode } from './invitation.ts';
 import { Loading } from './Orbit.tsx';
@@ -27,7 +28,7 @@ export function App() {
   const [session, setSession] = useState(savedSession);
   const [problem, setProblem] = useState('');
   const [chosen, setChosen] = useState<string>();
-  const [sheet, setSheet] = useState<'person' | 'settings' | 'people'>();
+  const [sheet, setSheet] = useState<'person' | 'settings' | 'people' | 'help'>();
   const [code, setCode] = useState(invitationCode);
   const [unsent, setUnsent] = useState(0);
 
@@ -148,6 +149,7 @@ export function App() {
           onChoose={(id) => setChosen(id)}
           onSettings={() => setSheet('settings')}
           onPeople={() => setSheet('people')}
+          onHelp={() => setSheet('help')}
           onClose={() => setSheet(undefined)}
         />
       )}
@@ -176,6 +178,14 @@ export function App() {
             else, open it on their phone.
           </p>
         </Sheet>
+      )}
+      {sheet === 'help' && (
+        <HelpSheet
+          mayChange={household?.canChange !== false}
+          // Missing if nobody else is here.
+          others={household?.hearsOthers !== undefined}
+          onClose={() => setSheet('person')}
+        />
       )}
       {sheet === 'settings' && (
         <SettingsSheet

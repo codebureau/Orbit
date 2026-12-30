@@ -111,13 +111,25 @@ faintly, so it is clear there is more to see. What Orbit has just done, with Und
 ## The panel behind someone's name
 
 It is for who is signed in and their devices, including this one's notifications. It is not a place for
-whatever has no home. It leads to who else is here, and to Settings.
+whatever has no home. It leads to who else is here, to Settings, and to how to use Orbit.
 
 ## Settings
 
 How Orbit is, whoever is signed in: light or dark, whether it is backed up, and its version. A preference
 goes here only if no good default would do, and where it is used is not a better place for it. Each says
 whether it is for this device. Several that are only on or off are one question, each with a button. Closing it goes back to the panel behind someone's name.
+
+## Help
+
+How to use Orbit, from the panel behind someone's name. It is for what the screens can't say themselves, so make
+the screen clearer first.
+
+- One page for each thing someone wants to do, named as they would say it. Each opens in place.
+- A few plain sentences, with what to look for on the screen in bold, exactly as it is there. A test fails if a
+  name in bold is no longer in the app, so changing a button means changing its page.
+- Nobody is told how to do what they can't, or about other people while there are none.
+- Examples come from the sample household. It is part of the app, so it works with no connection.
+- Screens don't each link to their page: a way to it from everywhere would be one more thing on all of them.
 
 ## Always
 
