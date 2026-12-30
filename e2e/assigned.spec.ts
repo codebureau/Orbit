@@ -45,8 +45,10 @@ async function samsPhone(page: Page, browser: Browser, info: TestInfo): Promise<
   await expect(phone.getByRole('button', { name: 'Sam', exact: true })).toBeVisible();
   return phone;
 }
+const todayThere = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date());
 /** From its card. */
-async function assign(page: Page, name: string, who: string) {
+async function assign(page: Page, name: string, who: string, often = 'Every time') {
   await pause(page);
   // Undo leaves it open, as it was.
   const change = card(page, name).getByRole('button', { name: `Change: ${name}` });
@@ -60,6 +62,8 @@ async function assign(page: Page, name: string, who: string) {
     .getByRole('group', { name: 'Who does it?' })
     .getByRole('button', { name: who, exact: true })
     .click();
+  await pause(page);
+  await card(page, name).getByRole('button', { name: often, exact: true }).click();
 }
 
 test.afterEach(async ({ page }) => {
@@ -170,6 +174,8 @@ test('said in its panel, with who hears on its last day, even with no connection
   await page.getByRole('button', { name: 'Edit: Rolling pin' }).click();
   await ask(page, /^Who does it/);
   await sheet(page).getByRole('button', { name: 'Sam', exact: true }).click();
+  await pause(page);
+  await sheet(page).getByRole('button', { name: 'Every time', exact: true }).click();
   await expect(await line(page, /^Done by/)).toContainText('Sam');
   await expect(await line(page, /^Told on its last day/)).toContainText('Everyone');
   await ask(page, /^Told on its last day/);
@@ -208,9 +214,7 @@ test('a Routine is given with what it uses, and Done is still there for anyone',
 }, info) => {
   const [routine, itemId] = [randomUUID(), randomUUID()];
   await send(page, 'POST', '/routines', { id: routine, name: 'Fern feeding' });
-  const { today } = await page.evaluate(() => ({
-    today: new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date()),
-  }));
+  const today = todayThere();
   await send(page, 'PUT', `/routines/${routine}/parts/${randomUUID()}`, {
     version: randomUUID(),
     name: null,
@@ -264,5 +268,68 @@ test('each Person chooses whether to hear of other people’s last days', async 
   // Only Alex's.
   const session = await (await phone.request.get('/api/session')).json();
   expect(session.households[0].hearsOthers).toBe(true);
+  await phone.context().close();
+});
+
+test('just this once is only for now, and everyone can be told if a Routine isn’t done', async ({
+  page,
+  browser,
+}, info) => {
+  await low(page, 'Rolling pin');
+  const routine = randomUUID();
+  await send(page, 'POST', '/routines', { id: routine, name: 'Fern feeding' });
+  await send(page, 'PUT', `/routines/${routine}/parts/${randomUUID()}`, {
+    version: randomUUID(),
+    name: null,
+    every: 1,
+    unit: 'week',
+    startsOn: todayThere(),
+  });
+  const phone = await samsPhone(page, browser, info);
+  await page.goto('/');
+  await assign(page, 'Rolling pin', 'Sam', 'Just this once');
+  await expect(page.getByText('Rolling pin: Sam, just this once')).toBeVisible();
+  await expect(card(page, 'Rolling pin').locator('.whose')).toHaveText('Sam');
+  // Back to usual, from the same line.
+  await pause(page);
+  await card(page, 'Rolling pin').getByRole('button', { name: 'Change: Rolling pin' }).click();
+  await pause(page);
+  await card(page, 'Rolling pin')
+    .getByRole('button', { name: 'Who does it Sam, just this once' })
+    .click();
+  await page.screenshot({ path: info.outputPath('once.png'), animations: 'disabled' });
+  await pause(page);
+  await card(page, 'Rolling pin').getByRole('button', { name: 'Back to usual' }).click();
+  await expect(card(page, 'Rolling pin').locator('.whose')).toHaveCount(0);
+
+  await pause(page);
+  await page.getByRole('button', { name: 'Edit: Fern feeding' }).click();
+  await ask(page, /^Who does it/);
+  // The second half of a double tap lands on what took its place.
+  await pause(page);
+  await sheet(page).getByRole('button', { name: 'Sam', exact: true }).dblclick();
+  await expect(sheet(page).getByText('Just this once is for today.')).toBeVisible();
+  await expect(sheet(page).locator('div:focus')).toContainText('Just this once is for today.');
+  await page.screenshot({ path: info.outputPath('how-often.png'), animations: 'disabled' });
+  await pause(page);
+  await sheet(page).getByRole('button', { name: 'Every time', exact: true }).click();
+  await ask(page, /^If it isn’t done, everyone is told/);
+  await page.screenshot({ path: info.outputPath('tell.png'), animations: 'disabled' });
+  await sheet(page).getByRole('button', { name: 'Another time' }).click();
+  // Before its reminder, which is in the 8am summary.
+  await sheet(page).getByLabel('What time?').fill('07:30');
+  await pause(page);
+  await sheet(page).getByRole('button', { name: 'Save' }).click();
+  await expect(sheet(page).getByText('That is no later than its reminder.')).toBeVisible();
+  await sheet(page).getByRole('button', { name: 'The day before' }).click();
+  await expect(sheet(page).getByText('That is no later than its reminder.')).toHaveCount(0);
+  await sheet(page).getByRole('button', { name: 'On the day', exact: true }).click();
+  await sheet(page).getByLabel('What time?').fill('20:30');
+  await pause(page);
+  await sheet(page).getByRole('button', { name: 'Save' }).click();
+  await expect(await line(page, /^If it isn’t done, everyone is told/)).toContainText(
+    '8:30pm on the day',
+  );
+  await page.screenshot({ path: info.outputPath('told.png'), animations: 'disabled' });
   await phone.context().close();
 });

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { BackupState, Household, Item, Person } from '../../shared/src/api.ts';
-import { someoneElse } from '../../shared/src/assigned.ts';
+import { justOnce, sayTurn, someoneElse, usuallyFor } from '../../shared/src/assigned.ts';
 import type { Change, SaidOrder } from '../../shared/src/changes.ts';
 import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { verb } from '../../shared/src/heldUp.ts';
@@ -17,6 +17,7 @@ import {
   type Occurrence,
   type Once,
   type Routine,
+  turnNow,
 } from '../../shared/src/routines.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
 import { supplierFact, undoFact } from '../../shared/src/shops.ts';
@@ -61,7 +62,7 @@ import { Store, type View } from './store.ts';
 import { ALL, isAll, type Showing, Types } from './Types.tsx';
 import { ignoreSecondTap } from './taps.ts';
 import { Way } from './Way.tsx';
-import { whoLine, whoseOf } from './WhoDoes.tsx';
+import { type Assigning, whoLine, whoseOf } from './WhoDoes.tsx';
 
 const VIEWS = [
   { value: 'cards', label: 'Cards' },
@@ -348,7 +349,9 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   }
 
   const all = { items: items ?? [], routines, people };
-  const theirs = (thing: Item | Routine) => someoneElse(thing, all, person.id);
+  /** For a Routine, the day it is for or will next be. */
+  const onFor = (thing: Item | Routine) => ('parts' in thing ? turnNow(thing, clock) : undefined);
+  const theirs = (thing: Item | Routine) => someoneElse(thing, all, person.id, onFor(thing));
 
   const due = routines.flatMap((routine) => {
     const occurrence = dueNow(routine, clock);
@@ -443,28 +446,68 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     </>
   );
 
-  const whose = (thing: Item | Routine) => whoseOf(thing, all, person);
+  const whose = (thing: Item | Routine) => whoseOf(thing, all, person, onFor(thing));
   const whoFor = (thing: Item | Routine) => ({
     whose: whose(thing),
-    who: whoLine({ thing, all, person, onAssign: (id) => assign(thing, id) }),
+    who: whoLine({
+      thing,
+      all,
+      person,
+      today,
+      on: onFor(thing),
+      onAssign: (said) => assign(thing, said),
+    }),
   });
-  const saysWho = (one: Item | Routine, value: string | null): Doing =>
-    'parts' in one
-      ? { kind: 'assigned', routineId: one.id, value }
-      : { kind: 'answer', itemId: one.id, question: 'assigned', value };
+
+  /** What says so, and what takes it back. Every time is said of all that is one need with it. */
+  function assigning(thing: Item | Routine, { value, once }: Assigning) {
+    const on = onFor(thing);
+    const saysOnce = (given: string | null): { said: Doing[]; back: Doing[] } => {
+      if ('parts' in thing) {
+        const turns = on ? sayTurn(thing, on, given) : { said: [], back: [] };
+        const says = (one: { on: string; value: string | null }): Doing => ({
+          kind: 'turn',
+          routineId: thing.id,
+          ...one,
+        });
+        return { said: turns.said.map(says), back: turns.back.map(says) };
+      }
+      const says = (one: string | null): Doing[] => [
+        { kind: 'answer', itemId: thing.id, question: 'assignedOnce', value: one },
+      ];
+      return { said: says(given), back: says(justOnce(thing) ?? null) };
+    };
+    if (once) return saysOnce(value);
+    const usual = justOnce(thing, on) === undefined ? { said: [], back: [] } : saysOnce(null);
+    const says = (one: Item | Routine, given: string | null): Doing =>
+      'parts' in one
+        ? { kind: 'assigned', routineId: one.id, value: given }
+        : { kind: 'answer', itemId: one.id, question: 'assigned', value: given };
+    const those = sharing(thing, all);
+    return {
+      said: [...usual.said, ...those.map((one) => says(one, value))],
+      back: [...usual.back, ...those.map((one) => says(one, one.assigned ?? null))],
+    };
+  }
 
   /** From its card, which may go to where the others' are. */
-  function assign(thing: Item | Routine, value: string | null) {
-    const those = sharing(thing, all);
-    const to =
-      value === person.id ? 'you are' : `${people?.find(({ id }) => id === value)?.name} is`;
+  function assign(thing: Item | Routine, given: Assigning) {
+    const { value, once } = given;
+    const { said, back } = assigning(thing, given);
+    const name = people?.find(({ id }) => id === value)?.name;
+    const who = value === person.id ? 'you' : value ? name : 'anyone';
+    const does = value === person.id ? 'are doing' : value ? 'is doing' : 'can do';
+    const text =
+      once && value === null
+        ? 'back to usual'
+        : once
+          ? `${who}, just this once`
+          : `${who} ${does} this`;
+    const whoNext = once && value === null ? usuallyFor(thing, all)?.id : value;
     act(
-      those.map((one) => saysWho(one, value)),
-      {
-        text: value ? `${thing.name}: ${to} doing this` : `${thing.name}: anyone can do this`,
-        undo: () => act(those.map((one) => saysWho(one, one.assigned ?? null))),
-      },
-      value && value !== person.id ? '' : open,
+      said,
+      { text: `${thing.name}: ${text}`, undo: () => act(back) },
+      whoNext && whoNext !== person.id ? '' : open,
     );
   }
 
@@ -535,7 +578,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   }
 
   function arrived(
-    { id: itemId, name, kind, order, low, supply, heldUp }: ComingItem,
+    { id: itemId, name, kind, order, low, supply, heldUp, assignedOnce }: ComingItem,
     daysAgo: number | null,
     once: boolean,
   ) {
@@ -546,7 +589,16 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       {
         text: `${kind === 'service' ? 'Done' : 'Arrived'}: ${name}`,
         undo: () =>
-          act({ kind: 'undoArrived', itemId, orderId: order.id, order, low, supply, heldUp }),
+          act({
+            kind: 'undoArrived',
+            itemId,
+            orderId: order.id,
+            order,
+            low,
+            supply,
+            heldUp,
+            assignedOnce,
+          }),
       },
       '',
     );
@@ -735,7 +787,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   }
 
   function gotIt(item: NeedingItem) {
-    const { id: itemId, name, kind, low, supply, heldUp, past = [] } = item;
+    const { id: itemId, name, kind, low, supply, heldUp, assignedOnce, past = [] } = item;
     const text = kind === 'service' ? `Done: ${name}` : `Got ${name}`;
     const orderId = crypto.randomUUID();
     const among = !item.advice.soon ? 'later' : theirs(item) ? 'others' : 'mine';
@@ -744,7 +796,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     setGotLast({ itemId, orderId, among, next });
     if (low) {
       const lowId = low.id;
-      const back = { itemId, lowId, orderId, low, supply, heldUp };
+      const back = { itemId, lowId, orderId, low, supply, heldUp, assignedOnce };
       act(
         { kind: 'gotIt', itemId, lowId, orderId },
         { text, undo: () => act({ kind: 'undoGotIt', ...back }) },
@@ -760,7 +812,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
         orders: supply?.orders ?? 0,
         knew: past.map(({ id }) => id),
       },
-      { text, undo: () => act({ kind: 'undoGot', itemId, orderId, supply, heldUp }) },
+      { text, undo: () => act({ kind: 'undoGot', itemId, orderId, supply, heldUp, assignedOnce }) },
     );
   }
 
@@ -1016,9 +1068,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     }
   }
 
-  /** The same for who does it. */
-  function sayWho(thing: Item | Routine, value: string | null) {
-    for (const one of sharing(thing, all)) store.do(saysWho(one, value));
+  function sayWho(thing: Item | Routine, given: Assigning) {
+    for (const one of assigning(thing, given).said) store.do(one);
   }
 
   /** Only now is there anything to keep. */
@@ -1286,7 +1337,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           all={all}
           onTopic={(topic) => sayTopic(shown, topic)}
           person={person}
-          onAssign={(id) => sayWho(shown, id)}
+          onAssign={(said) => sayWho(shown, said)}
           onRegular={(routine) => regular(shown, routine)}
           today={today}
           only={only}
@@ -1354,9 +1405,9 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             sayTopic(shownRoutine, topic);
           }}
           person={person}
-          onAssign={(id) => {
+          onAssign={(said) => {
             keepRoutine(shownRoutine);
-            sayWho(shownRoutine, id);
+            sayWho(shownRoutine, said);
           }}
           only={only}
           start={aboutRoutine?.start}

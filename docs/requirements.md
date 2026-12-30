@@ -217,6 +217,8 @@ Agreed in ADR-0010, and built a part at a time.
 
 - Assigned: only that Person. Everyone else who can see it sees whose it is, and isn't reminded.
 - Assigned to nobody: everyone who can see it, until one of them deals with it.
+- Just this once lasts until an Item is next got, and for a Routine is that one time, even if it is moved. It
+  is said of the one thing, while every time is said of a linked Item and Routine together.
 - An Item that is Assigned and not dealt with on its Act by date: everyone who can see it gets the Last-day
   nudge. Two switches turn that off, both on to begin with: one on the Item, and one in each Person's
   Settings for other people's jobs. Either one is enough.

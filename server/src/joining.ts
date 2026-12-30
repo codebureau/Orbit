@@ -80,7 +80,11 @@ function leave(db: Db, householdId: string, personId: string): void {
     personId,
   );
   db.prepare(
-    `UPDATE item_answer SET value = NULL WHERE question = 'assigned' AND value = ?
+    `UPDATE routine_turn SET assigned = NULL WHERE assigned = ?
+       AND routine_id IN (SELECT id FROM routine WHERE household_id = ?)`,
+  ).run(personId, householdId);
+  db.prepare(
+    `UPDATE item_answer SET value = NULL WHERE question IN ('assigned', 'assignedOnce') AND value = ?
        AND item_id IN (SELECT id FROM item WHERE household_id = ?)`,
   ).run(personId, householdId);
   db.prepare('DELETE FROM household_person WHERE household_id = ? AND person_id = ?').run(

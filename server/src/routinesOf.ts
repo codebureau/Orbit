@@ -46,6 +46,23 @@ export function routinesOf(
        WHERE ${own} AND undone_at IS NULL AND on_date >= ? ORDER BY on_date`,
     )
     .all(householdId, since);
+  const turns = db
+    .prepare(
+      `SELECT * FROM routine_turn WHERE ${own} AND assigned IS NOT NULL AND on_date >= ?
+       ORDER BY on_date`,
+    )
+    .all(householdId, since);
+  const turnsOf = (id: unknown): Pick<Routine, 'turns'> => {
+    const its = turns.filter((one) => one.routine_id === id);
+    return its.length > 0
+      ? {
+          turns: its.map(({ on_date, assigned }) => ({
+            on: String(on_date),
+            assigned: String(assigned),
+          })),
+        }
+      : {};
+  };
   const awayFrom = (id: unknown): Pick<Routine, 'away'> => {
     const times = away.filter((one) => one.routine_id === id).map(awayOf);
     return times.length > 0 ? { away: times } : {};
@@ -74,6 +91,10 @@ export function routinesOf(
       ...(row.note !== null && { note: String(row.note) }),
       ...(row.topic !== null && { topic: String(row.topic) }),
       ...(row.assigned !== null && { assigned: String(row.assigned) }),
+      ...turnsOf(row.id),
+      ...(row.tell_at !== null && {
+        tellAll: { daysBefore: Number(row.tell_days_before), at: String(row.tell_at) },
+      }),
       done: done.filter((one) => one.routine_id === row.id).map((one) => String(one.on_date)),
     }));
 }

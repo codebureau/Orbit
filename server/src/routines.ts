@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { checkAssigned } from '../../shared/src/answers.ts';
 import type { ApiError, Household } from '../../shared/src/api.ts';
+import { ANYONE } from '../../shared/src/assigned.ts';
 import { changesFrom, MOST_PORTION_HALVES } from '../../shared/src/counting.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
@@ -377,6 +378,73 @@ export function registerRoutines(
       },
     );
   }
+
+  /** Whose it is just this once. `on` is the day the pattern says. */
+  app.put<{ Params: { routineId: string; on: string }; Body: { value: unknown; ago: number } }>(
+    `${base}/routines/:routineId/assigned/:on`,
+    { schema: body({ value: {}, ago }) },
+    (request, reply) => {
+      const { on } = request.params;
+      if (!isDate(on)) return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
+      const given = request.body.value;
+      const value = given === ANYONE ? given : checkAssigned(given);
+      if (value === undefined) return reply.code(400).send(wrong);
+      const { person, household } = acting(request);
+      const routineId = current(request);
+      // Unless they left before this was sent.
+      if (routineId && (!value || isHere(db, household.id, value))) {
+        const at = before(request.body.ago);
+        db.prepare(
+          `INSERT INTO routine_turn (routine_id, on_date, assigned, set_at, set_by)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT DO UPDATE SET assigned = excluded.assigned, set_by = excluded.set_by,
+             set_at = max(set_at, excluded.set_at) WHERE set_at <= ?`,
+        ).run(routineId, on, value, at.toISOString(), person.id, orJustAfter(at));
+      }
+      return answer(request, reply, routineId !== undefined);
+    },
+  );
+
+  /** When everyone is told if one that is Assigned still isn't done, or null for never. */
+  app.put<{
+    Params: { routineId: string };
+    Body: { value: { daysBefore: number; at: string } | null; ago: number };
+  }>(
+    `${base}/routines/:routineId/tell-all`,
+    {
+      schema: body({
+        value: {
+          type: 'object',
+          nullable: true,
+          required: ['daysBefore', 'at'],
+          properties: {
+            daysBefore: { type: 'integer', minimum: 0, maximum: 1 },
+            at: { type: 'string' },
+          },
+        },
+        ago,
+      }),
+    },
+    (request, reply) => {
+      const { value } = request.body;
+      if (value && !isTime(value.at)) return reply.code(400).send(wrong);
+      const routineId = current(request);
+      const at = before(request.body.ago);
+      db.prepare(
+        `UPDATE routine SET tell_days_before = ?, tell_at = ?, tell_set_by = ?,
+           tell_set_at = max(coalesce(tell_set_at, ''), ?)
+         WHERE id = ? AND (tell_set_at IS NULL OR tell_set_at <= ?)`,
+      ).run(
+        value?.daysBefore ?? null,
+        value?.at ?? null,
+        acting(request).person.id,
+        at.toISOString(),
+        routineId ?? '',
+        orJustAfter(at),
+      );
+      return answer(request, reply, routineId !== undefined);
+    },
+  );
 
   /** Moves or swaps one occurrence. The latest anyone said counts. */
   app.put<{

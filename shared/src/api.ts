@@ -156,6 +156,8 @@ export interface Item {
   topic?: string | null;
   /** The id of the Person it is Assigned to. Missing if that is nobody. */
   assigned?: string | null;
+  /** The same, just until it is next got: '' if that is anyone. Missing if it is as usual. */
+  assignedOnce?: string | null;
   /** Someone said nobody else is to get its Last-day nudge while it is Assigned. */
   othersToo?: 'no' | null;
   /** The number under the barcode of what is usually bought. Missing if nobody has scanned it. */

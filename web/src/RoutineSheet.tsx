@@ -16,6 +16,7 @@ import {
   type Routine,
   routinePlan,
   timeName,
+  turnNow,
   type Unit,
   upNext,
 } from '../../shared/src/routines.ts';
@@ -27,9 +28,10 @@ import { noteStep } from './Note.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
 import { PAIR_HINT } from './questions.ts';
 import { type Step, Steps } from './Steps.tsx';
+import { TimeAsk } from './TimeAsk.tsx';
 import { topicStep } from './Topic.tsx';
 import { Way } from './Way.tsx';
-import { whoGroup } from './WhoDoes.tsx';
+import { type Assigning, whoGroup } from './WhoDoes.tsx';
 
 type Pattern = Pick<Part, 'every' | 'unit'>;
 type NewPart = Omit<Part, 'until'>;
@@ -39,6 +41,7 @@ type Doing =
   | { kind: 'remind'; remind: Remind }
   | { kind: 'cutOff'; value: string }
   | { kind: 'note'; value: string | null }
+  | { kind: 'tellAll'; value: Remind | null }
   | { kind: 'once'; once: Once }
   | { kind: 'setPortion'; version: string; portion: NewPortion }
   | { kind: 'removePortion'; portionId: string };
@@ -64,7 +67,7 @@ interface Props {
   all: Everything;
   onTopic: (topic: string) => void;
   person: Person;
-  onAssign: (personId: string | null) => void;
+  onAssign: (said: Assigning) => void;
   /** The one question to ask, if not all of it. */
   only?: string;
   /** Set when it is reached from an Item it may be for. */
@@ -207,15 +210,20 @@ export function RoutineSheet({
             { title: 'About it', steps: [topic, note] },
             { title: when, steps: rest },
             { title: 'What it uses', steps: uses },
-            ...whoGroup({
-              thing: routine,
-              all,
-              person,
-              onAssign: (id) => {
-                answered();
-                onAssign(id);
+            ...whoGroup(
+              {
+                thing: routine,
+                all,
+                person,
+                today: clock.today,
+                on: turnNow(routine, clock),
+                onAssign: (said) => {
+                  answered();
+                  onAssign(said);
+                },
               },
-            }),
+              { onTellAll: (value) => say({ kind: 'tellAll', value }) },
+            ),
             { title: 'Reminders', steps: reminds },
           ],
         };
@@ -762,36 +770,5 @@ function CutOffAsk({
       chosen={chosen && !known ? OTHER : chosen}
       onChoose={(value) => (value === OTHER ? setAsking(true) : onChoose(value))}
     />
-  );
-}
-
-interface TimeProps {
-  label: string;
-  chosen?: string | null;
-  onChoose: (time: string) => void;
-}
-
-/** A question answered with a time, using the phone's own clock. */
-function TimeAsk({ label, chosen, onChoose }: TimeProps) {
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const time = String(new FormData(event.currentTarget).get('time') ?? '').slice(0, 5);
-    if (time) onChoose(time);
-  }
-  return (
-    <form className="day" onSubmit={submit}>
-      <label className="field">
-        {label}
-        <input
-          name="time"
-          type="time"
-          required
-          defaultValue={chosen && chosen !== 'never' ? chosen : ''}
-        />
-      </label>
-      <button className="chip" type="submit">
-        Save
-      </button>
-    </form>
   );
 }

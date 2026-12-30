@@ -33,7 +33,7 @@ import { barcodeStep } from './Scan.tsx';
 import { type Step, Steps } from './Steps.tsx';
 import { topicStep } from './Topic.tsx';
 import { Way } from './Way.tsx';
-import { whoGroup } from './WhoDoes.tsx';
+import { type Assigning, whoGroup } from './WhoDoes.tsx';
 
 const KINDS = [
   { value: 'buy', label: 'Something I buy' },
@@ -56,7 +56,7 @@ interface Props {
   all: Everything;
   onTopic: (topic: string) => void;
   person: Person;
-  onAssign: (personId: string | null) => void;
+  onAssign: (said: Assigning) => void;
   today: string;
   /** The one question to ask, if not all of it. */
   only?: string;
@@ -164,12 +164,13 @@ export function ItemSheet({
                 thing: item,
                 all,
                 person,
-                onAssign: (id) => {
+                today,
+                onAssign: (said) => {
                   answered();
-                  onAssign(id);
+                  onAssign(said);
                 },
               },
-              (value) => say({ kind: 'answer', question: 'othersToo', value }),
+              { onOthersToo: (value) => say({ kind: 'answer', question: 'othersToo', value }) },
             ),
             { title: 'Reminders', steps: these('soon') },
           ].filter(({ steps }) => steps.length > 0),

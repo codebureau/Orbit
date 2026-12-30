@@ -48,6 +48,10 @@ export type RoutineChange = Kept & { routineId: string } & (
     | { kind: 'cutOff'; value: string }
     /** Null takes it away. `ifNone`: only if it has none, as it may turn out to be someone else's. */
     | { kind: 'note' | 'topic' | 'assigned'; value: string | null; ifNone?: true }
+    /** Whose it is just this once, by the day the pattern says: '' for anyone. Null: as usual. */
+    | { kind: 'turn'; on: DateOnly; value: string | null }
+    /** Null for never. */
+    | { kind: 'tellAll'; value: Remind | null }
     /** Moves or swaps one occurrence. To put it back: the day it was, and null. */
     | { kind: 'once'; once: Once }
     | { kind: 'done'; doneId: string; on: string }
@@ -94,6 +98,7 @@ export type ItemChange = Kept & { itemId: string } & (
         low: NonNullable<Item['low']>;
         supply?: Item['supply'];
         heldUp?: Item['heldUp'];
+        assignedOnce?: Item['assignedOnce'];
       }
     | { kind: 'undoReport'; lowId: string; addedItem: boolean }
     /** `said`: what is known of it already. Only for this order, so none of it changes someone else's. */
@@ -122,6 +127,7 @@ export type ItemChange = Kept & { itemId: string } & (
         low: Item['low'];
         supply?: Item['supply'];
         heldUp?: Item['heldUp'];
+        assignedOnce?: Item['assignedOnce'];
         /** As it was, if that Done took away a One-off. */
         item?: Item;
       }
@@ -135,6 +141,7 @@ export type ItemChange = Kept & { itemId: string } & (
         orderId: string;
         supply: Item['supply'];
         heldUp?: Item['heldUp'];
+        assignedOnce?: Item['assignedOnce'];
         item?: Item;
       }
     /** Adds an Item that isn't Running low. */
@@ -305,6 +312,17 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
       return edit(({ [change.kind]: known }) => ({
         [change.kind]: change.ifNone && (known ?? null) !== null ? known : change.value,
       }));
+    case 'tellAll':
+      return edit(() => ({ tellAll: change.value }));
+    case 'turn': {
+      const { on, value } = change;
+      return edit(({ turns = [] }) => {
+        const others = turns.filter((one) => one.on !== on);
+        const next = value === null ? others : [...others, { on, assigned: value }];
+        next.sort((a, b) => a.on.localeCompare(b.on));
+        return { turns: next.length > 0 ? next : undefined };
+      });
+    }
     case 'once':
       return edit(({ once = [] }) => ({
         once: [...once.filter(({ on }) => on !== change.once.on), change.once].sort((a, b) =>
@@ -421,6 +439,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
               ...item,
               low: null,
               heldUp: undefined,
+              assignedOnce: undefined,
               supply: afterGetting(item, day),
               ...(change.orderId && withPast(item, gotOn(change.orderId, day, item))),
             }
@@ -435,6 +454,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
               low: change.low,
               supply: change.supply ?? null,
               heldUp: change.heldUp,
+              assignedOnce: change.assignedOnce,
             },
       );
     case 'undoReport':
@@ -507,6 +527,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
           ...item,
           order: null,
           heldUp: undefined,
+          assignedOnce: undefined,
           low: dealtWith ? null : item.low,
           supply: afterGetting(dealtWith ? item : { ...item, low: null }, arrived),
           ...withPast(item, pastOf(item.order, arrivedOn, item)),
@@ -518,6 +539,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         ...item,
         low: null,
         heldUp: undefined,
+        assignedOnce: undefined,
         supply: afterGetting(item, day),
         ...withPast(item, gotOn(change.orderId, day, item)),
       }));
@@ -527,6 +549,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         ...withoutPast(item, change.orderId),
         supply: change.supply,
         heldUp: change.heldUp,
+        assignedOnce: change.assignedOnce,
       }));
     case 'undoArrived':
       if (change.item) return putBack(change.item);
@@ -539,6 +562,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
               low: item.low ?? change.low,
               supply: change.supply ?? null,
               heldUp: change.heldUp,
+              assignedOnce: change.assignedOnce,
             },
       );
     case 'track':
