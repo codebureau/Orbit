@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Everything, Item } from '../src/api.ts';
-import { assignedTo, remindedOf, someoneElse } from '../src/assigned.ts';
+import { assignedTo, justOnce, someoneElse } from '../src/assigned.ts';
+import { lateReminders, untimely } from '../src/reminders.ts';
 import { newRoutine, type Routine } from '../src/routines.ts';
 
 const people = [
@@ -42,8 +43,6 @@ test('it is for whoever it is Assigned to, and otherwise for anyone', () => {
   expect(assignedTo(soap, both)).toBeUndefined();
   expect(someoneElse(tea, both, 'a')?.name).toBe('Sam');
   expect(someoneElse(tea, both, 's')).toBeUndefined();
-  expect(remindedOf(both, 'a').items).toEqual([soap]);
-  expect(remindedOf(both, 's').items).toEqual([tea, soap]);
 });
 
 test('nobody, if they have left or this phone doesn’t know who is here', () => {
@@ -58,8 +57,55 @@ test('a Routine and what only it uses are one person’s, whichever it was said 
   const tablets = item('tablets', { assigned: 's' });
   const said = all([tablets], [treatment()]);
   expect(assignedTo(treatment(), said)?.name).toBe('Sam');
-  expect(remindedOf(said, 'a')).toMatchObject({ items: [], routines: [] });
   // The Routine's counts, so they never disagree.
   const differ = all([tablets], [treatment({ assigned: 'a' })]);
   expect(assignedTo(tablets, differ)?.name).toBe('Alex');
+});
+
+test('just this once says who until then, even that it is for anyone', () => {
+  const tea = item('tea', { assigned: 's', assignedOnce: 'a' });
+  expect(assignedTo(tea, all([tea]))?.name).toBe('Alex');
+  const anyone = item('tea', { assigned: 's', assignedOnce: '' });
+  expect(assignedTo(anyone, all([anyone]))).toBeUndefined();
+  expect(justOnce(anyone)).toBe('');
+});
+
+const bins = (more: Partial<Routine> = {}): Routine => ({
+  ...newRoutine('bins', 'Bins'),
+  parts: [{ id: 'p', name: null, every: 1, unit: 'week', startsOn: '2026-03-05', until: null }],
+  remind: { daysBefore: 1, at: '19:00' },
+  cutOff: '10:00',
+  ...more,
+});
+
+test('a Routine just this once is only for that time, wherever it is moved', () => {
+  const one = bins({ assigned: 's', turns: [{ on: '2026-03-12', assigned: 'a' }] });
+  const on = (day: string, routine = one) => assignedTo(routine, all([], [routine]), day)?.name;
+  expect([on('2026-03-05'), on('2026-03-12'), on('2026-03-19')]).toEqual(['Sam', 'Alex', 'Sam']);
+  const moved = { ...one, once: [{ on: '2026-03-12', to: '2026-03-13', parts: null }] };
+  expect(on('2026-03-13', moved)).toBe('Alex');
+});
+
+test('everyone can only be told after its first reminder and before its Cut-off', () => {
+  const tell = (daysBefore: number, at: string, routine = bins()) =>
+    untimely(routine, { daysBefore, at });
+  expect(tell(1, '19:00')).toBe('early');
+  expect(tell(1, '19:01')).toBeUndefined();
+  expect(tell(0, '09:59')).toBeUndefined();
+  expect(tell(0, '10:00')).toBe('late');
+  // In the 8am summary, unless someone says otherwise.
+  expect(tell(0, '08:00', bins({ remind: null, cutOff: 'never' }))).toBe('early');
+  expect(tell(0, '23:00', bins({ remind: null, cutOff: 'never' }))).toBeUndefined();
+});
+
+test('that time follows the clocks when they change', () => {
+  // Sydney goes back an hour at 3am on 5 April 2026.
+  const sunday = bins({
+    parts: [{ id: 'p', name: null, every: 1, unit: 'week', startsOn: '2026-04-05', until: null }],
+    tellAll: { daysBefore: 0, at: '07:00' },
+  });
+  const due = (now: string) =>
+    lateReminders(sunday, 'Australia/Sydney', new Date(now)).map((one) => one.due.toISOString());
+  expect(due('2026-04-04T20:59:00Z')).toEqual([]);
+  expect(due('2026-04-04T21:00:00Z')).toEqual(['2026-04-04T21:00:00.000Z']);
 });

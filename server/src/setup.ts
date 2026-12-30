@@ -45,7 +45,7 @@ export function registerSetup(
         return reply.code(400).send({ error: 'name_used' } satisfies ApiError);
       }
       // They left before this was sent, so it changes nothing.
-      if (question === 'assigned' && value && !isHere(db, household.id, String(value))) {
+      if (question.startsWith('assigned') && value && !isHere(db, household.id, String(value))) {
         return answer(request, reply, true);
       }
       transaction(db, () => {

@@ -98,7 +98,9 @@ export function itemsOf(
           WHERE item_id = item.id AND undone_at IS NULL
           ORDER BY reported_at DESC, rowid DESC LIMIT 1) AS usual_days,
          (SELECT json_group_object(question, value) FROM item_answer
-          WHERE item_id = item.id) AS answers
+          WHERE item_id = item.id) AS answers,
+         (SELECT value FROM item_answer AS said WHERE item_id = item.id AND question = 'assignedOnce'
+            AND NOT ${gotBetween('item.id', 'said.set_at')}) AS once
        FROM item
        LEFT JOIN running_low AS low
          ON low.item_id = item.id AND low.got_at IS NULL AND low.undone_at IS NULL
@@ -172,6 +174,7 @@ export function itemsOf(
         // Said to be nothing in particular is something someone said.
         ...(typeof topic === 'string' && { topic }),
         ...(assigned && { assigned }),
+        ...(row.once !== null && { assignedOnce: String(row.once) }),
         ...(othersToo && { othersToo }),
         ...(row.photo_id !== null && { photo: String(row.photo_id) }),
         ...(past.has(id) && { past: past.get(id) }),

@@ -450,4 +450,22 @@ export const migrations: readonly string[] = [
   ALTER TABLE routine ADD COLUMN assigned_set_by TEXT REFERENCES person (id);
   ALTER TABLE household_person ADD COLUMN hears_others INTEGER NOT NULL DEFAULT 1;
   `,
+  // 29: who does a Routine just this once, and when everyone is told that one still isn't done
+  `
+  CREATE TABLE routine_turn (
+    routine_id TEXT NOT NULL REFERENCES routine (id),
+    -- The day the pattern says.
+    on_date TEXT NOT NULL,
+    -- A Person's id, '' for anyone, or null if it is as usual after all.
+    assigned TEXT,
+    set_at TEXT NOT NULL,
+    set_by TEXT NOT NULL REFERENCES person (id),
+    PRIMARY KEY (routine_id, on_date)
+  ) STRICT, WITHOUT ROWID;
+  -- Both null for never.
+  ALTER TABLE routine ADD COLUMN tell_days_before INTEGER;
+  ALTER TABLE routine ADD COLUMN tell_at TEXT;
+  ALTER TABLE routine ADD COLUMN tell_set_at TEXT;
+  ALTER TABLE routine ADD COLUMN tell_set_by TEXT REFERENCES person (id);
+  `,
 ];

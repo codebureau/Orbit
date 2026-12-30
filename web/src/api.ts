@@ -174,6 +174,10 @@ function sendRoutineChange(send: Sending, change: RoutineChange, ago: number) {
         ifNone: change.ifNone,
         ago,
       });
+    case 'tellAll':
+      return send('PUT', `${routine}/tell-all`, { value: change.value, ago });
+    case 'turn':
+      return send('PUT', `${routine}/assigned/${change.on}`, { value: change.value, ago });
     case 'once': {
       const { on, ...instead } = change.once;
       return send('PUT', `${routine}/once/${on}`, { ...instead, ago });

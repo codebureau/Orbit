@@ -1,5 +1,5 @@
 import type { Everything, Item } from './api.ts';
-import { someoneElse } from './assigned.ts';
+import { assignedTo, someoneElse } from './assigned.ts';
 import { addDays, type Clock, clockIn, type DateOnly, daysFrom, instantOf } from './dates.ts';
 import { onItsWay } from './onItsWay.ts';
 import {
@@ -8,6 +8,7 @@ import {
   minutesOf,
   type Occurrence,
   occurrences,
+  type Remind,
   type Routine,
   SUMMARY_AT,
   timeName,
@@ -15,9 +16,12 @@ import {
 import { type Advice, inShort, sentence } from './runningLow.ts';
 import { attention, isOneOff, soonDays } from './supply.ts';
 
-/** `routine`: at a Routine's own time, which someone chose. */
-export type ReminderKind = 'summary' | 'nudge' | 'routine';
-type Daily = Exclude<ReminderKind, 'routine'>;
+/**
+ * `routine`: at a Routine's own time, which someone chose. `late`: at the time chosen for telling everyone
+ * that one still isn't done.
+ */
+export type ReminderKind = 'summary' | 'nudge' | 'routine' | 'late';
+type Daily = 'summary' | 'nudge';
 
 /** Minutes after midnight in the Household. The same for everyone until times can be chosen. */
 const SEND_AT: Record<Daily, number> = { summary: SUMMARY_AT, nudge: 18 * 60 };
@@ -205,8 +209,9 @@ export function ownReminders(
   routine: Routine,
   timeZone: string,
   now: Date,
+  remind = routine.remind,
 ): { on: DateOnly; due: Date; expires: Date }[] {
-  const { at = null, daysBefore = 0 } = routine.remind ?? {};
+  const { at = null, daysBefore = 0 } = remind ?? {};
   if (at === null) return [];
   const { today } = clockIn(timeZone, now);
   return occurrences(routine, addDays(today, -1), addDays(today, daysBefore))
@@ -232,6 +237,49 @@ export function routineReminder(
     title: `${routine.name}: ${headline}`,
     body: detail,
     canDo: { routineId: routine.id, on },
+  };
+}
+
+/** Minutes from the start of the day it is for. */
+const minutesFrom = ({ daysBefore, at }: Remind) =>
+  (at ? minutesOf(at) : SUMMARY_AT) - daysBefore * 24 * 60;
+
+/** Why everyone couldn't be told then: it is before the first reminder, or after it stops mattering. */
+export function untimely(
+  { remind, cutOff }: Pick<Routine, 'remind' | 'cutOff'>,
+  tell: Remind,
+): 'early' | 'late' | undefined {
+  if (minutesFrom(tell) <= minutesFrom(remind ?? { daysBefore: 0, at: null })) return 'early';
+  const over = cutOff && cutOff !== 'never' && minutesFrom(tell) >= minutesOf(cutOff);
+  return over ? 'late' : undefined;
+}
+
+/** The same as `ownReminders`, for telling everyone that it still isn't done. */
+export const lateReminders = (routine: Routine, timeZone: string, now: Date) =>
+  routine.tellAll && !untimely(routine, routine.tellAll)
+    ? ownReminders(routine, timeZone, now, routine.tellAll)
+    : [];
+
+/** What one Person is told then. Whoever it is Assigned to is always reminded again. */
+export function lateReminder(
+  person: Reminded,
+  routine: Routine,
+  on: DateOnly,
+  clock: Clock,
+  all: Everything,
+): Message | undefined {
+  const message = routineReminder(routine, on, clock, all.items);
+  const [occurrence] = occurrences(routine, on, on);
+  if (!message || !occurrence || !assignedTo(routine, all, on)) return undefined;
+  const other = someoneElse(routine, all, person.id, on);
+  if (other && !person.hearsOthers) return undefined;
+  const { headline } = adviseRoutine(routine, occurrence, clock.today);
+  return {
+    ...message,
+    title: `${routine.name}: not marked as done yet`,
+    body: [other && `${other.name} was doing this.`, `${sentence(headline)}.`, message.body]
+      .filter(Boolean)
+      .join(' '),
   };
 }
 

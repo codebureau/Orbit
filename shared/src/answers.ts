@@ -1,4 +1,5 @@
 import type { Item } from './api.ts';
+import { ANYONE } from './assigned.ts';
 import { readBarcode } from './barcodes.ts';
 import { MOST_HOLDS } from './counting.ts';
 import { isDate } from './dates.ts';
@@ -26,6 +27,7 @@ export type Answers = Required<
     | 'barcode'
     | 'topic'
     | 'assigned'
+    | 'assignedOnce'
     | 'othersToo'
   >
 >;
@@ -47,6 +49,7 @@ const QUESTIONS = [
   'barcode',
   'topic',
   'assigned',
+  'assignedOnce',
   'othersToo',
 ];
 
@@ -83,6 +86,7 @@ export function checkAnswer(question: string, value: unknown): string | number |
   if (question === 'note') return checkNote(value);
   if (question === 'topic') return checkTopic(value);
   if (question === 'assigned') return checkAssigned(value);
+  if (question === 'assignedOnce') return value === ANYONE ? value : checkAssigned(value);
   if (question === 'othersToo') return value === 'no' ? value : undefined;
   const most = { pack: PACK_LENGTH, unit: UNIT_LENGTH }[question];
   if (!most || typeof value !== 'string') return undefined;

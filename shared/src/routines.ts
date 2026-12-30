@@ -47,6 +47,10 @@ export interface Routine {
   topic?: string | null;
   /** The id of the Person it is Assigned to, as for an Item. */
   assigned?: string | null;
+  /** The times it is someone else's, or anyone's (''), by the day the pattern says. */
+  turns?: { on: DateOnly; assigned: string }[];
+  /** When everyone is told, once, if one that is Assigned still isn't done. Missing for never. */
+  tellAll?: Remind | null;
   /** When it wasn't due, because it had been removed. */
   away?: Away[];
 }
@@ -220,6 +224,10 @@ export function upNext(routine: Routine, clock: Clock): Occurrence | undefined {
     ({ on }) => on !== current && !routine.done.includes(on) && !isOver(routine, on, clock),
   );
 }
+
+/** The day of the one to do now, or else of the next. */
+export const turnNow = (routine: Routine, clock: Clock): DateOnly | undefined =>
+  (dueNow(routine, clock) ?? upNext(routine, clock))?.on;
 
 /** Whether the Cut-off for that day has passed. */
 export function isOver(
