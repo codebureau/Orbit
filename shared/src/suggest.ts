@@ -51,9 +51,9 @@ function suggestLead({ id, name, past = [], leadDays, leadKept }: Item): Suggest
 function suggestSoon(item: Item): Suggestion | undefined {
   const { id, name, past = [], leadDays, soonAsked } = item;
   const rated = past
-    .filter(({ timing, arrivedOn }) => {
+    .filter(({ timing, arrivedOn, heldUp }) => {
       const since = !soonAsked || (arrivedOn !== null && arrivedOn > soonAsked);
-      return timing && timing !== 'unsure' && since;
+      return timing && timing !== 'unsure' && !heldUp && since;
     })
     .slice(0, ENOUGH_ORDERS);
   const often = (which: Timing, all = rated) =>

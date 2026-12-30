@@ -106,6 +106,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   const [email, setEmail] = useState<{ text?: string; about?: Item }>();
   /** The last order made here, which is the one to ask about. */
   const [orderedLast, setOrderedLast] = useState<string>();
+  /** What was last said here to be held up, which is asked why. */
+  const [heldUpLast, setHeldUpLast] = useState<string>();
   /** Questions put aside. Kept, so opening Orbit again doesn't ask them again. */
   const [skipped, setSkipped] = useState(() => {
     const kept = load<string[]>('skipped');
@@ -452,6 +454,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     photo: photo(item),
     open: open === item.id,
     onToggle: () => {
+      setHeldUpLast(undefined);
       setOpen(open === item.id ? undefined : item.id);
       setPicked(item.id);
     },
@@ -478,7 +481,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   }
 
   function arrived(
-    { id: itemId, name, kind, order, low, supply }: ComingItem,
+    { id: itemId, name, kind, order, low, supply, heldUp }: ComingItem,
     daysAgo: number | null,
     once: boolean,
   ) {
@@ -488,7 +491,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       { kind: 'arrived', itemId, orderId: order.id, daysAgo },
       {
         text: `${kind === 'service' ? 'Done' : 'Arrived'}: ${name}`,
-        undo: () => act({ kind: 'undoArrived', itemId, orderId: order.id, order, low, supply }),
+        undo: () =>
+          act({ kind: 'undoArrived', itemId, orderId: order.id, order, low, supply, heldUp }),
       },
       '',
     );
@@ -648,14 +652,33 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     />
   );
 
+  /** It can't be ordered until then, or can be after all. */
+  function holdUp(item: Item, until: string | null, unsure?: true) {
+    const { id: itemId, name, heldUp: was } = item;
+    const heldId = crypto.randomUUID();
+    const verb = item.kind === 'service' ? 'book' : 'order';
+    const when = unsure ? 'yet' : until && `until ${dayName(until, today)}`;
+    setHeldUpLast(until ? itemId : undefined);
+    act(
+      { kind: 'heldUp', itemId, heldId, until, by: person, ...(unsure && { unsure }) },
+      {
+        text: when ? `${name}: can’t ${verb} it ${when}` : `${name}: you can ${verb} it now`,
+        undo: () => {
+          setHeldUpLast(undefined);
+          act({ kind: 'undoHeldUp', itemId, heldId, was });
+        },
+      },
+    );
+  }
+
   function gotIt(item: NeedingItem) {
-    const { id: itemId, name, kind, low, supply, past = [] } = item;
+    const { id: itemId, name, kind, low, supply, heldUp, past = [] } = item;
     const text = kind === 'service' ? `Done: ${name}` : `Got ${name}`;
     if (low) {
       const lowId = low.id;
       act(
         { kind: 'gotIt', itemId, lowId },
-        { text, undo: () => act({ kind: 'undoGotIt', itemId, lowId, low, supply }) },
+        { text, undo: () => act({ kind: 'undoGotIt', itemId, lowId, low, supply, heldUp }) },
       );
       return;
     }
@@ -669,7 +692,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
         orders: supply?.orders ?? 0,
         knew: past.map(({ id }) => id),
       },
-      { text, undo: () => act({ kind: 'undoGot', itemId, orderId, supply }) },
+      { text, undo: () => act({ kind: 'undoGot', itemId, orderId, supply, heldUp }) },
     );
   }
 
@@ -719,6 +742,13 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
         onCount={(change) => act({ ...change, itemId: item.id })}
         known={knownFor(item)}
         onFact={(orderId, fact) => act({ kind: 'fact', itemId: item.id, orderId, ...fact })}
+        onHeldUp={(until, unsure) => holdUp(item, until, unsure)}
+        onWhyHeldUp={(why) =>
+          item.heldUp &&
+          act({ kind: 'whyHeldUp', itemId: item.id, heldId: item.heldUp.id, why }, notice)
+        }
+        justHeldUp={item.id === heldUpLast}
+        heldUpBy={item.heldUp?.by?.id === person.id ? undefined : item.heldUp?.by?.name}
         onGotIt={() => gotIt(item)}
       />
     );

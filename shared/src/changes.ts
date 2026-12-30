@@ -1,5 +1,5 @@
 import type { Answers, Question } from './answers.ts';
-import type { Everything, Item } from './api.ts';
+import type { Everything, Item, Person } from './api.ts';
 import { changesFrom, countOn, inUse, type Portion, usesOf } from './counting.ts';
 import { type DateOnly, todayIn } from './dates.ts';
 import { cleanName, sameName } from './names.ts';
@@ -70,8 +70,20 @@ export type ItemChange = Kept & { itemId: string } & (
     /** `on` is the very day it is Needed by, for this time only. Without it, `days` is the usual from now on. */
     | { kind: 'lasts'; lowId: string; days: number; on?: DateOnly }
     | { kind: 'lead'; days: number }
+    /** It can't be ordered until that day. `unsure`: that is only when to ask again. Null: it can be now. */
+    | { kind: 'heldUp'; heldId: string; until: DateOnly | null; unsure?: true; by?: Person }
+    /** Null takes it back. */
+    | { kind: 'whyHeldUp'; heldId: string; why: string | null }
+    /** `was`: what had been said before. */
+    | { kind: 'undoHeldUp'; heldId: string; was?: Item['heldUp'] }
     | { kind: 'gotIt'; lowId: string }
-    | { kind: 'undoGotIt'; lowId: string; low: NonNullable<Item['low']>; supply?: Item['supply'] }
+    | {
+        kind: 'undoGotIt';
+        lowId: string;
+        low: NonNullable<Item['low']>;
+        supply?: Item['supply'];
+        heldUp?: Item['heldUp'];
+      }
     | { kind: 'undoReport'; lowId: string; addedItem: boolean }
     /** `said`: what is known of it already. Only for this order, so none of it changes someone else's. */
     | { kind: 'ordered'; orderId: string; said?: SaidOrder }
@@ -98,6 +110,7 @@ export type ItemChange = Kept & { itemId: string } & (
         order: NonNullable<Item['order']>;
         low: Item['low'];
         supply?: Item['supply'];
+        heldUp?: Item['heldUp'];
         /** As it was, if that Done took away a One-off. */
         item?: Item;
       }
@@ -106,7 +119,13 @@ export type ItemChange = Kept & { itemId: string } & (
      * and `knew` the orders already known to have arrived. Phones before v0.6 didn't say.
      */
     | { kind: 'got'; orderId: string; since: string; orders: number; knew?: string[] }
-    | { kind: 'undoGot'; orderId: string; supply: Item['supply']; item?: Item }
+    | {
+        kind: 'undoGot';
+        orderId: string;
+        supply: Item['supply'];
+        heldUp?: Item['heldUp'];
+        item?: Item;
+      }
     /** Adds an Item that isn't Running low. */
     | { kind: 'track'; name: string }
     | { kind: 'answer'; question: Question; value: Answers[Question] }
@@ -183,7 +202,7 @@ function withPast({ past = [], shop }: Item, one: Past): Pick<Item, 'past' | 'sh
 const pastOf = (
   { id, orderedOn, supplier, link, price }: NonNullable<Item['order']>,
   arrivedOn: string | null,
-  kind: Item['kind'],
+  { kind, heldUp }: Pick<Item, 'kind' | 'heldUp'>,
 ): Past => ({
   id,
   orderedOn,
@@ -192,6 +211,7 @@ const pastOf = (
   ...(supplier && { supplier }),
   ...(link && { link }),
   ...(typeof price === 'number' && { price }),
+  ...(heldUp && { heldUp: true as const }),
 });
 function withoutPast({ past, ...item }: Item, orderId: string): Item {
   const others = past?.filter(({ id }) => id !== orderId) ?? [];
@@ -347,16 +367,42 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
             }
           : item,
       );
+    case 'heldUp': {
+      const { heldId: id, until, unsure, by } = change;
+      return edit((item) => ({
+        ...item,
+        heldUp: until ? { id, until, ...(unsure && { unsure }), ...(by && { by }) } : undefined,
+      }));
+    }
+    case 'whyHeldUp':
+      return edit((item) =>
+        item.heldUp?.id === change.heldId
+          ? { ...item, heldUp: { ...item.heldUp, why: change.why ?? undefined } }
+          : item,
+      );
+    case 'undoHeldUp':
+      return edit((item) =>
+        (item.heldUp?.id ?? change.heldId) === change.heldId
+          ? { ...item, heldUp: change.was }
+          : item,
+      );
     case 'gotIt':
       if (goes) return without();
       return edit((item) =>
         item.low?.id === change.lowId
-          ? { ...item, low: null, supply: afterGetting(item, day) }
+          ? { ...item, low: null, heldUp: undefined, supply: afterGetting(item, day) }
           : item,
       );
     case 'undoGotIt':
       return edit((item) =>
-        item.low ? item : { ...item, low: change.low, supply: change.supply ?? null },
+        item.low
+          ? item
+          : {
+              ...item,
+              low: change.low,
+              supply: change.supply ?? null,
+              heldUp: change.heldUp,
+            },
       );
     case 'undoReport':
       if (change.addedItem) {
@@ -419,9 +465,10 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         return {
           ...item,
           order: null,
+          heldUp: undefined,
           low: dealtWith ? null : item.low,
           supply: afterGetting(dealtWith ? item : { ...item, low: null }, arrived),
-          ...withPast(item, pastOf(item.order, arrivedOn, item.kind)),
+          ...withPast(item, pastOf(item.order, arrivedOn, item)),
         };
       });
     case 'got':
@@ -429,6 +476,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
       return edit((item) => ({
         ...item,
         low: null,
+        heldUp: undefined,
         supply: afterGetting(item, day),
         ...withPast(item, {
           id: change.orderId,
@@ -440,7 +488,11 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
       }));
     case 'undoGot':
       if (change.item) return putBack(change.item);
-      return edit((item) => ({ ...withoutPast(item, change.orderId), supply: change.supply }));
+      return edit((item) => ({
+        ...withoutPast(item, change.orderId),
+        supply: change.supply,
+        heldUp: change.heldUp,
+      }));
     case 'undoArrived':
       if (change.item) return putBack(change.item);
       return edit((item) =>
@@ -451,6 +503,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
               order: change.order,
               low: item.low ?? change.low,
               supply: change.supply ?? null,
+              heldUp: change.heldUp,
             },
       );
     case 'track':

@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useStay } from './stay.ts';
 
 export interface Asked {
@@ -19,16 +19,26 @@ export interface Asked {
 export function Asks({
   all,
   first,
+  carryOn,
   children,
 }: {
   all: Asked[];
   /** The likeliest to be wanted, which begins open. */
   first?: string;
+  /** What it is about has just moved here, so the keyboard comes too. */
+  carryOn?: boolean;
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(first);
   const stay = useStay();
   const lines = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when it first shows
+  useEffect(() => {
+    if (!carryOn || document.activeElement !== document.body) return;
+    lines.current
+      ?.querySelector<HTMLElement>('.fact[aria-expanded="true"]')
+      ?.focus({ preventScroll: true });
+  }, []);
   // The button just used has gone, so carry on from the one that opened it.
   function fold(next?: string) {
     lines.current?.querySelector<HTMLElement>('.fact[aria-expanded="true"]')?.focus();

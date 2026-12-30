@@ -56,6 +56,20 @@ built around that moment.
 - Services say Booked and Done. The next is due a set time after the last was done, or on a given day.
 - An order or booking can be given its own day, which is then used instead of the Lead time.
 
+### Held up
+
+- When something can't be ordered yet, such as while the Supplier has none, someone can say so from its
+  card: until a few days from now, next week, a certain day, or "Not sure". Then why, which can be skipped.
+- **Needed by doesn't move,** because not being able to order doesn't make it last longer. Orbit says what is
+  likely to follow, such as being without it for about a week.
+- It waits under Coming up. Nothing is sent until that day, when it is in the Daily summary once. "Not sure"
+  comes back after a week, to ask again.
+- Ordered and Got it stay, as it may be found somewhere else. Saying it can be ordered after all ends it.
+- It is for this time only: the Lead time and what is usual stay as they are, and how that order went is never a
+  reason to suggest different timing.
+- Anyone who can use an Item can say it. A Service can be Held up too, such as when nobody is free. A One-off
+  can't: the day it needs doing by can be changed instead.
+
 ### Better timing
 
 - After three orders with a known arrival day, an Item whose usual delivery time is two days or more away

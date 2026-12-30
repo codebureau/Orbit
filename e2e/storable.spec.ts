@@ -109,7 +109,12 @@ test('a card has a line for all that can be said from there, and says what comes
   await page.getByRole('button', { name: 'Running low', exact: true }).click();
   await pick(page, 'Garden twine');
   const twine = card(page, 'Garden twine');
-  await expect(twine.locator('.fact')).toHaveText([/^It will last/, /^Usually takes/, /^NoteAdd$/]);
+  await expect(twine.locator('.fact')).toHaveText([
+    /^It will last/,
+    /^Usually takes/,
+    /^Can’t order it yetAdd$/,
+    /^NoteAdd$/,
+  ]);
   await expect(twine).toContainText('are asked once you say Ordered.');
   await page.screenshot({ path: info.outputPath('card.png'), animations: 'disabled' });
   await wait(page);

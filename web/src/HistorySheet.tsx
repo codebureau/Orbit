@@ -211,6 +211,8 @@ export function HistorySheet({
  * only use things can put right what they recorded, and say that something was done.
  */
 function canChange(one: Happened, mayChange: boolean) {
+  // It is changed on its card, while it still matters.
+  if (one.kind === 'heldUp') return false;
   if (one.of.removed !== (one.kind === 'removed')) return false;
   if (mayChange || (one.kind === 'day' && one.doneBy.length === 0)) return true;
   return Boolean(one.yours?.length);

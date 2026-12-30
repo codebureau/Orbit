@@ -208,6 +208,17 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
         ...(change.on ? { on: change.on } : { days: change.days }),
         ago,
       });
+    case 'heldUp':
+      return send('POST', `/items/${itemId}/held-up`, {
+        id: change.heldId,
+        until: change.until,
+        unsure: change.unsure,
+        ago,
+      });
+    case 'whyHeldUp':
+      return send('PUT', `/held-up/${change.heldId}/why`, { why: change.why, ago });
+    case 'undoHeldUp':
+      return send('DELETE', `/held-up/${change.heldId}`);
     case 'gotIt':
       return send('PUT', `/running-low/${change.lowId}/got-it`, { ago });
     case 'undoGotIt':

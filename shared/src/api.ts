@@ -110,6 +110,18 @@ export interface Item {
    */
   supply: { on: string; left: number; orders: number; count?: Count } | null;
   low: { id: string; noticedOn: string; lastsDays: number; neededOn?: string } | null;
+  /**
+   * Someone said it can't be ordered until that day. Nothing about when it is Needed by changes. `unsure`:
+   * they don't know, so that is only when to ask again. Missing once it has been got. While it is On its
+   * way it says nothing. `by`: who said so.
+   */
+  heldUp?: {
+    id: string;
+    until: string;
+    unsure?: true;
+    why?: string;
+    by?: Person;
+  };
   /** Set while it is On its way. */
   order:
     | ({

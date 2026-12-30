@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ApiError, Household, Person } from '../../shared/src/api.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
+import { LONGEST_HELD_UP_DAYS, WHY_LENGTH } from '../../shared/src/heldUp.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { LONGEST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { acting, body, text, USE } from './auth.ts';
@@ -233,6 +234,88 @@ export function registerItems(
     },
   );
 
+  /** It can't be ordered until that day, or (null) it can be after all. */
+  app.post<{
+    Params: { itemId: string };
+    Body: { id: string; until: string | null; unsure?: boolean; ago: number };
+  }>(
+    `${base}/items/:itemId/held-up`,
+    {
+      config: USE,
+      schema: {
+        body: {
+          ...body({ id, until: {}, ago }).body,
+          properties: {
+            id,
+            until: { type: ['string', 'null'] },
+            unsure: { type: 'boolean' },
+            ago,
+          },
+        },
+      },
+    },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const { id: heldId, until, unsure = false } = request.body;
+      const at = before(request.body.ago);
+      const ahead = isDate(until) ? daysFrom(todayIn(household.timeZone, at), until) : 0;
+      if (until !== null && (ahead < 1 || ahead > LONGEST_HELD_UP_DAYS)) {
+        return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
+      }
+      const itemId = meaning(request, request.params.itemId);
+      const found = transaction(db, () => {
+        const own = db.prepare(`SELECT 1 FROM item WHERE ${OWN_ITEM}`).get(itemId, household.id);
+        if (!own) return false;
+        db.prepare(
+          `INSERT INTO held_up (id, item_id, until_on, unsure, said_at, said_by)
+           VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+        ).run(heldId, itemId, until, until && unsure ? 1 : 0, afterLast(db, itemId, at), person.id);
+        return true;
+      });
+      return answer(request, reply, found);
+    },
+  );
+
+  app.put<{ Params: { heldId: string }; Body: { why: string | null; ago: number } }>(
+    `${base}/held-up/:heldId/why`,
+    {
+      config: USE,
+      schema: body({ why: { type: ['string', 'null'], maxLength: WHY_LENGTH }, ago }),
+    },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const at = before(request.body.ago);
+      const own = [request.params.heldId, household.id];
+      db.prepare(
+        `UPDATE held_up SET why = ?, why_set_by = ?, why_set_at = max(coalesce(why_set_at, ''), ?)
+         WHERE ${OWN_LOW} AND undone_at IS NULL AND (why_set_at IS NULL OR why_set_at <= ?)`,
+      ).run(
+        request.body.why && (cleanName(request.body.why) || null),
+        person.id,
+        at.toISOString(),
+        ...own,
+        orJustAfter(at),
+      );
+      const found = db.prepare(`SELECT 1 FROM held_up WHERE ${OWN_LOW}`).get(...own);
+      return answer(request, reply, found !== undefined);
+    },
+  );
+
+  /** Undoes what this Person said. What was said before, or since, stands. */
+  app.delete<{ Params: { heldId: string } }>(
+    `${base}/held-up/:heldId`,
+    { config: USE },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const own = [request.params.heldId, household.id];
+      db.prepare(
+        `UPDATE held_up SET undone_at = coalesce(undone_at, ?) WHERE ${OWN_LOW} AND said_by = ?`,
+      ).run(now().toISOString(), ...own, person.id);
+      const found = db.prepare(`SELECT 1 FROM held_up WHERE ${OWN_LOW}`).get(...own);
+      return answer(request, reply, found !== undefined);
+    },
+  );
+
   /**
    * Undoes the Person's own Got it. If someone else got it, or it has been reported or got again
    * since, that stands.
@@ -301,7 +384,9 @@ export function registerItems(
              (SELECT 1 FROM item_answer WHERE item_id = item.id AND set_by <> ?2)
              AND (photo_set_by IS NULL OR photo_set_by = ?2)
              AND NOT EXISTS
-             (SELECT 1 FROM supply_check WHERE item_id = item.id AND undone_at IS NULL AND said_by <> ?2)`,
+             (SELECT 1 FROM supply_check WHERE item_id = item.id AND undone_at IS NULL AND said_by <> ?2)
+             AND NOT EXISTS
+             (SELECT 1 FROM held_up WHERE item_id = item.id AND undone_at IS NULL AND said_by <> ?2)`,
           ).run(at, person.id, String(row.item_id));
         }
         return row !== undefined;

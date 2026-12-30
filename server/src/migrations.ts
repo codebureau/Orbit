@@ -407,4 +407,22 @@ export const migrations: readonly string[] = [
   ALTER TABLE household_person ADD COLUMN can_change INTEGER NOT NULL DEFAULT 1;
   ALTER TABLE invitation ADD COLUMN can_change INTEGER NOT NULL DEFAULT 1;
   `,
+  // 25: when something that needs ordering can't be yet. The latest counts, until it has been got.
+  `
+  CREATE TABLE held_up (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL REFERENCES item (id),
+    -- Null if it can be ordered after all.
+    until_on TEXT,
+    -- 1 if nobody knows, so that is only when to ask again.
+    unsure INTEGER NOT NULL DEFAULT 0,
+    why TEXT,
+    why_set_at TEXT,
+    why_set_by TEXT REFERENCES person (id),
+    said_at TEXT NOT NULL,
+    said_by TEXT NOT NULL REFERENCES person (id),
+    undone_at TEXT
+  ) STRICT;
+  CREATE INDEX held_up_item ON held_up (item_id);
+  `,
 ];
