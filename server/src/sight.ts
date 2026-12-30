@@ -117,14 +117,14 @@ function outline(db: Db, householdId: string, back: string): Everything {
     items: db
       .prepare(
         `SELECT id, (SELECT value FROM item_answer WHERE item_id = item.id AND question = 'topic') AS topic
-         FROM item WHERE household_id = ? AND (removed_at IS NULL OR id = ?) AND only_for IS NULL`,
+         FROM item WHERE household_id = ? AND ((removed_at IS NULL AND only_for IS NULL) OR id = ?)`,
       )
       .all(householdId, back)
       .map((row) => ({ id: String(row.id), ...said(row.topic) }) as Item),
     routines: db
       .prepare(
         `SELECT id, topic FROM routine
-         WHERE household_id = ? AND (removed_at IS NULL OR id = ?) AND only_for IS NULL`,
+         WHERE household_id = ? AND ((removed_at IS NULL AND only_for IS NULL) OR id = ?)`,
       )
       .all(householdId, back)
       .map(

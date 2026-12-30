@@ -606,3 +606,34 @@ test('two of one name seen by the same people because of a Topic count as two', 
     expect((await call('PUT', `/fixes/${uuid()}`, alex, fix)).json().error).toBe('name_used');
   }
 });
+
+test('sharing one thing never shows something removed that it was linked with', async () => {
+  const [food, fern] = [await track('Fern food'), await routine('Fern feeding')];
+  await uses(fern, food);
+  await ok('PUT', `/routines/${fern}/removed`, alex, { ago: 0 });
+  await share('items', food);
+  expect(await kimSees()).toEqual(['Fern food']);
+  expect(JSON.stringify(await ok('GET', '/history', kim))).not.toContain('Fern feeding');
+  expect((await call('DELETE', `/routines/${fern}/removed`, kim)).statusCode).toBe(404);
+});
+
+test('what they removed can still stop being Shared, but not start', async () => {
+  const [soap, tea] = [await track('Soap'), await track('Tea')];
+  await share('items', soap);
+  await ok('PUT', `/items/${soap}/removed`, kim, { ago: 0 });
+  expect((await share('items', soap, false)).statusCode).toBe(200);
+  later(8 * 24 * HOUR);
+  expect((await call('GET', `/history?of=${soap}`, kim)).statusCode).toBe(404);
+  await ok('PUT', `/items/${tea}/removed`, alex, { ago: 0 });
+  expect((await share('items', tea)).statusCode).toBe(404);
+});
+
+test('Just me can be taken back though someone else has one of that name, unless the same people see both', async () => {
+  const tea = await track('Tea');
+  await track('Tea', kim);
+  await justMe('items', tea);
+  expect((await justMe('items', tea, false)).statusCode).toBe(200);
+  await justMe('items', tea);
+  await ok('PUT', `/people/${kimsId}/sees-all`, alex, { value: true });
+  expect((await justMe('items', tea, false)).json().error).toBe('name_used');
+});

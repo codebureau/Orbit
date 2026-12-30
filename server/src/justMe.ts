@@ -10,7 +10,7 @@ import { type Db, transaction } from './db.ts';
 import { FINISHED } from './finished.ts';
 import { everythingOf, isHere } from './itemsOf.ts';
 import { peopleOf } from './peopleOf.ts';
-import { seesAll, sightOf } from './sight.ts';
+import { sameSight, seesAll, sightOf } from './sight.ts';
 
 /** Whether the same people would then see two of one name: everyone, or only this Person. */
 const twoOf = (
@@ -29,7 +29,10 @@ const twoOf = (
     )
     .all(householdId, id, onlyFor)
     .some(
-      (other) => sameName(String(other.name), name) && (onlyFor !== null || sees(String(other.id))),
+      (other) =>
+        sameName(String(other.name), name) &&
+        (onlyFor !== null ||
+          (sees(String(other.id)) && sameSight(db, householdId, [id, String(other.id)], now))),
     );
 };
 
@@ -149,13 +152,24 @@ export function registerJustMe(
         const all = everythingOf(db, household, now());
         const thingId = meaning(request, request.params.thingId);
         const thing = [...all.items, ...all.routines].find(({ id }) => id === thingId);
-        if (!thing) return answer(request, reply, false);
+        if (!thing) {
+          // Removed, so it can only stop being Shared.
+          if (request.body.value) return answer(request, reply, false);
+          const { changes } = db
+            .prepare(
+              `UPDATE shared_with SET value = 0, set_at = max(set_at, ?), set_by = ?
+               WHERE coalesce(item_id, routine_id) = ? AND person_id = ? AND set_at <= ?`,
+            )
+            .run(at.toISOString(), person.id, thingId, personId, orJustAfter(at));
+          return answer(request, reply, changes > 0);
+        }
         // It became just theirs, or that Person left, before this was sent.
         if (thing.justMe || !isHere(db, household.id, personId))
           return answer(request, reply, true);
         // Marking it Just me, even if since taken back, took back all that was Shared before.
         const those = linked(thing, all).map((one) => ({ id: one.id, isRoutine: 'parts' in one }));
-        // What was removed is still linked if it is brought back, so the same goes for that.
+        // What was removed is still linked if it is brought back, so that stops being Shared too. It never starts, as
+        // it would show what happened to something nobody can see now.
         const gone = db
           .prepare(
             `WITH those (id) AS (SELECT value FROM json_each(?))
@@ -177,7 +191,7 @@ export function registerJustMe(
         });
         if (late) return answer(request, reply, true);
         transaction(db, () => {
-          for (const one of [...those, ...gone]) {
+          for (const one of [...those, ...(request.body.value ? [] : gone)]) {
             db.prepare(
               `INSERT INTO shared_with (item_id, routine_id, person_id, value, set_at, set_by)
                VALUES (?, ?, ?, ?, ?, ?)
