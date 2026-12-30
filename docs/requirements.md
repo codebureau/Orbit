@@ -200,7 +200,12 @@ Agreed in ADR-0010, and built a part at a time.
 **Who sees what**
 
 - A Person sees everything except what others marked Just me, or only what is Shared with them.
-- Something is Shared with a Person alone, with everything of its Topic, or by being Assigned to them.
+- Someone who can invite people sees everything, and says for each other Person which it is.
+- Something is Shared with a Person alone, with everything of its Topic, or by being Assigned to them. What
+  they added themselves they always see. Done just this once, they see it until a week after.
+- A Topic is Shared from People, and goes for what is added to it later. One thing is Shared where it says who
+  sees it. Someone who doesn't see everything isn't told who else sees something.
+- What someone can't see isn't hinted at. They may add something of the same name, and then there are two.
 - If a Note mentions someone who can't see it, Orbit asks whoever wrote it whether to share it. It never
   shares it by itself.
 - A linked Item and Routine are shared, Assigned and marked Just me together. One marked Just me can't be

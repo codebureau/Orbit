@@ -12,7 +12,7 @@ const PARTS = [
   // Timing clears everything away, so it goes first.
   ['timing', 'compact', 'notes', 'panels', 'one-offs', 'needed-by', 'pairs'],
   ['order-emails', 'types', 'find', 'topics', 'sort'],
-  ['storable', 'people', 'assigned', 'just-me'],
+  ['storable', 'people', 'assigned', 'just-me', 'shared'],
   ['notifications', 'photos', 'ordering', 'held-up', 'got-it'],
 ];
 /** Not next to 8462, where a pull request is tried out. */

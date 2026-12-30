@@ -156,7 +156,7 @@ test('marked from its panel and shown again from its card, with what goes with i
   await page.screenshot({ path: info.outputPath('card.png'), animations: 'disabled' });
   await pause(page);
   await card(page, 'Lantern oil').getByRole('button', { name: 'Everyone', exact: true }).click();
-  await expect(page.getByText('Lantern oil: everyone sees it')).toBeVisible();
+  await expect(page.getByText('Lantern oil: not just you now')).toBeVisible();
   await pause(page);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(card(page, 'Lantern oil').locator('.whose')).toHaveText('Just me');

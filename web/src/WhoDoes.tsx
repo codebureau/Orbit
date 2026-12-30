@@ -38,6 +38,8 @@ interface Props {
   onAssign: (said: Assigning) => void;
   /** Whether only this Person sees it from now on. */
   onJustMe: (value: boolean) => void;
+  /** Whether someone who doesn't see everything sees it. */
+  onShare?: (personId: string, value: boolean) => void;
 }
 
 export const JUST_ME = 'Just me';
@@ -110,11 +112,11 @@ function WhoAsk({ thing, all, person, today, on, onAssign }: Props) {
     <>
       <Choices
         label="Who does it?"
-        hint={
+        hint={`${
           isRoutine
             ? 'Only they are reminded.'
             : 'Only they are reminded, until its last day to act.'
-        }
+        }${others.some(({ seesSome }) => seesSome) ? ' Whoever it is can see it.' : ''}`}
         options={[
           { value: null, label: 'Anyone' },
           { value: person.id, label: 'You' },
@@ -144,20 +146,25 @@ function WhoAsk({ thing, all, person, today, on, onAssign }: Props) {
   );
 }
 
-const SEEN_BY = [
-  { value: 'everyone', label: 'Everyone' },
-  { value: 'me', label: JUST_ME },
-] as const;
+const seenBy = (others: string) =>
+  [
+    { value: 'everyone', label: others },
+    { value: 'me', label: JUST_ME },
+  ] as const;
 
 const ONLY_ME =
   'Just me: nobody else sees it in Orbit. Whoever runs the server could still read it there.';
 
 /** Who sees something that is being added. */
-export const SeesNew = ({ justMe, onJustMe }: { justMe: boolean } & Pick<Props, 'onJustMe'>) => (
+export const SeesNew = ({
+  others,
+  justMe,
+  onJustMe,
+}: { others: string; justMe: boolean } & Pick<Props, 'onJustMe'>) => (
   <Choices
     label="Who sees it?"
     hint={ONLY_ME}
-    options={SEEN_BY}
+    options={seenBy(others)}
     chosen={justMe ? 'me' : 'everyone'}
     onChoose={(value) => onJustMe(value === 'me')}
   />
@@ -168,31 +175,90 @@ function SeesAsk({
   all,
   person,
   onJustMe,
-}: Pick<Props, 'thing' | 'all' | 'person' | 'onJustMe'>) {
+  onShare,
+}: Pick<Props, 'thing' | 'all' | 'person' | 'onJustMe' | 'onShare'>) {
   const with_ = linked(thing, all)
     .filter(({ id }) => id !== thing.id)
     .map(({ name }) => name);
   const goes = with_.length > 0 ? ` The same goes for ${with_.join(' and ')}.` : '';
+  const some = thing.seenBy && !thing.justMe && onShare && (
+    <SharedAsk thing={thing} all={all} person={person} onShare={onShare} />
+  );
   if (!thing.justMe && !canBeJustMe(thing, all, person.id)) {
     return (
-      <p>
-        Everyone. It can’t be just for you, because someone else has done or said something about{' '}
-        {with_.length > 0 ? 'it or what goes with it' : 'it'}.
-      </p>
+      <div className="both">
+        <p>
+          {everyone(all, person.id)}. It can’t be just for you, because someone else has done or
+          said something about {with_.length > 0 ? 'it or what goes with it' : 'it'}.
+        </p>
+        {some}
+      </div>
     );
   }
-  return (
+  const choices = (
     <Choices
       label="Who sees it?"
       hint={
         thing.justMe
-          ? `Everyone would also see what has happened to it.${goes}`
+          ? `${everyone(all, person.id)} would also see what has happened to it.${goes}`
           : `${ONLY_ME}${goes}`
       }
-      options={SEEN_BY}
+      options={seenBy(everyone(all, person.id))}
       chosen={thing.justMe ? 'me' : 'everyone'}
       onChoose={(value) => onJustMe(value === 'me')}
     />
+  );
+  return (
+    <div className="both">
+      {choices}
+      {some}
+    </div>
+  );
+}
+
+/** Those who see only what is shared with them, each with a button. */
+function SharedAsk({
+  thing,
+  all,
+  person,
+  onShare,
+}: Pick<Props, 'thing' | 'all' | 'person'> & { onShare: NonNullable<Props['onShare']> }) {
+  const { seenBy = [], sharedWith = [] } = thing;
+  const some = (all.people ?? []).filter(({ id, seesSome }) => seesSome && id !== person.id);
+  // It isn't shared with them alone, so that can't be taken back here.
+  const anyway = some.filter(({ id }) => seenBy.includes(id) && !sharedWith.includes(id));
+  const others = some.filter((one) => !anyway.includes(one));
+  const names = anyway.map(({ name }) => name).join(' and ');
+  return (
+    <>
+      {others.length > 0 && (
+        <fieldset className="choices several">
+          <legend>Who else is it shared with?</legend>
+          <p className="hint">
+            They would see what has happened to it, and what it is linked with.
+          </p>
+          <div className="row">
+            {others.map(({ id, name }) => (
+              <button
+                key={id}
+                className="chip"
+                type="button"
+                aria-pressed={sharedWith.includes(id)}
+                onClick={() => onShare(id, !sharedWith.includes(id))}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {anyway.length > 0 && (
+        <p className="hint">
+          {names} {anyway.length > 1 ? 'see' : 'sees'} it too: they added it, it is theirs to do, or
+          its Topic is shared with them.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -237,6 +303,24 @@ export function whoLine(props: Props): Asked | undefined {
   };
 }
 
+/** Who sees what isn't Just me, whoever else it is Shared with. */
+export const everyone = ({ people = [] }: Everything, me: string) =>
+  people.some(({ id, seesSome }) => seesSome && id !== me)
+    ? 'Everyone who sees everything'
+    : 'Everyone';
+
+/** Who sees something that isn't Just me, by name only if some don't see everything. */
+function seenNow({ seenBy }: Item | Routine, all: Everything, me: string): string {
+  const { people = [] } = all;
+  // Not known to someone who doesn't see everything themselves.
+  if (!seenBy) return lower(everyone(all, me));
+  if (people.every(({ id, seesSome }) => !seesSome || seenBy.includes(id))) {
+    return 'everyone';
+  }
+  const not = people.filter(({ id, seesSome }) => seesSome && !seenBy.includes(id));
+  return `everyone but ${not.map(({ name }) => name).join(' and ')}`;
+}
+
 const lower = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
 
 /** In its panel. Never asked for, as most things are for anyone to do. */
@@ -255,7 +339,7 @@ export function whoGroup(
     id: 'seen',
     fact: 'Seen by',
     about: 'Who sees it',
-    known: thing.justMe ? 'just me' : 'everyone',
+    known: thing.justMe ? 'just me' : seenNow(thing, all, person.id),
     quiet: true,
     ask: <SeesOwn {...props} />,
   };

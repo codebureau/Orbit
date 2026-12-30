@@ -39,11 +39,10 @@ export type Fix =
   | { kind: 'rename'; name: string }
   | { kind: 'bringBack' };
 
-/** Whether only this Person sees it, and all that it is linked with. */
-export type SeenChange = Kept & { kind: 'justMe'; value: boolean } & (
-    | { itemId: string }
-    | { routineId: string }
-  );
+/** Who sees it, and all that it is linked with: only this Person, or someone who doesn't see everything too. */
+export type SeenChange = Kept &
+  ({ kind: 'justMe'; value: boolean } | { kind: 'share'; personId: string; value: boolean }) &
+  ({ itemId: string } | { routineId: string });
 
 export type RoutineChange = Kept & {
   routineId: string;
@@ -174,7 +173,7 @@ export type ItemChange = Kept & { itemId: string } & (
 /** Everything as it should look once `change` is sent. */
 export function applyTo(all: Everything, change: Change, timeZone: string): Everything {
   if ('fixId' in change) return change.kind === 'fix' ? applyFix(all, change) : all;
-  if (change.kind === 'justMe') return seenBy(all, change);
+  if (change.kind === 'justMe' || change.kind === 'share') return seenBy(all, change);
   if ('itemId' in change) {
     const items = applyChange(all.items, change, timeZone);
     // One brought back may have been taken from differently since.
@@ -188,13 +187,29 @@ export function applyTo(all: Everything, change: Change, timeZone: string): Ever
   return { ...next, items: next.items.map((item) => afterRemoving(item, gone, change, timeZone)) };
 }
 
+function sharedNow<T extends Item | Routine>(
+  one: T,
+  share: { personId: string; value: boolean },
+): T {
+  const { personId, value } = share;
+  const after = (ids: string[] = []) => [
+    ...ids.filter((id) => id !== personId),
+    ...(value ? [personId] : []),
+  ];
+  return { ...one, seenBy: after(one.seenBy), sharedWith: after(one.sharedWith) };
+}
+
 function seenBy(all: Everything, change: SeenChange): Everything {
   const about = 'itemId' in change ? change.itemId : change.routineId;
   const thing = [...all.items, ...all.routines].find(({ id }) => id === about);
   if (!thing) return all;
   const those = new Set(linked(thing, all).map(({ id }) => id));
   const marked = <T extends Item | Routine>(one: T): T =>
-    those.has(one.id) ? { ...one, justMe: change.value || undefined } : one;
+    !those.has(one.id)
+      ? one
+      : change.kind === 'share'
+        ? sharedNow(one, change)
+        : { ...one, justMe: change.value || undefined };
   return { ...all, items: all.items.map(marked), routines: all.routines.map(marked) };
 }
 

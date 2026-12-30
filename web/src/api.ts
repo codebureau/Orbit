@@ -123,14 +123,22 @@ const people = <T>(
 
 export const listPeople = (asking: Asking) => people<People>(asking, '/people');
 /** Asking again for the same name replaces the code, and keeps what they can do unless told. */
-export const invite = (asking: Asking, name: string, canChange?: boolean) =>
-  people<Invitation>(asking, '/invitations', 'POST', { name, canChange });
+export const invite = (
+  asking: Asking,
+  name: string,
+  may?: { canChange: boolean; seesAll: boolean },
+) => people<Invitation>(asking, '/invitations', 'POST', { name, ...may });
 export const cancelInvitation = (asking: Asking, id: string) =>
   people<People>(asking, `/invitations/${id}`, 'DELETE');
 export const setCanInvite = (asking: Asking, id: string, value: boolean) =>
   people<People>(asking, `/people/${id}/can-invite`, 'PUT', { value });
 export const setCanChange = (asking: Asking, id: string, value: boolean) =>
   people<People>(asking, `/people/${id}/can-change`, 'PUT', { value });
+/** Whether they see everything, or only what is Shared with them. */
+export const setSeesAll = (asking: Asking, id: string, value: boolean) =>
+  people<People>(asking, `/people/${id}/sees-all`, 'PUT', { value });
+export const shareTopic = (asking: Asking, id: string, topic: string, value: boolean) =>
+  people<People>(asking, `/people/${id}/topics`, 'PUT', { topic, value });
 /** What to be told about other people: see `Household`. */
 export const setHears = (asking: Asking, what: 'others' | 'given' | 'dealt', value: boolean) =>
   people<{ value: boolean }>(asking, `/hears-${what}`, 'PUT', { value });
@@ -222,6 +230,10 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
   if (change.kind === 'justMe') {
     const about = 'itemId' in change ? `/items/${change.itemId}` : `/routines/${change.routineId}`;
     return send('PUT', `${about}/just-me`, { value: change.value, ago });
+  }
+  if (change.kind === 'share') {
+    const about = 'itemId' in change ? `/items/${change.itemId}` : `/routines/${change.routineId}`;
+    return send('PUT', `${about}/shared/${change.personId}`, { value: change.value, ago });
   }
   if ('routineId' in change) return sendRoutineChange(send, change, ago);
   const { itemId } = change;
@@ -368,6 +380,9 @@ export function explain(error: unknown): string {
   if (reason === 'added_since') return 'Someone else has added to that since, so it stays.';
   if (reason === 'last_inviter') {
     return 'Someone else has to be able to invite people first.';
+  }
+  if (reason === 'inviter_sees_all') {
+    return 'Someone who can invite people sees everything.';
   }
   if (reason === 'others_too') {
     return 'Someone else has recorded something about that, so everyone still sees it.';

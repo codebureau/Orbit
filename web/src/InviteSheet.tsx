@@ -23,21 +23,31 @@ export const DOES = {
   ],
 } as const;
 
-/** Inviting one person: who it is, what they can do, then a code for their phone. */
+/** What someone sees in a Household. */
+export const SEES = {
+  hint: 'What is shared is what you share with them, by itself or with its Topic, and what is theirs to do.',
+  options: [
+    { value: 'all', label: 'Everything' },
+    { value: 'some', label: 'Only what’s shared' },
+  ],
+} as const;
+
+/** Inviting one person: who it is, what they see and can do, then a code for their phone. */
 export function InviteSheet({ asking, household, again, onClose }: Props) {
   const [made, setMade] = useState<Invitation>();
   const [does, setDoes] = useState<'use' | 'change'>('change');
+  const [sees, setSees] = useState<'all' | 'some'>('all');
   const [busy, setBusy] = useState(again !== undefined);
   const [problem, setProblem] = useState('');
   const [said, setSaid] = useState('');
   const { personId, householdId } = asking;
 
   const ask = useCallback(
-    async (name: string, canChange?: boolean) => {
+    async (name: string, may?: { canChange: boolean; seesAll: boolean }) => {
       setBusy(true);
       setProblem('');
       try {
-        setMade(await invite({ personId, householdId }, name, canChange));
+        setMade(await invite({ personId, householdId }, name, may));
       } catch (error) {
         setProblem(explain(error));
       }
@@ -52,7 +62,7 @@ export function InviteSheet({ asking, household, again, onClose }: Props) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
-    if (name) ask(name, does === 'change');
+    if (name) ask(name, { canChange: does === 'change', seesAll: sees === 'all' });
   }
 
   async function send({ name, code }: Invitation) {
@@ -102,10 +112,11 @@ export function InviteSheet({ asking, household, again, onClose }: Props) {
               data-first={again ? undefined : ''}
             />
           </label>
+          <Choices {...SEES} label="What do they see?" chosen={sees} onChoose={setSees} />
           <Choices {...DOES} label="What can they do?" chosen={does} onChoose={setDoes} />
           <p className="hint">
-            They’ll see everything in {household.name}, and get their own reminders. You can change
-            what they can do later.
+            They get their own reminders. Nobody sees what someone else marked Just me. You can
+            change these later.
           </p>
           <p className="problem" role="alert">
             {problem}
