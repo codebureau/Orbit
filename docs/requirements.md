@@ -242,9 +242,15 @@ Agreed in ADR-0010, and built a part at a time.
 - Their devices are signed out and their reminders stop. What they did stays in the history with their
   name, and what they added or shared stays.
 - What was Assigned to them is Assigned to nobody. If nobody else could see it, it is treated as Just me.
-- Someone who leaves is first offered the chance to share what they marked Just me. If someone else removes
-  them, it is kept, unseen, for 30 days in case they come back, then deleted. Backups made before then
-  still hold it until they are cleared out.
+- Someone who leaves is first offered the chance to share what they marked Just me. What they don't share, or
+  all of it if someone else removes them, is kept, unseen, for 30 days in case they come back, then deleted.
+  Backups made before then still hold it until they are cleared out.
+- Coming back takes an invitation in the same name, opened on a device that was theirs when they left.
+  Otherwise whoever invites someone could use that name to read what they had marked Just me. On any other
+  device they join as someone new. A device they signed out themselves no longer counts, nor do earlier ones
+  once they are back.
+- If what is deleted had used something everyone sees, the days it was done stay without saying what it was,
+  so that how much is left doesn't change.
 - Whoever removes someone is always told that anything kept as Just me will go, in the same words whether or
   not there is any.
 - The last Person who can invite people can't leave until someone else can.

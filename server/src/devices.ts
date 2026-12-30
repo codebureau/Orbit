@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ApiError, Device } from '../../shared/src/api.ts';
 import { type Db, transaction } from './db.ts';
+import { forgetDevicesOf } from './leavers.ts';
 
 const BROWSERS: [RegExp, string][] = [
   // Most also call themselves Chrome or Safari, so those come last.
@@ -34,11 +35,16 @@ const NOTE_EVERY_MS = 60 * 60 * 1000;
 export function noteUse(db: Db, deviceId: string, userAgent: string | undefined, now: Date): void {
   const recently = new Date(now.getTime() - NOTE_EVERY_MS).toISOString();
   try {
-    db.prepare(
-      `UPDATE device SET last_used_at = ?1, name = coalesce(?2, name)
+    const noted = db
+      .prepare(
+        `UPDATE device SET last_used_at = ?1, name = coalesce(?2, name)
      WHERE id = ?3 AND (last_used_at IS NULL OR last_used_at <= ?4 OR last_used_at > ?1
        OR name IS NOT coalesce(?2, name))`,
-    ).run(now.toISOString(), deviceName(userAgent) ?? null, deviceId, recently);
+      )
+      .run(now.toISOString(), deviceName(userAgent) ?? null, deviceId, recently);
+    const row =
+      noted.changes > 0 && db.prepare('SELECT person_id FROM device WHERE id = ?').get(deviceId);
+    if (row) forgetDevicesOf(db, String(row.person_id));
   } catch (error) {
     // Not worth stopping someone from seeing what they came for.
     console.warn(`A device's use was not noted: ${(error as Error).message}`);
@@ -78,6 +84,10 @@ function removeDevice(db: Db, personId: string, deviceId: string): boolean {
   return transaction(db, () => {
     const own = db.prepare('SELECT 1 FROM device WHERE id = ? AND person_id = ?');
     if (!own.get(deviceId, personId)) return false;
+    // It may be lost, so it can't bring them back to somewhere they have left either.
+    db.prepare(
+      'DELETE FROM leaver_device WHERE token_hash = (SELECT token_hash FROM device WHERE id = ?)',
+    ).run(deviceId);
     signOut(db, deviceId);
     return true;
   });

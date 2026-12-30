@@ -4,6 +4,7 @@ import { PHOTO_BYTES, PHOTO_TEXT } from '../../shared/src/photos.ts';
 import { acting } from './auth.ts';
 import { ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
+import { forgetLeavers } from './leavers.ts';
 
 /** Long enough to undo, even from a phone that was offline for a while. */
 const UNUSED_MS = 7 * 24 * 60 * 60 * 1000;
@@ -136,8 +137,9 @@ export function startForgetting(db: Db, clock: () => Date): () => void {
   const check = () => {
     try {
       forgetPhotos(db, clock());
+      forgetLeavers(db, clock());
     } catch (error) {
-      console.error('Old photos were not forgotten, and will be tried again:', error);
+      console.error('What is no longer kept was not forgotten, and will be tried again:', error);
     }
   };
   check();

@@ -163,6 +163,84 @@ test('marked from its panel and shown again from its card, with what goes with i
   await phone.context().close();
 });
 
+test('someone leaving can share what only they saw, and has the rest again if they come back', async ({
+  page,
+  browser,
+}, info) => {
+  await page.goto('/');
+  const phone = await samsPhone(page, browser, info);
+  for (const name of ['Ribbon', 'Foil']) {
+    await send(phone, 'POST', '/tracked', { id: randomUUID(), name, justMe: true });
+  }
+  await phone.setViewportSize({ width: 320, height: 720 });
+  await phone.getByRole('button', { name: 'Sam', exact: true }).click();
+  await sheet(phone)
+    .getByRole('button', { name: /People in/ })
+    .click();
+  await sheet(phone).getByRole('button', { name: 'Change yours' }).click();
+  await sheet(phone).getByRole('button', { name: 'Leave Sample House' }).click();
+  const ribbon = sheet(phone).getByRole('button', { name: 'Ribbon' });
+  // Nothing is shared unless they say so.
+  await expect(ribbon).toHaveAttribute('aria-pressed', 'false');
+  await ribbon.click();
+  await expect(ribbon).toHaveAttribute('aria-pressed', 'true');
+  await sheet(phone).getByText('for 30 days, then deleted').scrollIntoViewIfNeeded();
+  await phone.screenshot({ path: info.outputPath('leaving.png'), animations: 'disabled' });
+
+  // One that can't be is named, where it can be seen, and they are still here.
+  const taken = randomUUID();
+  await send(page, 'POST', '/tracked', { id: taken, name: 'Foil' });
+  await phone.addStyleTag({ content: 'html { font-size: 200% }' });
+  const foil = sheet(phone).getByRole('button', { name: 'Foil' });
+  await foil.click();
+  await sheet(phone).getByRole('button', { name: 'Leave', exact: true }).click();
+  const alert = sheet(phone).getByRole('alert');
+  await expect(alert).toContainText('something called Foil');
+  await expect(alert).toBeInViewport();
+  await phone.screenshot({ path: info.outputPath('leaving-large.png'), animations: 'disabled' });
+  await send(page, 'PUT', `/items/${taken}/removed`, {});
+  await foil.click();
+  await sheet(phone).getByRole('button', { name: 'Leave', exact: true }).click();
+  await expect(phone.getByRole('heading', { name: 'Sign in this device' })).toBeVisible();
+
+  await page.reload();
+  await openEverything(page);
+  await expect(sheet(page).getByRole('button', { name: /^Ribbon/ })).toBeVisible();
+  await expect(sheet(page).getByText('Foil')).toHaveCount(0);
+
+  const invitation = await page.request.post(`${await homeOf(page)}/invitations`, {
+    data: { name: 'Sam' },
+  });
+  await phone.goto('about:blank');
+  await phone.goto(`/#join=${(await invitation.json()).code}`);
+  await phone.getByRole('button', { name: 'Join' }).click();
+  await openEverything(phone);
+  await expect(sheet(phone).getByRole('button', { name: /^Foil/ })).toContainText('Just me');
+  await phone.context().close();
+});
+
+test('removing someone says what goes with them, whether or not there is any', async ({
+  page,
+  browser,
+}, info) => {
+  await page.goto('/');
+  const phone = await samsPhone(page, browser, info);
+  await page.getByRole('button', { name: 'Alex', exact: true }).click();
+  await sheet(page)
+    .getByRole('button', { name: /People in/ })
+    .click();
+  await sheet(page).getByRole('button', { name: 'Change Sam’s' }).click();
+  await sheet(page).getByRole('button', { name: 'Remove from Sample House' }).click();
+  await expect(sheet(page).getByText('Anything they marked Just me')).toBeVisible();
+  await expect(sheet(page).getByText('Share any of these')).toHaveCount(0);
+  await sheet(page).getByText('for 30 days, then deleted').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('removing.png'), animations: 'disabled' });
+  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+  await sheet(page).getByText('for 30 days, then deleted').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('removing-large.png'), animations: 'disabled' });
+  await phone.context().close();
+});
+
 test('it stays just for one Person, whatever everyone sees of the same name', async ({
   page,
   browser,

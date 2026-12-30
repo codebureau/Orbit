@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Household, People, Person } from '../../shared/src/api.ts';
+import { linked } from '../../shared/src/pairs.ts';
 import {
   type Asking,
   cancelInvitation,
   explain,
+  getEverything,
   listPeople,
   Refused,
   removePerson,
@@ -40,9 +42,18 @@ export function PeopleSheet({ person, household, onLeft, onChanged, onClose }: P
   /** Whose settings are open. */
   const [open, setOpen] = useState<string>();
   const [sure, setSure] = useState(false);
+  /** What only this Person sees, once they may be leaving. What goes together is one of them. */
+  const [mine, setMine] = useState<{ id: string; name: string }[]>([]);
+  const [sharing, setSharing] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [said, setSaid] = useState('');
+
+  // It may be below what fits, and nothing else shows that a tap did nothing.
+  const wrong = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (problem) wrong.current?.scrollIntoView({ block: 'nearest' });
+  }, [problem]);
 
   const asking: Asking = { personId: person.id, householdId: household.id };
   const { personId, householdId } = asking;
@@ -79,9 +90,29 @@ export function PeopleSheet({ person, household, onLeft, onChanged, onClose }: P
     setBusy(false);
   }
 
+  /** Asks whether they are sure, once it is known what they would leave behind. */
+  const askToLeave = () =>
+    run(async () => {
+      const all = await getEverything(asking);
+      const done = new Set<string>();
+      const found: typeof mine = [];
+      for (const thing of [...all.items, ...all.routines]) {
+        if (!thing.justMe || done.has(thing.id)) continue;
+        const those = linked(thing, all);
+        for (const { id } of those) done.add(id);
+        found.push({
+          id: thing.id,
+          name: [...new Set(those.map(({ name }) => name))].join(' and '),
+        });
+      }
+      setMine(found);
+      setSharing([]);
+      setSure(true);
+    });
+
   const remove = ({ id, name }: Person) =>
     run(async () => {
-      const left = await removePerson(asking, id);
+      const left = await removePerson(asking, id, id === person.id ? sharing : []);
       if (!left) return onLeft();
       setKnown(left);
       setOpen(undefined);
@@ -179,6 +210,36 @@ export function PeopleSheet({ person, household, onLeft, onChanged, onClose }: P
                       {self ? 'You' : one.name} won’t see {household.name} any more. What{' '}
                       {self ? 'you' : 'they'} recorded stays.
                     </p>
+                    {self && mine.length > 0 && (
+                      <fieldset className="choices">
+                        <legend>Share any of these before you go?</legend>
+                        <p className="hint">Everyone would also see what has happened to it.</p>
+                        <div className="row">
+                          {mine.map(({ id, name }) => (
+                            <button
+                              key={id}
+                              className="chip"
+                              type="button"
+                              aria-pressed={sharing.includes(id)}
+                              onClick={() =>
+                                setSharing((now) =>
+                                  now.includes(id) ? now.filter((one) => one !== id) : [...now, id],
+                                )
+                              }
+                            >
+                              {name}
+                            </button>
+                          ))}
+                        </div>
+                      </fieldset>
+                    )}
+                    {/* The same words whether or not there is any, as that is theirs alone to know. */}
+                    <p>
+                      Anything {self ? 'still' : 'they'} marked Just me is kept, unseen, for 30
+                      days, then deleted. Joining again on{' '}
+                      {self ? 'this device' : 'a device they use now'}, as{' '}
+                      {self ? person.name : one.name}, brings it back.
+                    </p>
                     <div className="row">
                       <button
                         className="chip"
@@ -194,7 +255,12 @@ export function PeopleSheet({ person, household, onLeft, onChanged, onClose }: P
                     </div>
                   </>
                 ) : (
-                  <button className="quiet" type="button" onClick={() => setSure(true)}>
+                  <button
+                    className="quiet"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => (self ? askToLeave() : setSure(true))}
+                  >
                     {self ? `Leave ${household.name}` : `Remove from ${household.name}`}
                   </button>
                 )}
@@ -237,7 +303,7 @@ export function PeopleSheet({ person, household, onLeft, onChanged, onClose }: P
         </section>
       ))}
       <p role="status">{said}</p>
-      <p className="problem" role="alert">
+      <p className="problem" role="alert" ref={wrong}>
         {problem}
       </p>
       {!known && problem && (
