@@ -197,7 +197,10 @@ interface AskProps {
 export const barcodeStep = (props: AskProps): Step => ({
   id: 'barcode',
   fact: 'Barcode',
-  known: props.barcode ?? 'Add',
+  known: props.barcode ?? undefined,
+  quiet: true,
+  says: 'Orbit knows its Barcode',
+  adds: 'its Barcode',
   ask: <BarcodeAsk {...props} />,
 });
 

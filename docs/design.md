@@ -50,12 +50,28 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 - A Photo sits small beside the name, and only where it helps to recognise the thing.
 - Something with no hurry has no solid button: only light ones, at the end of the screen.
 - **Change opens a few quick answers in place:** what is likely to be different this time, and the Note.
-- **What is known is a line each,** not a row of buttons. Tapping one asks about it just below, one at a time.
-- **After something is done, what is worth asking follows by itself:** one question at a time, each with Skip.
+- **Everything that can be said has a line,** in the same order every time: see below.
+- **After something is done, what is worth asking follows by itself:** one question at a time, each with Skip,
+  and what comes next is named.
 - What takes something back is apart from the rest, at the end.
 - What can be seen on a card can be changed from there, without going through Everything.
 - Someone who can only use things sees the same cards without what they can't do: no pencil, no Add, and no
   Change where all it holds is how something is set up.
+
+## Everything that can be stored
+
+The same on a card and in a panel, so nobody has to guess what else Orbit could keep.
+
+- **What is known is a line, and what could be is the same line with Add.** Buttons are for answers and
+  actions, never for listing what can be said.
+- **A question opens under its own line,** one at a time. The next useful one opens by itself; Skip goes on.
+- In a panel, lines are in groups that open: **About it**, **How long it lasts**, **Buying it**, **Reminders**. A
+  Service, a One-off and a Routine have their own.
+- A closed group says what is known, then names what can be added.
+- Opening a group closes nothing else, and what was tapped stays under the finger. It moves only if what
+  opened couldn't be seen otherwise.
+- What can only be known later says when: "asked once you say Ordered".
+- Someone who can only use things sees only the lines they can change.
 
 ## The bar at the bottom
 

@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode, useRef, useState } from 'react';
+import { useStay } from './stay.ts';
 
 export interface Asked {
   id: string;
@@ -8,34 +9,52 @@ export interface Asked {
   known?: string;
   /** Read out instead, where the two alone wouldn't say what tapping it does. */
   spoken?: string;
-  /** `done` folds it away again. */
-  ask: (done: () => void) => ReactNode;
+  /** `done` folds it away again, or goes on to another. */
+  ask?: (done: (next?: string) => void) => ReactNode;
+  /** Opens a panel for it instead. */
+  onGo?: () => void;
 }
 
 /** What is known, a line each, and what could be. Tapping one asks it below, one at a time. */
-export function Asks({ all, children }: { all: Asked[]; children?: ReactNode }) {
-  const [open, setOpen] = useState<string>();
+export function Asks({
+  all,
+  first,
+  children,
+}: {
+  all: Asked[];
+  /** The likeliest to be wanted, which begins open. */
+  first?: string;
+  children?: ReactNode;
+}) {
+  const [open, setOpen] = useState(first);
+  const stay = useStay();
   const lines = useRef<HTMLDivElement>(null);
   // The button just used has gone, so carry on from the one that opened it.
-  function fold() {
+  function fold(next?: string) {
     lines.current?.querySelector<HTMLElement>('.fact[aria-expanded="true"]')?.focus();
-    setOpen(undefined);
+    setOpen(next);
   }
   return (
     <div className="asks" ref={lines}>
-      {all.map(({ id, fact, known, spoken, ask }) => (
+      {all.map(({ id, fact, known, spoken, ask, onGo }) => (
         <Fragment key={id}>
           <button
             className="fact"
             type="button"
-            aria-expanded={id === open}
+            aria-expanded={onGo ? undefined : id === open}
             aria-label={spoken ?? `${fact} ${known ?? '(add)'}`}
-            onClick={() => setOpen(id === open ? undefined : id)}
+            onClick={
+              onGo ??
+              (({ currentTarget }) => {
+                stay(currentTarget);
+                setOpen(id === open ? undefined : id);
+              })
+            }
           >
             <span>{fact}</span>
             {known ? <strong>{known}</strong> : <span>Add</span>}
           </button>
-          {id === open && <div className="asked">{ask(fold)}</div>}
+          {id === open && ask && <div className="asked">{ask(fold)}</div>}
         </Fragment>
       ))}
       {children && <div className="row">{children}</div>}

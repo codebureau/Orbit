@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { ask, line } from './facts.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ viewport: { width: 320, height: 720 } });
@@ -21,27 +22,27 @@ async function openThing(page: Page, name: string) {
     .getByRole('button', { name: new RegExp(`^${name}`) })
     .click();
 }
-const said = (page: Page) => sheet(page).getByRole('button', { name: /^It is to do with/ });
+const said = (page: Page) => line(page, /^It is to do with/);
 
 test('a likely one is offered first, and only kept once someone says so', async ({
   page,
 }, info) => {
   await page.goto('/');
   await add(page, 'Kitten biscuits');
-  await pick(page, 'What it is to do with');
-  const ask = sheet(page).getByRole('group', { name: ASK });
-  await expect(ask).toContainText('Looks like Pets.');
-  await expect(ask.getByRole('button').first()).toHaveText('Pets');
+  await ask(page, /^What it is to do with/);
+  const asked = sheet(page).getByRole('group', { name: ASK });
+  await expect(asked).toContainText('Looks like Pets.');
+  await expect(asked.getByRole('button').first()).toHaveText('Pets');
   await page.screenshot({ path: info.outputPath('ask.png'), animations: 'disabled' });
   await pick(page, 'Leave it as it is');
   await pick(page, 'Close');
   await page.waitForLoadState('networkidle');
   await page.reload();
   await openThing(page, 'Kitten biscuits');
-  await expect(said(page)).toHaveCount(0);
-  await pick(page, 'What it is to do with');
+  await expect(await said(page)).toHaveCount(0);
+  await ask(page, /^What it is to do with/);
   await pick(page, 'Pets');
-  await expect(said(page)).toContainText('Pets');
+  await expect(await said(page)).toContainText('Pets');
   await pick(page, 'Close');
   // One is enough to see just those.
   await page.getByRole('button', { name: /^Everything/ }).click();
@@ -55,22 +56,22 @@ test('a likely one is offered first, and only kept once someone says so', async 
 test('someone’s own words are kept, and typed again they mean the same one', async ({ page }) => {
   await page.goto('/');
   await add(page, 'Awning cord');
-  await pick(page, 'What it is to do with');
+  await ask(page, /^What it is to do with/);
   await pick(page, 'Something else');
   await sheet(page).getByLabel(ASK).fill('caravan');
   await pick(page, 'Save');
-  await expect(said(page)).toContainText('Caravan');
+  await expect(await said(page)).toContainText('Caravan');
   await pick(page, 'Close');
 
   await add(page, 'Levelling block');
-  await pick(page, 'What it is to do with');
+  await ask(page, /^What it is to do with/);
   await expect(
     sheet(page).getByRole('group', { name: ASK }).getByRole('button', { name: 'Caravan' }),
   ).toBeVisible();
   await pick(page, 'Something else');
   await sheet(page).getByLabel(ASK).fill('CARAVAN');
   await pick(page, 'Save');
-  await expect(said(page)).toContainText('Caravan');
+  await expect(await said(page)).toContainText('Caravan');
   await pick(page, 'Close');
   await page.waitForLoadState('networkidle');
 });
@@ -100,11 +101,11 @@ test('both halves of a pair share it', async ({ page }) => {
   });
   await page.goto('/');
   await openThing(page, 'Awning wash');
-  await pick(page, 'What it is to do with');
+  await ask(page, /^What it is to do with/);
   // From what was said of the awning cord.
   await expect(sheet(page).getByRole('group', { name: ASK })).toContainText('Looks like Caravan.');
   await pick(page, 'Caravan');
-  await expect(said(page)).toContainText('Caravan');
+  await expect(await said(page)).toContainText('Caravan');
   // One is sent after the other.
   await expect
     .poll(async () => {
@@ -193,9 +194,9 @@ test('once nothing is to do with what was picked, everything is back', async ({ 
   await sheet(page)
     .getByRole('button', { name: /^Kitten biscuits/ })
     .click();
-  await said(page).click();
+  await ask(page, /^It is to do with/);
   await pick(page, 'Caravan');
-  await expect(said(page)).toContainText('Caravan');
+  await expect(await said(page)).toContainText('Caravan');
   await page.waitForTimeout(450);
   await pick(page, 'Close');
   await expect(sheet(page).getByRole('button', { name: 'All', exact: true })).toHaveAttribute(

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { ask, line } from './facts.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
@@ -40,9 +41,7 @@ test('a treatment for two cats counts down its own tablets', async ({ page }, in
   await say(page, 'About how many tablets are left?', '4.5');
   await pick(page, 'In the 8am summary that day');
   await pick(page, 'No, keep it for a few days');
-  await expect(sheet(page).getByRole('button', { name: /^You have/ })).toContainText(
-    'About 4½ tablets left',
-  );
+  await expect(await line(page, /^You have/)).toContainText('About 4½ tablets left');
   expect(await sheet(page).evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);
   await page.screenshot({
     path: info.outputPath('all-known.png'),
@@ -74,19 +73,17 @@ test('it says when to order more, and the number can be put right', async ({ pag
 });
 
 test('what it uses can be taken away again, then said differently', async ({ page }) => {
+  // Many steps, each waiting out the pause after a tap.
+  test.setTimeout(20_000);
   await page.goto('/');
   await page.getByRole('button', { name: 'Everything' }).click();
   await sheet(page)
     .getByRole('button', { name: /^Cat treatment/ })
     .click();
-  await sheet(page)
-    .getByRole('button', { name: /^It uses/ })
-    .click();
+  await ask(page, /^It uses/);
   await pick(page, 'No');
-  await expect(sheet(page).getByRole('button', { name: /^It uses/ })).toContainText(
-    'Nothing you buy',
-  );
-  await expect(sheet(page).getByRole('button', { name: /^For Miso/ })).toBeHidden();
+  await expect(await line(page, /^It uses/)).toContainText('Nothing you buy');
+  await expect(await line(page, /^For Miso/)).toBeHidden();
 
   // One amount can become several without starting again.
   await pick(page, 'Close');
@@ -94,23 +91,19 @@ test('what it uses can be taken away again, then said differently', async ({ pag
   await sheet(page)
     .getByRole('button', { name: /^Cat treatment/ })
     .click();
-  const uses = sheet(page).getByRole('button', { name: /^It uses/ });
+  const uses = () => line(page, /^It uses/);
   // Nobody asks again once it is set up, but nothing is claimed either.
-  await expect(uses).toContainText('Nothing yet');
-  await uses.click();
+  await expect(await uses()).toContainText('Nothing yet');
+  await ask(page, /^It uses/);
   await pick(page, 'Cat tablets');
   await pick(page, 'More than one');
-  await sheet(page)
-    .getByRole('button', { name: /^Who it is for/ })
-    .click();
+  await ask(page, /^Who it is for/);
   await pick(page, 'Just one amount');
   await pick(page, '1 tablet');
-  await sheet(page)
-    .getByRole('button', { name: /^Someone else/ })
-    .click();
+  await ask(page, /^Someone else/);
   await say(page, 'First, who is this one for?', 'Miso', 'Next');
   await say(page, 'Who is it for?', 'Tofu', 'Next');
   await pick(page, 'Half a tablet');
-  await expect(sheet(page).getByRole('button', { name: /^For Miso/ })).toContainText('1 tablet');
-  await expect(sheet(page).getByRole('button', { name: /^For Tofu/ })).toContainText('Half');
+  await expect(await line(page, /^For Miso/)).toContainText('1 tablet');
+  await expect(await line(page, /^For Tofu/)).toContainText('Half');
 });

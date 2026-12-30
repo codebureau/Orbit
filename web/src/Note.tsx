@@ -42,7 +42,10 @@ export const noteStep = (
 ): Step => ({
   id: 'note',
   fact: 'Note',
-  known: note ? noteLine(note) : 'Add',
+  known: note ? noteLine(note) : undefined,
+  quiet: true,
+  says: 'It has a Note',
+  adds: 'a Note',
   ask: <NoteAsk note={note} onNote={onNote} onSame={onSame} />,
 });
 

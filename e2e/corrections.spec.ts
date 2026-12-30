@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { ask } from './facts.ts';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 320, height: 720 } });
 test.setTimeout(20_000);
@@ -194,9 +195,7 @@ test('a rename refused after all says so where it can be seen', async ({ page })
     .getByRole('button', { name: /^Tea J/ })
     .click();
   await track(page, 'Green tea J');
-  await sheet(page)
-    .getByRole('button', { name: /^Called/ })
-    .click();
+  await ask(page, /^Called/);
   await sheet(page)
     .getByLabel(/called/i)
     .fill('Green tea J');

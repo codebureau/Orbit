@@ -605,7 +605,9 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   /** Of those ordered today, only one is asked about: the last one here, or the first that needs it. */
   const since = coming.filter(({ order }) => order.orderedOn === today);
   const askedOf = [...since.filter(({ id }) => id === orderedLast), ...since].find((item) =>
-    ['from', 'cost'].includes(toAsk(item, { fresh: true, mayChange, skipped }) ?? ''),
+    toAsk(item, { fresh: true, mayChange, skipped }).some(
+      (one) => one === 'from' || one === 'cost',
+    ),
   )?.id;
 
   const comingCard = (item: ComingItem) => (
@@ -715,6 +717,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           act({ kind: 'left', itemId: item.id, checkId: crypto.randomUUID(), days })
         }
         onCount={(change) => act({ ...change, itemId: item.id })}
+        known={knownFor(item)}
+        onFact={(orderId, fact) => act({ kind: 'fact', itemId: item.id, orderId, ...fact })}
         onGotIt={() => gotIt(item)}
       />
     );

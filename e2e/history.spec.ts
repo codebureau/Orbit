@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
+import { ask, line } from './facts.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
@@ -110,9 +111,7 @@ test('the days of an order, and one that didn’t happen, can be put right and u
 test('something is renamed, but not to a name in use', async ({ page }) => {
   await page.goto('/');
   await open(page, /^Sponges/);
-  await sheet(page)
-    .getByRole('button', { name: /^Called/ })
-    .click();
+  await ask(page, /^Called/);
   const name = sheet(page).getByLabel(/called/i);
   await name.fill('hand SOAP');
   await pick(page, 'Save');
@@ -227,7 +226,8 @@ test('who an order is from and what it cost: said, remembered and changed', asyn
   await page.waitForTimeout(450);
   await page.getByRole('button', { name: 'Running low', exact: true }).click();
   await pick(page, 'Scouring pads');
-  await expect(card).toContainText('Last from Example Homewares, 12.50.');
+  await expect(card.getByRole('button', { name: 'Last from Example Homewares' })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Last cost 12.50' })).toBeVisible();
   await open(page, /^Scouring pads/);
   await pick(page, 'What has happened');
   await change(page, 'Arrived');
@@ -249,6 +249,8 @@ test('who an order is from and what it cost: said, remembered and changed', asyn
 });
 
 test('Orbit offers to change the timing, and changes nothing unless told to', async ({ page }) => {
+  // Many steps, each waiting out the pause after a tap.
+  test.setTimeout(20_000);
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/');
   const { households } = await (await page.request.get('/api/session')).json();
@@ -293,8 +295,8 @@ test('Orbit offers to change the timing, and changes nothing unless told to', as
 
   await page.waitForTimeout(450);
   await open(page, /^Lamp oil/);
-  await expect(page.getByRole('dialog')).toContainText('It arrives in about6 days');
-  await pick(page, /^Orbit brings it up/);
+  await expect(await line(page, /^It arrives in about/)).toContainText('6 days');
+  await ask(page, /^Orbit brings it up/);
   await pick(page, 'Two weeks');
   await expect(page.getByRole('dialog')).toContainText('Two weeks ahead');
   await pick(page, 'What has happened');

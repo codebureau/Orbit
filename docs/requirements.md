@@ -256,7 +256,7 @@ a task.
 - **Simple in front, thorough behind.** Adding an Item needs only a name, and Orbit asks for more when
   it becomes useful. Everything that can vary (pack sizes, Portions, Lead time, Rotations, Cut-offs)
   can also be set up fully at any time, through guided steps that ask one thing at a time in plain
-  words, name what else can be said so nobody has to go through the rest to reach it, show what the answers
+  words, show everything that can be said, known or not, so nobody has to go through the rest to reach it, show what the answers
   will mean ("you'll be told to order about 3 March"), and can be left half-finished. Never one long form.
 - **Roomy, or Compact for going through many.** Everything and What has happened can each take less space,
   one switch for both, remembered on that device. Compact is still plain sentences, never a grid. In

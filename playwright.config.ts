@@ -12,7 +12,7 @@ const PARTS = [
   // Timing clears everything away, so it goes first.
   ['timing', 'compact', 'notes', 'panels', 'one-offs', 'needed-by', 'pairs'],
   ['order-emails', 'types', 'find', 'topics', 'sort'],
-  ['people'],
+  ['storable', 'people'],
   ['notifications', 'photos', 'ordering'],
 ];
 const FIRST_PORT = Number(process.env.ORBIT_E2E_PORT ?? 8461);

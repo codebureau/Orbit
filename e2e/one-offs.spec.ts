@@ -58,6 +58,8 @@ test('one with a day comes up in time, and can be booked first', async ({ page }
   await wait(page);
   await fence.getByRole('button', { name: 'Change: ' }).click();
   await wait(page);
+  await fence.getByRole('button', { name: /^Book it ahead/ }).click();
+  await wait(page);
   await fence.getByRole('button', { name: 'A few days' }).click();
   await expect(fence).toContainText('book by');
   await wait(page);

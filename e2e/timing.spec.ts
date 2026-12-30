@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
+import { ask } from './facts.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
@@ -84,9 +85,7 @@ test('saying it is bought locally is not argued with at once', async ({ page }) 
   await sheet(page)
     .getByRole('button', { name: /^Lamp oil/ })
     .click();
-  await sheet(page)
-    .getByRole('button', { name: /^It arrives in about/ })
-    .click();
+  await ask(page, /^It arrives in about/);
   await sheet(page).getByRole('button', { name: 'I buy it locally' }).click();
   await wait(page);
   await sheet(page).getByRole('button', { name: 'Close' }).click();

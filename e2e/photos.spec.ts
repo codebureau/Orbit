@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { ask, line } from './facts.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ viewport: { width: 320, height: 720 } });
@@ -63,7 +64,7 @@ test('a photo is made small, shows on the card, and opens in full', async ({ pag
   await card(page, NAME)
     .getByRole('button', { name: `Edit: ${NAME}` })
     .click();
-  await sheet(page).getByRole('button', { name: 'Photo Add' }).click();
+  await ask(page, /^Photo Add/);
   await expect(sheet(page).getByRole('button', { name: 'Take a photo' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('ask.png'), animations: 'disabled' });
 
@@ -79,7 +80,7 @@ test('a photo is made small, shows on the card, and opens in full', async ({ pag
   expect(sent.length).toBeLessThanOrEqual(100_000);
   expect(sent.length).toBeGreaterThan(10_000);
   expect(sent.includes('SAMPLE-PLACE')).toBe(false);
-  await expect(sheet(page).getByRole('button', { name: 'Photo Change' })).toBeVisible();
+  await expect(await line(page, /^Photo Change/)).toBeVisible();
   await page.screenshot({ path: info.outputPath('sheet.png'), animations: 'disabled' });
   await sheet(page).getByRole('button', { name: 'Close' }).click();
 

@@ -9,7 +9,7 @@ import type { Everything, Item } from '../../shared/src/api.ts';
 import { dayName, daysFrom } from '../../shared/src/dates.ts';
 import { usedBy } from '../../shared/src/pairs.ts';
 import type { Routine } from '../../shared/src/routines.ts';
-import { duration, sentence } from '../../shared/src/runningLow.ts';
+import { duration } from '../../shared/src/runningLow.ts';
 import { leadChanges } from '../../shared/src/suggest.ts';
 import { isOneOff, oneOffBy, plan, runsOutOn, soonDays } from '../../shared/src/supply.ts';
 import { Choices } from './Choices.tsx';
@@ -103,49 +103,60 @@ export function ItemSheet({
           answered();
           for (const change of changes) onDo(change);
         };
-        return [
-          noteStep(
-            item.note,
-            (value) => say({ kind: 'answer', question: 'note', value }),
-            answered,
-          ),
-          photoStep({
-            name: item.name,
-            src: photo,
-            onPhoto: (data) => {
-              answered();
-              onPhoto(data);
+        const own = stepsFor({ item, routines: all.routines, today, onRoutine, onRegular, say });
+        // Until it is known what it is, that comes first.
+        const known = Boolean(item.kind || item.uses?.length);
+        const topic = topicStep({
+          thing: item,
+          all,
+          quiet: isOneOff(item),
+          onTopic: (topic) => {
+            answered();
+            onTopic(topic);
+          },
+        });
+        const barcode = barcodeStep({
+          barcode: item.barcode,
+          onBarcode: (value) => {
+            const other = value && value !== item.barcode && whose(value);
+            if (other) return `${other} already has that barcode.`;
+            say({ kind: 'answer', question: 'barcode', value });
+            return undefined;
+          },
+        });
+        const note = noteStep(
+          item.note,
+          (value) => say({ kind: 'answer', question: 'note', value }),
+          answered,
+        );
+        const picture = photoStep({
+          name: item.name,
+          src: photo,
+          onPhoto: (data) => {
+            answered();
+            onPhoto(data);
+          },
+        });
+        const service = item.kind === 'service';
+        const these = (...ids: string[]) => own.filter(({ id }) => ids.includes(id));
+        return {
+          ask: known ? [...own, topic] : own,
+          groups: [
+            {
+              title: 'About it',
+              steps: [...these('kind'), ...(known ? [topic] : []), note, picture],
             },
-          }),
-          ...stepsFor({ item, routines: all.routines, today, onRoutine, onRegular, say }),
-          ...(item.kind === 'service'
-            ? []
-            : [
-                barcodeStep({
-                  barcode: item.barcode,
-                  onBarcode: (value) => {
-                    const other = value && value !== item.barcode && whose(value);
-                    if (other) return `${other} already has that barcode.`;
-                    say({ kind: 'answer', question: 'barcode', value });
-                    return undefined;
-                  },
-                }),
-              ]),
-          // Until it is known what it is, that comes first.
-          ...(item.kind || item.uses?.length
-            ? [
-                topicStep({
-                  thing: item,
-                  all,
-                  quiet: isOneOff(item),
-                  onTopic: (topic) => {
-                    answered();
-                    onTopic(topic);
-                  },
-                }),
-              ]
-            : []),
-        ];
+            {
+              title: service ? 'When it needs doing' : 'How long it lasts',
+              steps: these('by', 'every', 'due', 'regular', 'unit', 'holds', 'orderLasts', 'left'),
+            },
+            {
+              title: service ? 'Booking it' : 'Buying it',
+              steps: [...these('pack', 'packs', 'lead'), ...(service ? [] : [barcode])],
+            },
+            { title: 'Reminders', steps: these('soon') },
+          ].filter(({ steps }) => steps.length > 0),
+        };
       }}
       onHistory={onHistory}
       onRename={onRename}
@@ -174,11 +185,12 @@ function stepsFor({
   const what = once ? 'oneOff' : kind;
   /** Missing if this phone last heard from an older Orbit. */
   const known = (value: number | null | undefined, words: (value: number) => string) =>
-    (value ?? null) === null ? undefined : sentence(words(Number(value)));
+    (value ?? null) === null ? undefined : words(Number(value));
   const kindStep: Step = {
     id: 'kind',
     fact: 'This is',
-    known: what ? KINDS.find(({ value }) => value === what)?.label : undefined,
+    about: 'What it is',
+    known: what ? KINDS.find(({ value }) => value === what)?.label.replace('S', 's') : undefined,
     ask: (
       <Choices
         label="What is it?"
@@ -216,6 +228,7 @@ function stepsFor({
   const ahead: Step = {
     id: 'lead',
     fact: leadDays === 0 ? 'You do it' : 'You book it ahead by about',
+    about: 'How far ahead you book it',
     known: known(leadDays, (days) => (days === 0 ? 'yourself' : duration(days))),
     ask: <Choices {...lead} chosen={leadDays} onChoose={(days) => say({ kind: 'lead', days })} />,
   };
@@ -226,7 +239,8 @@ function stepsFor({
       {
         id: 'by',
         fact: by ? 'It needs doing by' : 'It needs doing',
-        known: by ? sentence(dayName(by, today)) : item.by ? 'When you have time' : undefined,
+        about: 'When it needs doing',
+        known: by ? dayName(by, today) : item.by ? 'when you have time' : undefined,
         ask: (
           <ByAsk
             today={today}
@@ -245,6 +259,7 @@ function stepsFor({
       {
         id: 'every',
         fact: 'It needs doing every',
+        about: 'How often it needs doing',
         known: orderLasts === null ? undefined : duration(orderLasts).replace(/^a /, ''),
         ask: (
           <HowLong
@@ -261,7 +276,8 @@ function stepsFor({
             {
               id: 'due',
               fact: 'It is next due about',
-              known: until && until >= today ? sentence(dayName(until, today)) : undefined,
+              about: 'When it is next due',
+              known: until && until >= today ? dayName(until, today) : undefined,
               ask: (
                 <DayAsk
                   label={DUE_LABEL}
@@ -306,7 +322,8 @@ function stepsFor({
     known:
       takers.map(({ name }) => name).join(' and ') ||
       // One set up before this was asked needn't be asked now.
-      (item.regular || orderLasts ? 'Nothing on set days' : undefined),
+      (item.regular || orderLasts ? 'nothing on set days' : undefined),
+    ...(takers.length === 0 && { says: '' }),
     ask:
       takers.length > 0 ? (
         takers.map((routine) => (
@@ -341,8 +358,9 @@ function stepsFor({
           {
             id: 'left',
             fact: 'What you have should last until about',
+            about: 'How long what you have will last',
             // An old estimate that has passed is worth asking about again.
-            known: until && until >= today ? sentence(dayName(until, today)) : undefined,
+            known: until && until >= today ? dayName(until, today) : undefined,
             ask: (
               <Choices
                 label={LEFT_LABEL}
@@ -369,7 +387,7 @@ function stepsFor({
     {
       id: 'soon',
       fact: 'Orbit brings it up',
-      known: `${sentence(duration(soonDays(item)))} ahead`,
+      known: `${duration(soonDays(item))} ahead`,
       ask: (
         <HowLong
           label="How long before it needs ordering should Orbit bring it up?"
@@ -402,6 +420,8 @@ function stepsFor({
           {
             id: 'packs',
             fact: 'How many at a time',
+            says: `You buy ${packs} at a time`,
+            adds: 'how many you buy at a time',
             known: known(packs, String),
             ask: (
               <Choices

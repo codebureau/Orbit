@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { ask, line } from './facts.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.use({
@@ -59,7 +60,7 @@ test('a new barcode asks once what it is, then says it by itself', async ({ page
   // A blur first, then something misread once.
   await start(page, ['', '2000000000016', OTHER, SPONGES, SPONGES]);
   await scanFrom(page, 'Running low');
-  await expect(sheet(page).getByRole('heading')).toHaveText('What is this?');
+  await expect(sheet(page)).toHaveAccessibleName('What is this?');
   expect(await cameras(page)).toEqual(['ended']);
   await page.screenshot({ path: info.outputPath('new.png'), animations: 'disabled' });
   await sheet(page)
@@ -83,6 +84,8 @@ test('a new barcode asks once what it is, then says it by itself', async ({ page
 });
 
 test('from Add it opens, and what is already there can be chosen', async ({ page }) => {
+  // Many steps, each waiting out the pause after a tap.
+  test.setTimeout(20_000);
   await start(page, [DUSTERS]);
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await sheet(page).getByLabel('Something to keep track of').fill('Dusters');
@@ -91,13 +94,13 @@ test('from Add it opens, and what is already there can be chosen', async ({ page
   await wait(page);
   await scanFrom(page, 'Add');
   await press(page, 'Dusters');
-  await expect(sheet(page).getByRole('button', { name: /^Barcode/ })).toContainText(DUSTERS);
+  await expect(await line(page, /^Barcode/)).toContainText(DUSTERS);
   // Only something bought has a barcode, so that isn't asked.
-  await expect(sheet(page).getByRole('button', { name: 'This is Something I buy' })).toBeVisible();
+  await expect(await line(page, /^This is/)).toBeVisible();
   await press(page, 'Close');
   await wait(page);
   await scanFrom(page, 'Add');
-  await expect(sheet(page).getByRole('heading')).toHaveText('Dusters');
+  await expect(sheet(page)).toHaveAccessibleName('Dusters');
 });
 
 test('with no reader the number is typed, and one can be changed or taken away', async ({
@@ -112,17 +115,15 @@ test('with no reader the number is typed, and one can be changed or taken away',
   await page.screenshot({ path: info.outputPath('typed.png'), animations: 'disabled' });
   await number.fill('2 000000 000022');
   await press(page, 'Use it');
-  await expect(sheet(page).getByRole('heading')).toHaveText('Dusters');
+  await expect(sheet(page)).toHaveAccessibleName('Dusters');
   await wait(page);
 
-  await sheet(page)
-    .getByRole('button', { name: /^Barcode/ })
-    .click();
+  await ask(page, /^Barcode/);
   await number.fill(SPONGES);
   await press(page, 'Use it');
   await expect(sheet(page)).toContainText('Sponges already has that barcode.');
   await press(page, 'Take it away');
-  await expect(sheet(page).getByRole('button', { name: 'Barcode Add' })).toBeVisible();
+  await expect(await line(page, /^Barcode Add/)).toBeVisible();
 });
 
 test('the camera shows, stops when closed, and typing is offered if it is not allowed', async ({

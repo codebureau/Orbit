@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { ask, line } from './facts.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
@@ -16,7 +17,7 @@ async function add(page: Page, name: string) {
   await sheet(page).getByRole('button', { name: 'Add' }).click();
 }
 async function write(page: Page, note: string) {
-  await sheet(page).getByRole('button', { name: /^Note/ }).click();
+  await ask(page, /^Note/);
   await sheet(page).getByLabel('Anything worth remembering?').fill(note);
   await sheet(page).getByRole('button', { name: 'Save' }).click();
   await wait(page);
@@ -29,7 +30,7 @@ test('a note shows on the card when it is needed, cut short until tapped', async
   await add(page, 'Cat litter');
   await write(page, NOTE);
   await sheet(page).getByRole('button', { name: 'Something I buy' }).click();
-  await expect(sheet(page).getByRole('button', { name: /^Note/ })).toContainText('unscented');
+  await expect(await line(page, /^Note/)).toContainText('unscented');
   await page.screenshot({ path: info.outputPath('sheet.png'), animations: 'disabled' });
   await sheet(page).getByRole('button', { name: 'Close' }).click();
   await expect(card(page, 'Cat litter')).toHaveCount(0);
@@ -56,12 +57,14 @@ test('a note shows on the card when it is needed, cut short until tapped', async
 test('a note written with no connection is kept, and leaving it empty takes it away', async ({
   page,
 }) => {
+  // Many steps, each waiting out the pause after a tap.
+  test.setTimeout(20_000);
   await add(page, 'Boiler check');
   await sheet(page).getByRole('button', { name: 'Something to do now and then' }).click();
   await wait(page);
   await page.route('**/api/households/**', (route) => route.abort());
   await write(page, 'Not the cactus');
-  await expect(sheet(page).getByRole('button', { name: /^Note/ })).toContainText('Not the cactus');
+  await expect(await line(page, /^Note/)).toContainText('Not the cactus');
   await page.unroute('**/api/households/**');
   await page.reload();
   const open = async () => {
@@ -72,9 +75,9 @@ test('a note written with no connection is kept, and leaving it empty takes it a
       .click();
   };
   await open();
-  await expect(sheet(page).getByRole('button', { name: /^Note/ })).toContainText('Not the cactus');
+  await expect(await line(page, /^Note/)).toContainText('Not the cactus');
   // Saved untouched, it doesn't replace what someone else has said since.
-  await sheet(page).getByRole('button', { name: /^Note/ }).click();
+  await ask(page, /^Note/);
   const { households } = await (await page.request.get('/api/session')).json();
   const home = `/api/households/${households[0].id}`;
   const { items } = await (
@@ -87,9 +90,9 @@ test('a note written with no connection is kept, and leaving it empty takes it a
   await sheet(page).getByRole('button', { name: 'Save' }).click();
   await page.reload();
   await open();
-  await expect(sheet(page).getByRole('button', { name: /^Note/ })).toContainText('Nor the fern');
+  await expect(await line(page, /^Note/)).toContainText('Nor the fern');
   await write(page, '');
-  await expect(sheet(page).getByRole('button', { name: /^Note/ })).toContainText('Add');
+  await expect(await line(page, /^Note/)).toContainText('Add');
 });
 
 test('a note stays when an Item turns out to be a Routine, and shows when that is due', async ({
@@ -100,8 +103,9 @@ test('a note stays when an Item turns out to be a Routine, and shows when that i
   await sheet(page).getByRole('button', { name: 'Something done on set days' }).click();
   await wait(page);
   await sheet(page).getByRole('button', { name: 'Always the same' }).click();
-  await expect(sheet(page).getByRole('button', { name: /^Note/ })).toContainText('Tofu hates');
+  await expect(await line(page, /^Note/)).toContainText('Tofu hates');
   await wait(page);
+  await ask(page, /^(How often|It comes round)/);
   await sheet(page).getByRole('button', { name: 'Every week', exact: true }).click();
   await wait(page);
   const today = await page.evaluate(() => new Date().toLocaleDateString('en-CA'));
@@ -120,7 +124,7 @@ test('what is being typed stays when someone else turns out to have added the sa
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await sheet(page).getByLabel('Something to keep track of').fill('Dish cloths');
   await sheet(page).getByRole('button', { name: 'Add' }).click();
-  await sheet(page).getByRole('button', { name: /^Note/ }).click();
+  await ask(page, /^Note/);
   const box = sheet(page).getByLabel('Anything worth remembering?');
   await box.fill('The blue ones');
   const { households } = await (await page.request.get('/api/session')).json();
@@ -135,5 +139,5 @@ test('what is being typed stays when someone else turns out to have added the sa
   await wait(page);
   await expect(box).toHaveValue('The blue ones');
   await sheet(page).getByRole('button', { name: 'Save' }).click();
-  await expect(sheet(page).getByRole('button', { name: /^Note/ })).toContainText('The blue ones');
+  await expect(await line(page, /^Note/)).toContainText('The blue ones');
 });

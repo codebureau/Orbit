@@ -58,10 +58,13 @@ test('it says plainly when it is too late to arrive in time', async ({ page }, i
   await page.goto('/');
   const litter = card(page, 'Cat litter');
   await litter.getByRole('button', { name: 'Change' }).click();
+  await litter.getByRole('button', { name: /^Usually takes/ }).click();
   await litter
     .getByRole('group', { name: /take to arrive/ })
     .getByRole('button', { name: 'A week' })
     .click();
+  await page.waitForTimeout(450); // Any sooner is the second half of a double tap.
+  await litter.getByRole('button', { name: /^It will last/ }).click();
   await litter
     .getByRole('group', { name: /will it last/ })
     .getByRole('button', { name: 'A few days' })
