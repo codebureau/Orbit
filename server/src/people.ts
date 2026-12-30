@@ -3,7 +3,7 @@ import type { Household, Person } from '../../shared/src/api.ts';
 import { hashCode, newCode, newToken, sha256 } from './codes.ts';
 import { type Db, transaction } from './db.ts';
 import { signOut } from './devices.ts';
-import { comingBack, isTheirs, noteBack } from './leavers.ts';
+import { comingBack, isTheirs, noteBack, stillTheirs } from './leavers.ts';
 
 export const CODE_MINUTES = 10;
 
@@ -42,7 +42,8 @@ export function setUp(db: Db, details: SetupDetails, now: Date): string | undefi
   });
 }
 
-function addDevice(db: Db, personId: string, now: Date): string {
+/** `tokens` are what the browser still has from before. */
+function addDevice(db: Db, personId: string, now: Date, tokens: string[] = []): string {
   const token = newToken();
   db.prepare('INSERT INTO device (id, person_id, token_hash, created_at) VALUES (?, ?, ?, ?)').run(
     randomUUID(),
@@ -50,6 +51,7 @@ function addDevice(db: Db, personId: string, now: Date): string {
     sha256(token),
     now.toISOString(),
   );
+  stillTheirs(db, personId, tokens, token);
   return token;
 }
 
@@ -65,12 +67,17 @@ export function createDeviceCode(db: Db, personId: string, now: Date, askedBy?: 
 }
 
 /** Signs in a new device. Returns its token, or undefined if the code is wrong, used or expired. */
-export function redeemDeviceCode(db: Db, code: string, now: Date): string | undefined {
+export function redeemDeviceCode(
+  db: Db,
+  code: string,
+  now: Date,
+  tokens: string[] = [],
+): string | undefined {
   return transaction(db, () => {
     const row = db
       .prepare('DELETE FROM device_code WHERE code_hash = ? AND expires_at > ? RETURNING person_id')
       .get(hashCode(code), now.toISOString());
-    return row ? addDevice(db, String(row.person_id), now) : undefined;
+    return row ? addDevice(db, String(row.person_id), now, tokens) : undefined;
   });
 }
 
@@ -100,7 +107,7 @@ export function acceptInvitation(
       if (devices.some((device) => device.last_used_at !== null)) return undefined;
       if (invitation.back === 1 && !isTheirs(db, personId, tokens)) return undefined;
       for (const { id } of devices) signOut(db, String(id));
-      return addDevice(db, personId, now);
+      return addDevice(db, personId, now, tokens);
     }
     const [householdId, name] = [String(invitation.household_id), String(invitation.name)];
     const back = comingBack(db, { householdId, name, tokens }, now);
@@ -122,7 +129,7 @@ export function acceptInvitation(
       back ? 1 : 0,
       String(invitation.id),
     );
-    return addDevice(db, personId, now);
+    return addDevice(db, personId, now, tokens);
   });
 }
 

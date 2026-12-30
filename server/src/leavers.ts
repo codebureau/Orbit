@@ -65,6 +65,18 @@ export const isTheirs = (db: Db, personId: string, tokens: string[]): boolean =>
       .get(personId, sha256(token)),
   );
 
+/**
+ * A browser given something new to sign in with is still the device they had, so it can also bring them back
+ * to anywhere else they left. The days still count from when they left there.
+ */
+export function stillTheirs(db: Db, personId: string, tokens: string[], given: string): void {
+  const passOn = db.prepare(
+    `INSERT OR IGNORE INTO leaver_device (token_hash, household_id, person_id, left_at)
+     SELECT ?, household_id, person_id, left_at FROM leaver_device WHERE token_hash = ? AND person_id = ?`,
+  );
+  for (const token of tokens) passOn.run(sha256(given), sha256(token), personId);
+}
+
 /** Once Orbit is open there, only the devices they have now are theirs. */
 export function forgetDevicesOf(db: Db, personId: string): void {
   db.prepare(
@@ -155,7 +167,7 @@ function forgetWords(db: Db, routineId: string, now: Date): void {
 /** Deletes what was kept for those who left long enough ago, for good. */
 export function forgetLeavers(db: Db, now: Date): void {
   const before = keptSince(now);
-  const forgotten = transaction(db, () => {
+  transaction(db, () => {
     const gone = db
       .prepare('SELECT household_id, person_id FROM leaver WHERE left_at <= ?')
       .all(before);
@@ -183,8 +195,8 @@ export function forgetLeavers(db: Db, now: Date): void {
          SELECT 1 FROM household_person AS here
          WHERE here.household_id = leaver_device.household_id AND here.person_id = leaver_device.person_id)`,
     ).run(before);
-    return gone.length;
   });
-  // What was deleted is also still in what SQLite has yet to put away.
-  if (forgotten > 0) db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  // What was deleted is also still in what SQLite has yet to put away. Every time, as it may have been too
+  // busy to the last.
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
 }

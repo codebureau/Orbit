@@ -1,6 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join as join_ } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { Everything } from '../../shared/src/api.ts';
@@ -254,6 +255,54 @@ test('a device they sign out after leaving, being somewhere else too, can’t br
   expect(await idOf(await join('Sam', lost))).not.toBe(samId);
 });
 
+test('someone who left two places can come back to both on the same device', async () => {
+  const samId = await idOf(sam);
+  db.exec("INSERT INTO household VALUES ('other', 'Shed', 'UTC', '2026-03-02')");
+  const [alexId, ribbon] = [await idOf(alex), await track('Ribbon', sam, { justMe: true })];
+  const join2 = db.prepare(
+    "INSERT INTO household_person (household_id, person_id, can_invite) VALUES ('other', ?, ?)",
+  );
+  join2.run(samId, 0);
+  join2.run(alexId, 1);
+  const shed = '/api/households/other';
+  await ok('POST', `${shed}/tracked`, sam, { id: uuid(), name: 'Twine', ago: 0, justMe: true });
+  await remove(sam);
+  await ok('DELETE', `${shed}/people/${samId}`, alex);
+  days(10);
+
+  const first = await join('Sam', sam);
+  expect(await idOf(first)).toBe(samId);
+  // Signing in again there, with a code from the same device, changes nothing about that.
+  const own = (await call('POST', '/api/device-codes', first, {})).json().code;
+  const signedIn = await call('POST', '/api/devices', first, { code: own });
+  const second = String(signedIn.headers['set-cookie']).split(';')[0] ?? '';
+  await everything(second);
+
+  const { code } = await ok('POST', `${shed}/invitations`, alex, { name: 'Sam' });
+  const reply = await call('POST', '/api/devices', second, { code });
+  const both = String(reply.headers['set-cookie']).split(';')[0] ?? '';
+  expect(await idOf(both)).toBe(samId);
+  expect(names(await ok('GET', `${shed}/items`, both))).toEqual(['Twine']);
+  expect((await everything(both)).items.map(({ id }) => id)).toEqual([ribbon]);
+});
+
+test('being given something new to sign in with doesn’t start the 30 days again', async () => {
+  const samId = await idOf(sam);
+  db.exec("INSERT INTO household VALUES ('other', 'Shed', 'UTC', '2026-03-02')");
+  db.prepare("INSERT INTO household_person (household_id, person_id) VALUES ('other', ?)").run(
+    samId,
+  );
+  await track('Ribbon', sam, { justMe: true });
+  await remove(sam);
+  days(20);
+  const { code } = (await call('POST', '/api/device-codes', sam, {})).json();
+  await call('POST', '/api/devices', sam, { code });
+  days(10);
+  forgetLeavers(db, clock);
+  expect(db.prepare('SELECT * FROM leaver_device').all()).toEqual([]);
+  expect(db.prepare('SELECT name FROM item').all()).toEqual([]);
+});
+
 test('how much is left of what everyone sees stays the same when what used it is deleted', async () => {
   const tea = await track('Tea', alex);
   await ok('PUT', `/items/${tea}/answers/kind`, alex, { value: 'buy', ago: 0 });
@@ -321,6 +370,14 @@ test('what is deleted can’t be read in the file either', async () => {
     readdirSync(dir).some((name) => readFileSync(join_(dir, name)).includes('Lantern ribbon'));
   expect(inFiles()).toBe(true);
   own.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  // Something else is reading at the time, so it is put away the next time.
+  own.exec('PRAGMA busy_timeout = 50');
+  const reader = new DatabaseSync(join_(dir, 'orbit.sqlite'));
+  reader.exec('BEGIN');
+  reader.prepare('SELECT count(*) FROM item').get();
+  forgetLeavers(own, clock);
+  expect(inFiles()).toBe(true);
+  reader.close();
   forgetLeavers(own, clock);
   expect(inFiles()).toBe(false);
   own.close();
@@ -363,6 +420,7 @@ test('after 30 days nothing is left of what only they saw, and all else stays', 
   const oil = await track('Lantern oil', sam, { justMe: true });
   await ok('PUT', `/items/${oil}/answers/kind`, sam, { value: 'buy', ago: 0 });
   await ok('PUT', `/items/${oil}/answers/kind`, sam, { value: 'buy', ago: 0 });
+  await ok('PUT', `/items/${oil}/answers/barcode`, sam, { value: '2000000000015', ago: 0 });
   await ok('PUT', `/items/${oil}/lead-time`, sam, { days: 3, ago: 0 });
   await ok('PUT', `/items/${oil}/photo`, sam, {
     id: uuid(),
