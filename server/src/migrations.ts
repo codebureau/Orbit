@@ -438,4 +438,9 @@ export const migrations: readonly string[] = [
         WHERE low_id = running_low.id AND item_order.undone_at IS NULL)
     ORDER BY got_at, running_low.rowid;
   `,
+  // 27: earlier Lead times too, with the other past answers. '' is from before when it was set was kept.
+  `
+  INSERT INTO past_answer (item_id, question, set_at, value)
+    SELECT id, 'leadDays', coalesce(lead_set_at, ''), lead_days FROM item WHERE lead_days IS NOT NULL;
+  `,
 ];

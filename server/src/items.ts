@@ -146,11 +146,23 @@ export function registerItems(
       const { person, household } = acting(request);
       const at = before(request.body.ago);
       const own = [meaning(request, request.params.itemId), household.id];
-      db.prepare(
-        `UPDATE item SET lead_days = ?, lead_set_by = ?,
-           lead_set_at = max(coalesce(lead_set_at, ''), ?)
-         WHERE ${OWN_ITEM} AND (lead_set_at IS NULL OR lead_set_at <= ?)`,
-      ).run(request.body.days, person.id, at.toISOString(), ...own, orJustAfter(at));
+      const { days: length } = request.body;
+      transaction(db, () => {
+        const kept = db
+          .prepare(
+            `UPDATE item SET lead_days = ?, lead_set_by = ?,
+               lead_set_at = max(coalesce(lead_set_at, ''), ?)
+             WHERE ${OWN_ITEM} AND (lead_set_at IS NULL OR lead_set_at <= ?)
+             RETURNING id, lead_set_at`,
+          )
+          .get(length, person.id, at.toISOString(), ...own, orJustAfter(at));
+        if (!kept) return;
+        // Only for looking back: one that is replaced can't be recovered.
+        db.prepare(
+          `INSERT INTO past_answer (item_id, question, set_at, value) VALUES (?, 'leadDays', ?, ?)
+           ON CONFLICT DO UPDATE SET value = excluded.value`,
+        ).run(String(kept.id), String(kept.lead_set_at), length);
+      });
       const found = db.prepare(`SELECT 1 FROM item WHERE ${OWN_ITEM}`).get(...own);
       return answer(request, reply, found !== undefined);
     },
