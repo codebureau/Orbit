@@ -306,3 +306,81 @@ test('someone who leaves and comes back starts with nothing shared', async () =>
     expect(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n, table).toBe(0);
   }
 });
+
+test('a Routine Assigned to them is theirs to see, and what is linked later comes with what is shared', async () => {
+  const [bins, fern, food] = [
+    await routine('Bins'),
+    await routine('Fern feeding'),
+    await track('Fern food'),
+  ];
+  await ok('PUT', `/routines/${bins}/assigned`, alex, { value: kimsId, ago: 0 });
+  expect(await kimSees()).toEqual(['Bins']);
+  await share('items', food);
+  expect(await kimSees()).toEqual(['Bins', 'Fern food']);
+  expect((await uses(fern, food)).statusCode).toBe(200);
+  expect(await kimSees()).toEqual(['Bins', 'Fern feeding', 'Fern food']);
+});
+
+test('what has happened to the rest isn’t told, and what has happened to theirs is', async () => {
+  const [tea, soap, bins, compost] = [
+    await track('Tea'),
+    await track('Soap'),
+    await routine('Bins'),
+    await routine('Compost'),
+  ];
+  for (const id of [tea, soap]) {
+    await ok('POST', `/items/${id}/running-low`, alex, { id: uuid(), ago: 0 });
+  }
+  clock = sydney('2026-03-05', '09:00');
+  for (const id of [bins, compost]) {
+    await ok('POST', `/routines/${id}/done`, alex, { id: uuid(), on: '2026-03-05', ago: 0 });
+  }
+  await share('items', soap);
+  await share('routines', compost);
+  const text = JSON.stringify(await ok('GET', '/history', kim));
+  for (const [name, id] of [
+    ['Soap', soap],
+    ['Compost', compost],
+  ] as const) {
+    expect(text).toContain(name);
+    expect(text).toContain(id);
+  }
+  for (const hidden of ['Tea', tea, 'Bins', bins]) expect(text).not.toContain(hidden);
+});
+
+test('renaming to, or bringing back, a name that something hidden has says nothing of it', async () => {
+  await track('Tea');
+  const soap = await track('Soap', kim);
+  const fix = (about: string, what: object) =>
+    call('PUT', `/fixes/${uuid()}`, kim, { about, fix: what, ago: 0 });
+  expect((await fix(soap, { kind: 'rename', name: 'Tea' })).statusCode).toBe(200);
+
+  const latch = await track('Gate latch', kim);
+  await ok('PUT', `/items/${latch}/answers/kind`, kim, { value: 'service', ago: 0 });
+  await ok('PUT', `/items/${latch}/answers/oneOff`, kim, { value: 1, ago: 0 });
+  const got = uuid();
+  await ok('POST', `/items/${latch}/got`, kim, { id: got, since: '2026-03-02', orders: 0, ago: 0 });
+  expect(await kimSees()).toEqual(['Tea']);
+  await track('Gate latch');
+  expect((await fix(got, { kind: 'notSo', what: 'order' })).statusCode).toBe(200);
+  expect(await kimSees()).toEqual(['Gate latch', 'Tea']);
+});
+
+test('no longer theirs to see before they could be told of it, they aren’t', async () => {
+  const [tea, soap] = [await track('Tea'), await track('Soap')];
+  for (const id of [tea, soap]) {
+    await share('items', id);
+    await ok('POST', `/items/${id}/running-low`, sam, { id: uuid(), ago: 0 });
+  }
+  await at('2026-03-02', '09:00');
+  for (const id of [tea, soap])
+    await ok('POST', `/items/${id}/orders`, sam, { id: uuid(), ago: 0 });
+  await at('2026-03-02', '09:01');
+  clock = sydney('2026-03-02', '09:04');
+  planReminders(db, clock);
+  await share('items', tea, false);
+  await sendReminders(db, () => clock, send);
+  expect(sent.filter(({ to }) => to === 'kim').map(({ push }) => push.title)).toEqual([
+    'Sam ordered Soap',
+  ]);
+});
