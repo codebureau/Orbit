@@ -206,6 +206,15 @@ test('an address is never left with someone else’s name', async () => {
   expect(await kept()).toEqual(['Example Pets', SHOP]);
 });
 
+test('a late answer doesn’t add its address to a name given with the order', async () => {
+  const id = randomUUID();
+  const said = { supplier: 'Example Teas' };
+  await send('POST', `/items/${litter}/orders`, { id, said, ago: 0 });
+  await from(id, 'Example Pets', SHOP, { ago: DAY });
+  expect((await item()).order).toMatchObject(said);
+  expect((await item()).order).not.toHaveProperty('link');
+});
+
 test('a late answer doesn’t replace a newer one, and nonsense is refused', async () => {
   const id = await order();
   on('2026-02-04');
