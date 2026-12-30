@@ -547,8 +547,9 @@ test('the phone works out the same as the server', async () => {
   let phone = await everything();
   const both = async (change: object, server: Promise<Everything>) => {
     phone = applyTo(phone, { id: 'c', at: clock.getTime(), ...change } as Change, zone);
-    const by = (one: { name: string }, other: { name: string }) =>
-      one.name.localeCompare(other.name);
+    // Two of one name are in the order of their ids.
+    const by = (one: { id: string; name: string }, other: { id: string; name: string }) =>
+      one.name.localeCompare(other.name) || (one.id < other.id ? -1 : 1);
     phone = { ...phone, items: [...phone.items].sort(by), routines: [...phone.routines].sort(by) };
     expect(await server).toEqual(phone);
   };
