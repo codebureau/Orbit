@@ -36,7 +36,9 @@ beforeEach(async () => {
   routes = [];
   const onRoute = ({ method, url, config, schema }: RouteOptions) => {
     if (method === 'GET' || method === 'HEAD' || !url.includes(':householdId/')) return;
-    const { properties = {} } = (schema?.body ?? {}) as { properties?: Record<string, unknown> };
+    type Fields = { properties?: Record<string, unknown> } | undefined;
+    const [address, body] = [schema?.params as Fields, schema?.body as Fields];
+    const properties: Record<string, unknown> = { ...address?.properties, ...body?.properties };
     routes.push({
       name: `${method} ${url.replace('/api/households/:householdId', '')}`,
       makes: config?.makes ?? {},
@@ -156,6 +158,7 @@ test('an id that belongs to anything else is refused everywhere, and changes not
 test('every id sent to an address is known to be of something new, or already there', () => {
   /** These say which thing is meant. */
   const refers: Record<string, string[]> = {
+    'DELETE /fixes/:fixId': ['fixId'],
     'POST /items/:itemId/held-up': ['lowId'],
     'POST /items/:itemId/got': ['knew'],
     'POST /routines': ['insteadOf'],
@@ -166,6 +169,8 @@ test('every id sent to an address is known to be of something new, or already th
   for (const { name, makes, ids } of routes) {
     const known = [...Object.keys(makes), ...(refers[name] ?? [])];
     expect(known, name).toEqual(expect.arrayContaining(ids));
+    // Any other word could be one that something else is sent, such as a unit or a name.
+    expect(ids, name).toEqual(expect.arrayContaining(Object.keys(makes)));
   }
 });
 
@@ -188,6 +193,21 @@ test('one of the same kind is only ever itself', async () => {
   expect(routines.find(({ id }) => id === routine)?.portions?.every(({ until }) => until)).toBe(
     true,
   );
+});
+
+test('an id that already means something can’t be given to another', async () => {
+  const [tea, meant] = [uuid(), uuid()];
+  await ok('POST', '/tracked', { id: tea, name: 'Tea' });
+  await ok('POST', '/tracked', { id: meant, name: 'Tea' });
+  const { items } = await ok('POST', '/items', { id: meant, name: 'Soap', lowId: uuid() });
+  expect(items).toMatchObject([{ id: tea, name: 'Tea', low: {} }]);
+});
+
+test('a word can’t be the id of a correction, which is then looked for in all that is sent', async () => {
+  const tea = uuid();
+  await ok('POST', '/tracked', { id: tea, name: 'Tea' });
+  const fix = { about: tea, fix: { kind: 'rename', name: 'Green tea' } };
+  expect((await call('PUT', '/fixes/week', fix)).statusCode).toBe(400);
 });
 
 test('everything can still be sent twice', async () => {

@@ -21,8 +21,8 @@ const KEPT = {
 } as const;
 export type Made = keyof typeof KEPT;
 
-/** What only the server makes. */
-const OWN = ['household', 'person', 'device', 'invitation', 'routine_away', 'reminder'];
+/** What only the server makes, and is looked for in what a phone sends. */
+const OWN = ['household', 'person', 'routine_away'];
 
 /** Whether an id belongs to anything, leaving out one kind, or to what that id turned out to mean. */
 export function isTaken(db: Db, id: string, except?: Made): boolean {

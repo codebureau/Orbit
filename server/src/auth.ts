@@ -107,6 +107,11 @@ export const body = (properties: Record<string, object>) => ({
   body: { type: 'object', required: Object.keys(properties), properties },
 });
 
+/** For what is in the address, where that is the id of something new: anything else could be a word in use. */
+export const address = (properties: Record<string, object>) => ({
+  params: { type: 'object', properties },
+});
+
 /** For something new, which can be only for whoever adds it. */
 export const adding = (
   properties: Record<string, object>,

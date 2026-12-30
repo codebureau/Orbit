@@ -672,6 +672,23 @@ test('someone who can only use things can’t change what everyone sees by movin
   expect((await move(own)).statusCode).toBe(200);
 });
 
+test('a new id can’t be used to tell whether something only someone else sees is there', async () => {
+  const filling = await routine('Lantern filling', sam, { justMe: true });
+  const oil = await track('Lantern oil', sam, { justMe: true });
+  await uses(filling, oil, sam);
+  const kept = db
+    .prepare(
+      `SELECT part_id AS id FROM routine_part UNION SELECT version FROM routine_part
+       UNION SELECT portion_id FROM routine_portion UNION SELECT version FROM routine_portion`,
+    )
+    .all();
+  expect(kept).toHaveLength(4);
+  for (const id of [filling, oil, ...kept.map((one) => String(one.id))]) {
+    const reply = await call('POST', '/tracked', alex, { id, name: 'Soap', ago: 0 });
+    expect([reply.statusCode, reply.json()]).toEqual([404, { error: 'not_found' }]);
+  }
+});
+
 test('an Item that turns out to be a Routine is only gone once that is there', async () => {
   const oil = await track('Lantern oil', sam, { justMe: true });
   const { people = [] } = await everything();

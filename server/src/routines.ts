@@ -9,7 +9,7 @@ import { checkNote } from '../../shared/src/notes.ts';
 import { clashes, named } from '../../shared/src/pairs.ts';
 import { FURTHEST_MOVE_DAYS, isPattern, isTime } from '../../shared/src/routines.ts';
 import { checkTopic } from '../../shared/src/topics.ts';
-import { acting, adding, body, text, USE } from './auth.ts';
+import { acting, adding, address, body, text, USE } from './auth.ts';
 import { ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { settleDone } from './fixes.ts';
@@ -175,14 +175,17 @@ export function registerRoutines(
     `${base}/routines/:routineId/parts/:partId`,
     {
       config: { makes: { partId: 'part', version: 'partVersion' } },
-      schema: body({
-        version: id,
-        name,
-        every: { type: 'integer' },
-        unit: { type: 'string' },
-        startsOn: { type: 'string' },
-        ago,
-      }),
+      schema: {
+        ...address({ partId: id }),
+        ...body({
+          version: id,
+          name,
+          every: { type: 'integer' },
+          unit: { type: 'string' },
+          startsOn: { type: 'string' },
+          ago,
+        }),
+      },
     },
     (request, reply) => {
       const { person, household } = acting(request);
@@ -246,13 +249,16 @@ export function registerRoutines(
     `${base}/routines/:routineId/portions/:portionId`,
     {
       config: { makes: { portionId: 'portion', version: 'portionVersion' } },
-      schema: body({
-        version: id,
-        name,
-        itemId: id,
-        halves: { type: 'integer', minimum: 1, maximum: MOST_PORTION_HALVES },
-        ago,
-      }),
+      schema: {
+        ...address({ portionId: id }),
+        ...body({
+          version: id,
+          name,
+          itemId: id,
+          halves: { type: 'integer', minimum: 1, maximum: MOST_PORTION_HALVES },
+          ago,
+        }),
+      },
     },
     (request, reply) => {
       const { person, household } = acting(request);

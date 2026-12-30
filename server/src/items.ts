@@ -142,6 +142,9 @@ export function registerItems(
         const seen = db.prepare(`SELECT 1 FROM running_low WHERE ${OWN_LOW}`);
         const { lowId } = request.body;
         if (seen.get(lowId, who.household.id) || meaning(request, lowId) !== lowId) return true;
+        // Someone else had already added it, so that is the one meant, whatever this calls it.
+        const meant = meaning(request, request.body.id);
+        if (meant !== request.body.id) return report(who, lowId, meant, false, at);
         const known = named(itemsOf(db, who.household, now()), name, request.body.justMe);
         if (known) sameAs(request.body.id, who.household, known.id);
         if (known) return report(who, request.body.lowId, known.id, false, at);
