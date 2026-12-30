@@ -68,6 +68,7 @@ test('said with no connection it is kept, and it can be ordered after all', asyn
   await press(page, 'Rose tea', 'Something else');
   await own.getByLabel('Why?').fill('Waiting for the new season');
   await press(page, 'Rose tea', 'Save');
+  await expect(own).toContainText('Waiting for the new season.');
   await page.unroute('**/api/households/**');
   await page.reload();
   await expect(own).toContainText('Waiting for the new season.');
