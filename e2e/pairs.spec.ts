@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { ask, line } from './facts.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ viewport: { width: 320, height: 720 } });
@@ -44,27 +45,23 @@ test('starting from what is bought reaches the pair', async ({ page }, info) => 
   await say(page, 'What is one of them called?', 'stick');
   await pick(page, 'Just one amount');
   await pick(page, '1 stick');
-  await expect(sheet(page).getByRole('button', { name: /^It uses/ })).toContainText('Fern food');
+  await expect(await line(page, /^It uses/)).toContainText('Fern food');
   await pick(page, 'Close');
 
   // Each says so, and leads to the other.
   const both = await named(page, 'Fern food');
   await expect(both).toHaveCount(2);
   await both.filter({ hasText: 'To buy' }).click();
-  await sheet(page)
-    .getByRole('button', { name: /^It is for/ })
-    .click();
+  await ask(page, /^It is for/);
   await sheet(page)
     .getByRole('button', { name: /^Fern food What uses it/ })
     .click();
-  await sheet(page)
-    .getByRole('button', { name: /^It uses/ })
-    .click();
+  await ask(page, /^It uses/);
   await page.screenshot({ path: info.outputPath('uses.png'), animations: 'disabled' });
   await sheet(page)
     .getByRole('button', { name: /^Fern food How much/ })
     .click();
-  await expect(sheet(page).getByRole('button', { name: /^It is for/ })).toContainText('Fern food');
+  await expect(await line(page, /^It is for/)).toContainText('Fern food');
   await page.waitForLoadState('networkidle');
 });
 
@@ -86,7 +83,7 @@ test('starting from what is done reaches the same pair', async ({ page }, info) 
   const both = await named(page, 'Pond care');
   await expect(both).toHaveCount(2);
   await both.filter({ hasText: 'To buy' }).click();
-  await expect(sheet(page).getByRole('button', { name: /^It is for/ })).toContainText('Pond care');
+  await expect(await line(page, /^It is for/)).toContainText('Pond care');
   await page.waitForLoadState('networkidle');
 });
 
@@ -118,7 +115,7 @@ test('a new one is kept once anything is said, and not before', async ({ page })
   // So leaving it can't undo what someone else sets up meanwhile.
   await page.waitForTimeout(450);
   expect(sent).toEqual([]);
-  await sheet(page).getByRole('button', { name: /^Note/ }).click();
+  await ask(page, /^Note/);
   await say(page, 'Anything worth remembering?', 'Only in the morning');
   await pick(page, 'Close');
   await page.waitForLoadState('networkidle');
@@ -126,7 +123,7 @@ test('a new one is kept once anything is said, and not before', async ({ page })
   const both = await named(page, 'Orchid mist');
   await expect(both).toHaveCount(2);
   await both.last().click();
-  await expect(sheet(page)).toContainText('Only in the morning');
+  await expect(await line(page, /^Note/)).toContainText('Only in the morning');
 });
 
 test('no, said from what is done, is not asked again from what is bought', async ({ page }) => {
@@ -147,7 +144,7 @@ test('no, said from what is done, is not asked again from what is bought', async
   await expect(page.getByRole('group', { name: /^Shelf wax is here twice/ })).toHaveCount(0);
   await (await named(page, 'Shelf wax')).first().click();
   await pick(page, 'Something I buy');
-  await expect(sheet(page).getByRole('button', { name: /^It is for/ })).toContainText('Nothing');
+  await expect(await line(page, /^It is for/)).toContainText('Nothing');
 });
 
 test('two made apart with the same name are offered to each other, and no is kept', async ({

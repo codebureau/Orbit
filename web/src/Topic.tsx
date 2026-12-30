@@ -30,8 +30,9 @@ export function topicStep(props: Props): Step {
     id: 'topic',
     fact: 'It is to do with',
     about: 'What it is to do with',
-    known:
-      topic === undefined ? (props.quiet ? 'Add' : undefined) : topic || 'Nothing in particular',
+    known: topic === undefined ? undefined : topic || 'nothing in particular',
+    quiet: props.quiet,
+    ...(topic === '' && { says: '' }),
     ask: <TopicAsk {...props} />,
   };
 }

@@ -151,45 +151,60 @@ export function RoutineSheet({
         };
         const steps = stepsFor(routine, clock, turns, sayTurns, say, start?.on);
         const note = noteStep(routine.note, (value) => say({ kind: 'note', value }), answered);
-        if (!routine.parts.some(({ until }) => !until)) return [note, ...steps];
-        // What it uses is asked before when to be reminded, so that it isn't missed.
-        const rest = steps.findIndex(({ id }) => id === 'remind');
-        return [
-          note,
-          ...steps.slice(0, rest),
-          ...usingSteps({
-            routine,
-            items: all.items,
-            today: clock.today,
-            using,
-            several,
-            asked: !setting,
-            onUse: (itemId) => {
-              answered();
-              setUsing(itemId);
-            },
-            onSeveral: (value) => {
-              answered();
-              setSeveral(value);
-            },
-            onNewItem,
-            say,
-            onItem: (itemId, change) => {
-              answered();
-              onItem(itemId, change);
-            },
-            onGoItem,
-          }),
-          ...steps.slice(rest),
-          topicStep({
-            thing: routine,
-            all,
-            onTopic: (topic) => {
-              answered();
-              onTopic(topic);
-            },
-          }),
-        ];
+        const when = 'When it comes round';
+        if (!routine.parts.some(({ until }) => !until)) {
+          return {
+            ask: steps,
+            groups: [
+              { title: 'About it', steps: [note] },
+              { title: when, steps },
+            ],
+          };
+        }
+        const uses = usingSteps({
+          routine,
+          items: all.items,
+          today: clock.today,
+          using,
+          several,
+          asked: !setting,
+          onUse: (itemId) => {
+            answered();
+            setUsing(itemId);
+          },
+          onSeveral: (value) => {
+            answered();
+            setSeveral(value);
+          },
+          onNewItem,
+          say,
+          onItem: (itemId, change) => {
+            answered();
+            onItem(itemId, change);
+          },
+          onGoItem,
+        });
+        const topic = topicStep({
+          thing: routine,
+          all,
+          onTopic: (topic) => {
+            answered();
+            onTopic(topic);
+          },
+        });
+        const reminds = steps.filter(({ id }) => id === 'remind');
+        const rest = steps.filter(({ id }) => id !== 'remind');
+        const parts = rest.filter(({ id }) => id !== 'cutOff');
+        return {
+          // What it uses is asked before when to be reminded, so that it isn't missed.
+          ask: [...parts, ...uses, ...reminds, ...rest.filter(({ id }) => id === 'cutOff'), topic],
+          groups: [
+            { title: 'About it', steps: [topic, note] },
+            { title: when, steps: rest },
+            { title: 'What it uses', steps: uses },
+            { title: 'Reminders', steps: reminds },
+          ],
+        };
       }}
       onHistory={onHistory}
       onRename={onRename}
@@ -224,7 +239,7 @@ function stepsFor(
     return {
       id: part.id,
       fact: part.name ? sentence(part.name) : 'It comes round',
-      known: `${everyName(part)}${next ? `, ${when}${dayName(next, today)}` : ''}`,
+      known: `${lower(everyName(part))}${next ? `, ${when}${dayName(next, today)}` : ''}`,
       ask: (
         <>
           <PartAsk part={part} named={part.name !== null} from={today} next={next} onSave={save} />
@@ -246,6 +261,7 @@ function stepsFor(
       id: 'turns',
       fact: 'What happens',
       known: turns === undefined ? undefined : TURNS[Number(turns)]?.label,
+      says: '',
       ask: (
         <Choices
           label="Is it always the same, or do different parts take turns?"
@@ -263,7 +279,7 @@ function stepsFor(
     steps.push({
       id: 'first part',
       fact: 'Another part',
-      known: 'Add',
+      quiet: true,
       ask: (
         <WordAsk
           label="First, what is this one called?"
@@ -279,7 +295,7 @@ function stepsFor(
       id: `part ${parts.length}`,
       fact: parts.length > 0 ? 'Another part' : 'How often',
       // One part can't take turns, so it is worth asking about the second.
-      known: parts.length > 1 ? 'Add' : undefined,
+      quiet: parts.length > 1,
       ask: <PartAsk named={named === true} from={today} next={on} onSave={save} />,
     });
   }
@@ -289,7 +305,8 @@ function stepsFor(
     steps.push({
       id: 'once',
       fact: 'Next time',
-      known: sentence([dayName(next.on, today), partNames(next.parts)].filter(Boolean).join(', ')),
+      says: `Next is ${[dayName(next.on, today), partNames(next.parts)].filter(Boolean).join(', ')}`,
+      known: [dayName(next.on, today), partNames(next.parts)].filter(Boolean).join(', '),
       ask: (
         <OnceAsk
           routine={routine}
@@ -306,7 +323,10 @@ function stepsFor(
       id: 'remind',
       fact: 'Orbit reminds you',
       about: 'When Orbit reminds you',
-      known: remind ? remindName(remind) : undefined,
+      known: remind ? lower(remindName(remind)) : undefined,
+      ...(remind && {
+        says: `Orbit reminds you ${lower(remindName(remind)).replace(/^(?=\d)/, 'at ')}`,
+      }),
       ask: (
         <RemindAsk chosen={remind} onChoose={(value) => say({ kind: 'remind', remind: value })} />
       ),
@@ -315,7 +335,7 @@ function stepsFor(
       id: 'cutOff',
       fact: 'It stops mattering',
       about: 'When it stops mattering',
-      known: cutOff === null ? undefined : cutOffName(cutOff),
+      known: cutOff === null ? undefined : lower(cutOffName(cutOff)),
       ask: <CutOffAsk chosen={cutOff} onChoose={(value) => say({ kind: 'cutOff', value })} />,
     },
   ];
@@ -368,7 +388,7 @@ function usingSteps(props: Using): Step[] {
       about: 'What it uses up',
       known:
         (item && (portions.length > 0 ? item.name : `${item.name}, once you say how much`)) ??
-        (props.using === null ? 'Nothing you buy' : asked ? 'Nothing yet' : undefined),
+        (props.using === null ? 'nothing you buy' : asked ? 'nothing yet' : undefined),
       ask: (
         <>
           <UsesAsk
@@ -400,7 +420,10 @@ function usingSteps(props: Using): Step[] {
     steps.push({
       id: portion.id,
       fact: portion.name ? `For ${portion.name}` : 'Each time',
-      known: sentence(amount(portion.halves, item.unit)),
+      known: amount(portion.halves, item.unit),
+      says: sentence(
+        `${amount(portion.halves, item.unit)} ${portion.name ? `for ${portion.name}` : 'each time'}`,
+      ),
       ask: (
         <>
           <PortionAsk
@@ -428,6 +451,7 @@ function usingSteps(props: Using): Step[] {
       id: 'several',
       fact: 'Who it is for',
       known: props.several === undefined ? undefined : SEVERAL[Number(props.several)]?.label,
+      says: '',
       ask: (
         <Choices
           label="Is it for more than one, each with their own amount?"
@@ -444,7 +468,7 @@ function usingSteps(props: Using): Step[] {
     steps.push({
       id: 'first portion',
       fact: 'Someone else',
-      known: 'Add',
+      quiet: true,
       ask: (
         <WordAsk
           label="First, who is this one for?"
@@ -459,7 +483,7 @@ function usingSteps(props: Using): Step[] {
     steps.push({
       id: `portion ${portions.length}`,
       fact: portions.length > 0 ? 'Someone else' : 'Each time',
-      known: portions.length > 1 ? 'Add' : undefined,
+      quiet: portions.length > 1,
       ask: (
         <PortionAsk
           unit={item.unit}
@@ -533,6 +557,7 @@ function UsesAsk({
 
 /** "today" and "tomorrow" say enough alone. */
 const near = (day: string, today: string) => /^to/.test(dayName(day, today));
+const lower = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
 const remindName = ({ daysBefore, at }: Remind) =>
   `${at ? sentence(timeName(at)) : 'In the 8am summary'} ${daysBefore ? 'the day before' : 'on the day'}`;
 const cutOffName = (value: string) =>

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { ask, line } from './facts.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
@@ -44,18 +45,12 @@ test('setting up asks one thing at a time, keeps each answer and says what it me
   await sheet(page).getByLabel('What do you usually buy?').fill('twin pack');
   await pick(page, 'Save');
   await pick(page, '2');
-  await expect(sheet(page).getByRole('button', { name: /An order lasts about/ })).toContainText(
-    'Five weeks',
-  );
+  await expect(await line(page, /An order lasts about/)).toContainText('Five weeks');
   await page.screenshot({ path: info.outputPath('all-known.png'), animations: 'disabled' });
 
-  await sheet(page)
-    .getByRole('button', { name: /An order lasts about/ })
-    .click();
+  await ask(page, /An order lasts about/);
   await pick(page, 'A month');
-  await expect(sheet(page).getByRole('button', { name: /An order lasts about/ })).toContainText(
-    'A month',
-  );
+  await expect(await line(page, /An order lasts about/)).toContainText('A month');
 });
 
 test('it comes up in time without anyone noticing, and Got it starts it again', async ({
@@ -101,7 +96,7 @@ test('at large text nothing scrolls sideways, and focus moves to the next questi
   expect(
     await page.evaluate(() => document.querySelector('dialog')?.contains(document.activeElement)),
   ).toBe(true);
-  expect(await page.evaluate(() => document.activeElement?.className)).toBe('panel');
+  expect(await page.evaluate(() => document.activeElement?.className)).toBe('asked');
   const wide = await sheet(page).evaluate((element) => element.scrollWidth - element.clientWidth);
   expect(wide).toBe(0);
   await page.screenshot({ path: info.outputPath('large.png'), animations: 'disabled' });
@@ -136,6 +131,7 @@ test('something that needs doing is booked for a day, then done', async ({ page 
   await windows.getByRole('button', { name: 'Booked' }).click();
   await expect(page.getByRole('heading', { name: 'Booked', exact: true })).toBeVisible();
   await windows.getByLabel('When is it booked for?').fill(await day(1));
+  await page.waitForTimeout(450); // Any sooner may be the second half of a double tap.
   await windows.getByRole('button', { name: 'Save' }).click();
   await expect(windows).toContainText('booked for tomorrow');
   await page.waitForFunction(() =>

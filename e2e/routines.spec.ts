@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { ask, line } from './facts.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
@@ -64,12 +65,12 @@ test('one occurrence can be moved and swapped, just that time', async ({ page },
   await page.goto('/');
   await page.getByRole('button', { name: 'Everything' }).click();
   await sheet(page).getByRole('button', { name: /Bins/ }).click();
-  const next = sheet(page).getByRole('button', { name: /^Next time/ });
-  await next.click();
+  const next = () => line(page, /^Next time/);
+  await ask(page, /^Next time/);
   await pick(page, 'Recycling');
   // Not due that week, so this adds it.
-  await expect(next).toContainText('general waste and recycling');
-  await next.click();
+  await expect(await next()).toContainText('general waste and recycling');
+  await ask(page, /^Next time/);
   await sheet(page).getByLabel('Another day').fill(day(9));
   await page.screenshot({ path: info.outputPath('once.png'), animations: 'disabled' });
   await pick(page, 'Save');
@@ -77,30 +78,24 @@ test('one occurrence can be moved and swapped, just that time', async ({ page },
   await page.reload();
   await page.getByRole('button', { name: 'Everything' }).click();
   await sheet(page).getByRole('button', { name: /Bins/ }).click();
-  await next.click();
+  await ask(page, /^Next time/);
   await pick(page, 'Back to usual');
-  await expect(next).not.toContainText('recycling');
+  await expect(await next()).not.toContainText('recycling');
 });
 
 test('a wrong day can be put right, and a part removed', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Everything' }).click();
   await sheet(page).getByRole('button', { name: /Bins/ }).click();
-  await sheet(page)
-    .getByRole('button', { name: /^Recycling/ })
-    .click();
+  await ask(page, /^Recycling/);
   await sheet(page).getByLabel('What is it called?').fill('recycling');
   await pick(page, 'Next');
   await pick(page, 'Every four weeks');
   await sheet(page).getByLabel('When is recycling next?').fill(day(8));
   await pick(page, 'Save');
-  await expect(sheet(page).getByRole('button', { name: /^Recycling/ })).toContainText(
-    'Every four weeks',
-  );
+  await expect(await line(page, /^Recycling/)).toContainText('Every four weeks');
   await expect(sheet(page).getByRole('status')).toContainText('general waste and recycling');
-  await sheet(page)
-    .getByRole('button', { name: /^Recycling/ })
-    .click();
+  await ask(page, /^Recycling/);
   await pick(page, 'Remove recycling');
   await expect(sheet(page).getByRole('status')).not.toContainText('recycling');
 });
@@ -111,9 +106,7 @@ test('answers can be changed part way, and a move onto another day put back', as
   await page.goto('/');
   await add(page, 'Water filter');
   await pick(page, 'Parts take turns');
-  await sheet(page)
-    .getByRole('button', { name: /^What happens/ })
-    .click();
+  await ask(page, /^What happens/);
   await pick(page, 'Always the same');
   await pick(page, 'Every four weeks');
   await sheet(page).getByLabel('When is it next?').fill(day(3));
@@ -129,25 +122,23 @@ test('answers can be changed part way, and a move onto another day put back', as
   await pick(page, 'In the 8am summary that day');
   await pick(page, 'No, keep it for a few days');
 
-  await sheet(page)
-    .getByRole('button', { name: /^Another part/ })
-    .click();
+  await ask(page, /^Another part/);
   await sheet(page).getByLabel('First, what is this one called?').fill('front');
   await pick(page, 'Next');
   await part(page, 'back', 'Every four weeks', day(5));
-  const next = sheet(page).getByRole('button', { name: /^Next time/ });
-  await expect(next).toContainText('front');
-  await next.click();
+  const next = () => line(page, /^Next time/);
+  await expect(await next()).toContainText('front');
+  await ask(page, /^Next time/);
   await sheet(page).getByLabel('Another day').fill(day(5));
   await pick(page, 'Save');
-  await expect(next).toContainText('back and front');
+  await expect(await next()).toContainText('back and front');
   await expect(sheet(page).getByRole('button', { name: /^Front/ })).toContainText('usually');
-  await next.click();
+  await ask(page, /^Next time/);
   await page.screenshot({ path: info.outputPath('joined.png'), animations: 'disabled' });
   await sheet(page)
     .getByRole('button', { name: /^Put .* back$/ })
     .click();
-  await expect(next).not.toContainText('back');
+  await expect(await next()).not.toContainText('back');
   await pick(page, 'Remove');
 });
 
@@ -171,7 +162,7 @@ test('one thing on set days, with no Cut-off, stays a few days and fits in large
   expect(await sheet(page).evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);
   await pick(page, 'Save');
   await pick(page, 'No, keep it for a few days');
-  await expect(sheet(page).getByRole('button', { name: /reminds you/ })).toContainText('7:30am');
+  await expect(await line(page, /reminds you/)).toContainText('7:30am');
   await pick(page, 'Close');
   await expect(card(page, 'Water plants')).toContainText('today');
   await page.clock.install({ time: Date.now() + 2 * DAY_MS });

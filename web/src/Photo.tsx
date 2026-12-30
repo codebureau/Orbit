@@ -99,7 +99,10 @@ interface AskProps {
 export const photoStep = (props: AskProps): Step => ({
   id: 'photo',
   fact: 'Photo',
-  known: props.src ? 'Change' : 'Add',
+  known: props.src ? 'change' : undefined,
+  quiet: true,
+  says: 'It has a Photo',
+  adds: 'a Photo',
   picture: props.src && <Small key={props.src} src={props.src} />,
   ask: <PhotoAsk {...props} />,
 });

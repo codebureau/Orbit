@@ -237,7 +237,7 @@ button {
   scroll-padding-top: 5rem;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: 0 1.25rem max(1.25rem, env(safe-area-inset-bottom));
+  padding: 0 1.25rem calc(max(1.25rem, env(safe-area-inset-bottom)) + var(--room, 0px));
   border: 0;
   border-radius: 1.75rem 1.75rem 0 0;
   background: var(--card);
@@ -253,7 +253,8 @@ button {
 
 /* As tall as a browser lets it be, so its buttons stay where they are, and the box above the keyboard,
    however few are listed. */
-.sheet:has(.types) {
+.sheet:has(.types),
+.sheet:has(.group) {
   align-content: start;
   min-height: calc(100% - 6px - 2em);
 }
@@ -835,6 +836,52 @@ a.way {
   background: var(--paper);
   text-align: start;
   overflow-wrap: anywhere;
+}
+
+/* Those that belong together. Closed, it says what is in it. */
+.group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.375rem;
+}
+
+.group-head {
+  margin: 0;
+  font: inherit;
+}
+
+.group-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 0.75rem;
+  width: 100%;
+  padding: 0.75rem 1.125rem;
+  border-radius: 1.25rem;
+  background: var(--paper);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.group-name {
+  font-weight: 700;
+}
+
+.group-says {
+  grid-column: 1 / -1;
+  color: var(--ink-soft);
+}
+
+.group-in {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.375rem;
+  padding-inline-start: 0.75rem;
+}
+
+/* So what it is about shows above it. */
+.group-in > .asked {
+  scroll-margin-top: 4rem;
 }
 
 .fact[aria-expanded="true"] {

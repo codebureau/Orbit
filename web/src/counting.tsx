@@ -59,9 +59,7 @@ export function countSteps(item: Item, today: string, say: (change: Counting) =>
       id: 'left',
       fact: 'You have',
       about: 'How many you have',
-      known: supply?.count
-        ? sentence(leftName(leftNow(supply.count, uses, today), unit))
-        : undefined,
+      known: supply?.count ? leftName(leftNow(supply.count, uses, today), unit) : undefined,
       ask: <CountAsk item={item} onCount={(change) => say(change)} />,
     },
   ];

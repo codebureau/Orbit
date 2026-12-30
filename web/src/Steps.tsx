@@ -1,5 +1,16 @@
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
+import { sentence } from '../../shared/src/runningLow.ts';
+import { Glyph } from './Glyph.tsx';
 import { Sheet } from './Sheet.tsx';
+import { useStay } from './stay.ts';
 import { Way } from './Way.tsx';
 
 /** Something that can be said about an Item or a Routine. `known` is missing until it has been. */
@@ -8,10 +19,23 @@ export interface Step {
   fact: string;
   /** What it is about, where `fact` needs an answer after it to make sense. */
   about?: string;
+  /** As it would be in the middle of a sentence. */
   known?: string;
+  /** Always there to add, and never asked for. */
+  quiet?: boolean;
+  /** What is known, as a sentence, if `fact` then `known` isn't one. Empty if it isn't worth saying. */
+  says?: string;
+  /** What could be added, if not `about`, as in "You can add a Note". */
+  adds?: string;
   /** Shows what is known, instead of words. */
   picture?: ReactNode;
   ask: ReactNode;
+}
+
+/** Those that belong together, under a name. */
+export interface Group {
+  title: string;
+  steps: Step[];
 }
 
 interface Props {
@@ -22,8 +46,11 @@ interface Props {
   only?: string;
   /** The one to begin with. The rest follow as usual. */
   first?: string;
-  /** `answered` is to be called with each answer, so the next question can follow. */
-  steps: (answered: () => void) => Step[];
+  /**
+   * `answered` is to be called with each answer, so the next question can follow. They are asked in the
+   * order of `ask`, which needn't be the order they are shown in.
+   */
+  steps: (answered: () => void) => { groups: Group[]; ask: Step[] };
   onHistory: () => void;
   /** Answers with what is wrong with the name, if anything. */
   onRename: (name: string) => string | undefined;
@@ -51,44 +78,76 @@ export function Steps({
 }: Props) {
   const [skipped, setSkipped] = useState<string[]>([]);
   const [changing, setChanging] = useState(only ?? first);
+  /** Groups someone opened or closed. The rest are closed, but for the one with the question. */
+  const [chosen, setChosen] = useState<Record<string, boolean>>({});
+  /** The only group to ask about, while someone is looking round it. Empty for none. */
+  const [within, setWithin] = useState<string>();
+  /** Where the last answer went, so it can still be seen once nothing is left to ask. */
+  const [last, setLast] = useState<string>();
   const top = useRef<HTMLParagraphElement>(null);
   const question = useRef<HTMLDivElement>(null);
+  const stay = useStay();
+  /** Whether the question was opened by its line, which is still there to carry on from. */
+  const byHand = useRef(false);
 
-  const steps: Step[] = [
-    ...stepsFor(only ? onClose : () => setChanging(undefined)),
-    {
-      id: 'name',
-      fact: 'Called',
-      known: title,
-      ask: (
-        <NameAsk
-          name={title}
-          onName={(name) => {
-            const problem = onRename(name);
-            if (!problem) setChanging(undefined);
-            return problem;
-          }}
-        />
-      ),
-    },
-  ];
-  const step =
+  function answered() {
+    if (only) return onClose();
+    // Something put right is left showing. Otherwise the next question follows, wherever it is.
+    moveOn(changing && step?.known ? groupOf(step) : undefined);
+  }
+  function moveOn(staying?: string) {
+    byHand.current = false;
+    setLast(groupOf(step));
+    setChosen(staying ? { ...chosen, [staying]: true } : {});
+    setWithin(staying);
+    setChanging(undefined);
+  }
+  const { groups: given, ask } = stepsFor(answered);
+  const naming: Step = {
+    id: 'name',
+    fact: 'Called',
+    known: title,
+    says: '',
+    ask: (
+      <NameAsk
+        name={title}
+        onName={(name) => {
+          const problem = onRename(name);
+          if (!problem) answered();
+          return problem;
+        }}
+      />
+    ),
+  };
+  const groups = given.map((group, at) =>
+    at === 0 ? { ...group, steps: [naming, ...group.steps] } : group,
+  );
+  const steps = groups.flatMap((group) => group.steps);
+  const groupOf = (one?: Step) =>
+    groups.find((group) => one && group.steps.some(({ id }) => id === one.id))?.title;
+  const step: Step | undefined =
     steps.find(({ id }) => id === changing) ??
-    steps.find(({ id, known }) => !known && !skipped.includes(id));
-
-  /** Still to be asked, so nobody has to go through the rest to find one. */
-  const rest = steps.filter(({ id, known }) => id !== step?.id && !known && !skipped.includes(id));
+    ask.find(
+      (one) =>
+        !one.known &&
+        !one.quiet &&
+        !skipped.includes(one.id) &&
+        (within === undefined || within === groupOf(one)),
+    );
+  const isOpen = (title: string) => chosen[title] ?? title === (groupOf(step) ?? last);
+  const asking = step && (only || isOpen(groupOf(step) ?? '')) ? step : undefined;
 
   // The button just used has gone, so carry on from the next question, or the top when done.
-  const at = step?.id;
+  const at = asking?.id;
   const was = useRef(at);
   useEffect(() => {
     const next = question.current ?? top.current;
-    if (was.current !== at) {
+    if (was.current !== at && !byHand.current) {
       next?.focus({ preventScroll: true });
       next?.scrollIntoView({ block: 'start' });
     }
     was.current = at;
+    byHand.current = false;
   }, [at]);
 
   return (
@@ -103,41 +162,67 @@ export function Steps({
           {problem}
         </p>
       )}
-      {step && (
-        <div className="panel" key={step.id} ref={question} tabIndex={-1}>
+      {only && step && (
+        <div className="panel" ref={question} tabIndex={-1}>
           {step.ask}
-          <button
-            className="quiet"
-            type="button"
-            onClick={() => {
-              if (only) return onClose();
-              setChanging(undefined);
-              if (!changing) setSkipped([...skipped, step.id]);
-            }}
-          >
-            {changing ? 'Leave it as it is' : 'Skip'}
+          <button className="quiet" type="button" onClick={onClose}>
+            Leave it as it is
           </button>
         </div>
       )}
-      {!only && rest.length > 0 && (
-        <fieldset className="choices">
-          <legend>You can also say</legend>
-          <div className="row">
-            {rest.map(({ id, fact, about = fact }) => (
-              <button key={id} className="chip" type="button" onClick={() => setChanging(id)}>
-                {about}
-              </button>
+      {!only &&
+        groups.map((group) => (
+          <Folded
+            key={group.title}
+            group={group}
+            open={isOpen(group.title)}
+            onToggle={(button) => {
+              stay(button);
+              byHand.current = true;
+              setChosen({ ...chosen, [group.title]: !isOpen(group.title) });
+              // The question already showing stays where it is.
+              if (asking || isOpen(group.title)) return;
+              setChanging(undefined);
+              setWithin(group.title);
+            }}
+          >
+            {group.steps.map((one) => (
+              <Fragment key={one.id}>
+                <button
+                  className="fact"
+                  type="button"
+                  aria-expanded={one.id === at}
+                  onClick={({ currentTarget }) => {
+                    stay(currentTarget);
+                    byHand.current = true;
+                    // Kept open, though the question may have been all that opened it.
+                    setChosen({ ...chosen, [group.title]: true });
+                    setWithin(one.id === at ? '' : group.title);
+                    setChanging(one.id === at ? undefined : one.id);
+                  }}
+                >
+                  <span>{one.known ? one.fact : (one.about ?? one.fact)}</span>
+                  {one.picture ||
+                    (one.known ? <strong>{sentence(one.known)}</strong> : <span>Add</span>)}
+                </button>
+                {one.id === at && (
+                  <div className="asked" ref={question} tabIndex={-1}>
+                    {one.ask}
+                    <button
+                      className="quiet"
+                      type="button"
+                      onClick={() => {
+                        moveOn(changing ? group.title : undefined);
+                        setSkipped([...skipped, one.id]);
+                      }}
+                    >
+                      {changing ? 'Leave it as it is' : 'Skip'}
+                    </button>
+                  </div>
+                )}
+              </Fragment>
             ))}
-          </div>
-        </fieldset>
-      )}
-      {steps
-        .filter(({ id, known }) => !only && id !== at && (known || skipped.includes(id)))
-        .map(({ id, fact, known, picture }) => (
-          <button key={id} className="fact" type="button" onClick={() => setChanging(id)}>
-            <span>{fact}</span>
-            {picture || <strong>{known ?? 'Not said yet'}</strong>}
-          </button>
+          </Folded>
         ))}
       {!only && (
         <>
@@ -148,6 +233,62 @@ export function Steps({
         </>
       )}
     </Sheet>
+  );
+}
+
+const list = (words: string[]) =>
+  [words.slice(0, -1).join(', '), words.at(-1)].filter(Boolean).join(' and ');
+const lower = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
+
+/** What is known, and what could be, in a few words. */
+function summary({ steps }: Group): string {
+  const known = steps
+    .map(({ fact, known, says }) => known && (says ?? `${fact} ${known}`))
+    .filter(Boolean)
+    .map((words) => `${words}.`);
+  const adds = steps
+    .filter((one) => !one.known)
+    .map(({ fact, about = fact, adds = lower(about) }) => adds);
+  return [...known, ...(adds.length > 0 ? [`You can add ${list(adds)}.`] : [])].join(' ');
+}
+
+/** A group, which says what is in it until it is opened. */
+function Folded({
+  group,
+  open,
+  onToggle,
+  children,
+}: {
+  group: Group;
+  open: boolean;
+  onToggle: (button: HTMLElement) => void;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <section className="group" aria-labelledby={id}>
+      <h3 className="group-head">
+        <button
+          className="group-top"
+          type="button"
+          aria-expanded={open}
+          aria-labelledby={id}
+          aria-describedby={`${id}-says`}
+          onClick={({ currentTarget }) => onToggle(currentTarget)}
+        >
+          <span className="group-name" id={id}>
+            {group.title}
+          </span>
+          <Glyph of="open" />
+          {!open && (
+            <span className="group-says" id={`${id}-says`}>
+              {summary(group)}
+            </span>
+          )}
+        </button>
+      </h3>
+      {open && <div className="group-in">{children}</div>}
+    </section>
   );
 }
 

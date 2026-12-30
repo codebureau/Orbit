@@ -10,7 +10,12 @@ import {
   type Routine,
   routineStanding,
 } from '../../shared/src/routines.ts';
-import { type Advice, duration, LONGEST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
+import {
+  type Advice,
+  duration,
+  LONGEST_LASTS_DAYS,
+  sentence,
+} from '../../shared/src/runningLow.ts';
 import { shopFor, supplierFact } from '../../shared/src/shops.ts';
 import { oneOffBy, standing, usually } from '../../shared/src/supply.ts';
 import { type Type, typeOf } from '../../shared/src/types.ts';
@@ -85,17 +90,28 @@ function Top({
   );
 }
 
-/** One Item. `questions` sit above the buttons; the likely next action comes first in `actions`. */
+/**
+ * One Item. `questions` sit above the buttons, and `lines` below them once it is opened: all that can be said
+ * from here. The likely next action comes first in `actions`.
+ */
 function Card({
   id,
   questions,
+  lines = [],
+  first,
+  hint,
   actions,
   last,
   setUp = false,
   ...props
 }: CardProps & {
   id: string;
-  questions: ReactNode;
+  questions?: ReactNode;
+  lines?: Asked[];
+  /** The line that begins open. */
+  first?: string;
+  /** What else can be said, but not yet. */
+  hint?: ReactNode;
   actions: ReactNode;
   /** Apart from the rest, at the end. */
   last?: ReactNode;
@@ -139,18 +155,28 @@ function Card({
       <Note name={name} note={note} />
       {unsent && <p className="unsent">Not sent yet</p>}
       {questions}
+      {open && (
+        <Asks
+          first={first}
+          all={[
+            ...lines,
+            ...(mayChange
+              ? [
+                  {
+                    id: 'note',
+                    fact: 'Note',
+                    known: noted ? 'Change' : undefined,
+                    spoken: `${noted ? 'Change the note' : 'Add a note'}: ${name}`,
+                    onGo: () => onEdit('note'),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      )}
+      {open && hint && <p>{hint}</p>}
       <div className="row">
         {actions}
-        {open && mayChange && (
-          <button
-            className="chip"
-            type="button"
-            aria-label={`${noted ? 'Change the note' : 'Add a note'}: ${name}`}
-            onClick={() => onEdit('note')}
-          >
-            {noted ? 'Change the note' : 'Add a note'}
-          </button>
-        )}
         {(mayChange || !setUp) && (
           <button
             className="quiet"
@@ -183,6 +209,9 @@ interface NeedingProps extends Common {
   onLeft: (days: number) => void;
   /** The same, for something a Routine uses. */
   onCount: ComponentProps<typeof CountAsk>['onCount'];
+  known: Known;
+  /** Something about the last order. */
+  onFact: (orderId: string, fact: SaidFact) => void;
   onOrdered: () => void;
   onGotIt: () => void;
 }
@@ -197,6 +226,8 @@ export function NeedingCard({
   onLead,
   onOrdered,
   onGotIt,
+  known,
+  onFact,
   ...common
 }: NeedingProps) {
   const mayChange = useMayChange();
@@ -206,24 +237,144 @@ export function NeedingCard({
   const counts = !service && Boolean(item.uses?.length);
   const [ordered, gotIt] = service ? ['Booked', 'Done'] : ['Ordered', 'Got it'];
   const shop = shopFor(item);
+  const lead = leadQuestion(item.kind);
+  const unsaid = mayChange && item.leadDays === null;
+  const { low } = item;
+  const [before] = item.past ?? [];
+  const from = before && factAsks(before, item.kind, known, (fact) => onFact(before.id, fact));
+  /** How long there is, one way or another. How long it takes follows, if nobody has said. */
+  const go = (done: (next?: string) => void) => done(unsaid ? 'lead' : undefined);
+  const lasts: Asked[] = [
+    ...(low
+      ? [
+          {
+            id: 'lasts',
+            fact: low.neededOn ? 'Needed by' : service ? 'It can wait' : 'It will last',
+            known: low.neededOn
+              ? dayName(low.neededOn, today)
+              : low.lastsDays === null
+                ? undefined
+                : sentence(duration(low.lastsDays)),
+            ask: (done: (next?: string) => void) => (
+              <LastsAsk
+                low={low}
+                service={service}
+                today={today}
+                onLasts={(days, on) => {
+                  go(done);
+                  onLasts(days, on);
+                }}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(!low && service
+      ? [
+          {
+            id: 'due',
+            fact: 'Due about',
+            known: dayName(item.advice.neededBy, today),
+            ask: (done: (next?: string) => void) => (
+              <DayAsk
+                label={DUE_LABEL}
+                from={today}
+                chosen={item.advice.neededBy}
+                onChoose={(day) => {
+                  go(done);
+                  onLeft(daysFrom(today, day));
+                }}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(counts
+      ? [
+          {
+            id: 'count',
+            fact: 'How many are left',
+            ask: (done: (next?: string) => void) => (
+              <CountAsk
+                item={item}
+                onCount={(change) => {
+                  go(done);
+                  onCount(change);
+                }}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(!low && !service && !counts
+      ? [
+          {
+            id: 'left',
+            fact: 'How much is left',
+            ask: (done: (next?: string) => void) => (
+              <Choices
+                label={LEFT_LABEL}
+                options={item.orderLasts ? leftChoices(item.orderLasts) : LASTS}
+                onChoose={(days) => {
+                  go(done);
+                  onLeft(days);
+                }}
+              />
+            ),
+          },
+        ]
+      : []),
+  ];
+  const lines: Asked[] = [
+    ...lasts,
+    ...(mayChange
+      ? [
+          {
+            id: 'lead',
+            fact: service ? 'Usually booked ahead' : 'Usually takes',
+            known:
+              item.leadDays === null
+                ? undefined
+                : local
+                  ? service
+                    ? 'You do it yourself'
+                    : 'You buy it locally'
+                  : sentence(duration(item.leadDays)),
+            ask: (done: (next?: string) => void) => (
+              <Choices
+                {...lead}
+                chosen={item.leadDays}
+                onChoose={(days) => {
+                  done();
+                  onLead(days);
+                }}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(from ?? []).map((one) => ({
+      ...one,
+      ...(one.id !== 'link' && { fact: `Last ${one.fact.toLowerCase()}` }),
+    })),
+  ];
   return (
     <Card
       id={item.id}
       type={typeOf(item)}
       name={item.name}
       headline={item.advice.headline}
-      detail={[item.advice.detail, usually(item), lastFrom(item)].filter(Boolean).join(' ')}
+      detail={[item.advice.detail, usually(item), !common.open && lastFrom(item)]
+        .filter(Boolean)
+        .join(' ')}
       note={item.note}
       noted={Boolean(item.note)}
       {...common}
       questions={
         <>
-          {open && item.low && (
-            <LastsAsk low={item.low} service={service} today={today} onLasts={onLasts} />
-          )}
           {mayChange &&
             open &&
-            item.low?.neededOn &&
+            low?.neededOn &&
             !item.regular &&
             !service &&
             !item.uses?.length && (
@@ -231,31 +382,19 @@ export function NeedingCard({
                 Is it for something regular?
               </Way>
             )}
-          {open && !item.low && service && (
-            <DayAsk
-              label={DUE_LABEL}
-              from={today}
-              chosen={item.advice.neededBy}
-              onChoose={(day) => onLeft(daysFrom(today, day))}
-            />
-          )}
-          {open && counts && <CountAsk item={item} onCount={onCount} />}
-          {open && !item.low && !service && !counts && (
-            <Choices
-              label={LEFT_LABEL}
-              options={item.orderLasts ? leftChoices(item.orderLasts) : LASTS}
-              onChoose={onLeft}
-            />
-          )}
-          {mayChange && (open || item.leadDays === null) && (
-            <Choices {...leadQuestion(item.kind)} chosen={item.leadDays} onChoose={onLead} />
-          )}
+          {unsaid && !open && <Choices {...lead} chosen={item.leadDays} onChoose={onLead} />}
           {shop && (
             <WayOut to={shop.link} hint={shop.name === shop.site ? undefined : shop.site}>
               {service ? 'Book with' : local ? 'Buy from' : 'Order from'} {shop.name}
             </WayOut>
           )}
         </>
+      }
+      lines={lines}
+      first={unsaid && low && low.lastsDays !== null ? 'lead' : lasts[0]?.id}
+      hint={
+        !before &&
+        `${service ? 'Who it is with' : 'Where it is from'} and what it cost are asked once you say ${ordered}.`
       }
       actions={
         <>
@@ -383,16 +522,55 @@ export function OneOffCard({
       noted={Boolean(item.note)}
       setUp
       {...common}
-      questions={
-        mayChange &&
-        open && (
-          <>
-            <ByAsk today={today} chosen={by ?? item.by ?? null} onChoose={onBy} />
-            {by && (
-              <Choices {...leadQuestion(item.kind)} chosen={item.leadDays} onChoose={onLead} />
-            )}
-          </>
-        )
+      first="by"
+      lines={
+        mayChange
+          ? [
+              {
+                id: 'by',
+                fact: 'Do it by',
+                known: by
+                  ? sentence(dayName(by, today))
+                  : item.by
+                    ? 'When you have time'
+                    : undefined,
+                ask: (done) => (
+                  <ByAsk
+                    today={today}
+                    chosen={by ?? item.by ?? null}
+                    onChoose={(value) => {
+                      done();
+                      onBy(value);
+                    }}
+                  />
+                ),
+              },
+              ...(by
+                ? [
+                    {
+                      id: 'lead',
+                      fact: 'Book it ahead',
+                      known:
+                        item.leadDays === null
+                          ? undefined
+                          : item.leadDays === 0
+                            ? 'You do it yourself'
+                            : sentence(duration(item.leadDays)),
+                      ask: (done: () => void) => (
+                        <Choices
+                          {...leadQuestion(item.kind)}
+                          chosen={item.leadDays}
+                          onChoose={(days) => {
+                            done();
+                            onLead(days);
+                          }}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
+            ]
+          : []
       }
       actions={
         <>
@@ -430,21 +608,28 @@ interface ComingProps extends Common {
 }
 
 /**
- * What to ask about an order without its card being opened, the first only. How long it takes and the
+ * What to ask about an order without its card being opened, one at a time. How long it takes and the
  * day of a booking matter whenever they are missing. The rest is asked once, while it is fresh.
  */
 export function toAsk(
   { order, kind, leadDays }: ComingItem,
   { fresh, mayChange, skipped }: { fresh: boolean; mayChange: boolean; skipped: string[] },
-): string | undefined {
+): string[] {
   const service = kind === 'service';
   return [
     service && !order.expectedOn && 'day',
     fresh && !order.supplier && 'from',
     fresh && typeof order.price !== 'number' && 'cost',
     mayChange && !service && leadDays === null && !order.expectedOn && 'lead',
-  ].find((one): one is string => Boolean(one) && !skipped.includes(`${order.id} ${one}`));
+  ].filter((one): one is string => Boolean(one) && !skipped.includes(`${order.id} ${one}`));
 }
+
+/** So it is plain that there is more, and what. */
+const NEXT: Record<string, string> = {
+  from: 'where it is from',
+  cost: 'what it cost',
+  lead: 'how long it usually takes',
+};
 
 export function ComingCard({
   item,
@@ -508,7 +693,7 @@ export function ComingCard({
     ...factAsks(item.order, item.kind, known, onFact, onEmail),
     ...(service || !mayChange ? [] : [takes]),
   ];
-  const question = open || asking ? undefined : toAsk(item, { fresh, mayChange, skipped });
+  const [question, next] = open || asking ? [] : toAsk(item, { fresh, mayChange, skipped });
   const nothing = () => {};
   const when = (
     <Choices
@@ -518,7 +703,7 @@ export function ComingCard({
     />
   );
   const questions: Record<string, () => ReactNode> = {
-    day: () => day.ask(nothing),
+    day: () => day.ask?.(nothing),
     from: () => (
       <FromAsk
         service={service}
@@ -536,7 +721,7 @@ export function ComingCard({
         onSame={() => onSkip('cost')}
       />
     ),
-    lead: () => takes.ask(nothing),
+    lead: () => takes.ask?.(nothing),
   };
 
   // The button just used has gone, so carry on from the next question. Only in the card it was in, or the
@@ -582,12 +767,13 @@ export function ComingCard({
                 >
                   Skip
                 </button>
+                {next && <p>Next: {NEXT[next]}</p>}
               </Fragment>
             )}
           </div>
-          {open && <Asks all={asks} />}
         </>
       }
+      lines={asks}
       last={
         <>
           {/* Below, so the button that asks it stays where it is. */}
