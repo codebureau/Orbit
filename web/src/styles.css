@@ -1046,6 +1046,7 @@ a.way {
   background: var(--paper);
 }
 
+.several .chip[aria-pressed="false"],
 .sort .row .chip[aria-pressed="false"] {
   border: 1.5px dashed var(--ring);
   background: none;

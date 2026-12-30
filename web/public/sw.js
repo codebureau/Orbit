@@ -69,7 +69,9 @@ async function show(push, problem) {
   await self.registration.showNotification(push.title, {
     body: problem ? `${problem}\n${push.body}` : push.body,
     tag: push.tag,
-    renotify: !repeat,
+    // Asking for both is refused.
+    renotify: !repeat && !push.silent,
+    silent: push.silent === true,
     icon: '/icon-192.png',
     data: push,
     actions: [

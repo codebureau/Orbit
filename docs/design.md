@@ -117,7 +117,7 @@ whatever has no home. It leads to who else is here, and to Settings.
 
 How Orbit is, whoever is signed in: light or dark, whether it is backed up, and its version. A preference
 goes here only if no good default would do, and where it is used is not a better place for it. Each says
-whether it is for this device. Closing it goes back to the panel behind someone's name.
+whether it is for this device. Several that are only on or off are one question, each with a button. Closing it goes back to the panel behind someone's name.
 
 ## Always
 

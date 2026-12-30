@@ -122,8 +122,9 @@ export function acceptInvitation(
       );
     }
     db.prepare(
-      'INSERT INTO household_person (household_id, person_id, can_change) VALUES (?, ?, ?)',
-    ).run(householdId, personId, Number(invitation.can_change));
+      `INSERT INTO household_person (household_id, person_id, can_change, watching_since)
+       VALUES (?, ?, ?, ?)`,
+    ).run(householdId, personId, Number(invitation.can_change), now.toISOString());
     db.prepare('UPDATE invitation SET person_id = ?, back = ? WHERE id = ?').run(
       personId,
       back ? 1 : 0,
@@ -151,7 +152,8 @@ export function signedIn(db: Db, token: string): { person: Person; deviceId: str
 export function householdsOf(db: Db, personId: string): Household[] {
   return db
     .prepare(
-      `SELECT household.id, household.name, household.time_zone, can_change, hears_others,
+      `SELECT household.id, household.name, household.time_zone, can_change,
+         hears_others, hears_given, hears_dealt,
          (SELECT count(*) FROM household_person AS other WHERE other.household_id = household.id) AS here
        FROM household
        JOIN household_person ON household_person.household_id = household.id
@@ -163,6 +165,10 @@ export function householdsOf(db: Db, personId: string): Household[] {
       name: String(row.name),
       timeZone: String(row.time_zone),
       canChange: row.can_change === 1,
-      ...(Number(row.here) > 1 && { hearsOthers: row.hears_others === 1 }),
+      ...(Number(row.here) > 1 && {
+        hearsOthers: row.hears_others === 1,
+        hearsGiven: row.hears_given === 1,
+        hearsDealt: row.hears_dealt === 1,
+      }),
     }));
 }

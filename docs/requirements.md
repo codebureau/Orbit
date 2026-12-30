@@ -161,7 +161,10 @@ built around that moment.
 - Then quiet: overdue shows in the app only.
 - Times are per Person and follow the Household's time zone, including daylight saving.
 - A Routine is in that day's summary, or has a reminder at its own time if someone chose one. Once it is
-  done or its Cut-off passes, something silent takes that reminder's place (ADR-0007).
+  done or its Cut-off passes, something silent takes that reminder's place (ADR-0007), and says who did it.
+- What someone else gives a Person, and what they deal with that was needing them, is told two minutes
+  later unless it is undone (ADR-0011): "Sam gave you Window clean", "Sam got Cat litter and Tea". The second
+  makes no sound. Each Person can turn either off in Settings.
 - Ordered, Done and Remind me later can be tapped on the notification.
 
 ### History

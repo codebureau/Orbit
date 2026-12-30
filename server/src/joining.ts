@@ -91,6 +91,10 @@ function leave(db: Db, householdId: string, personId: string, now: Date): void {
     `DELETE FROM reminder_device WHERE reminder_id IN
        (SELECT id FROM reminder WHERE household_id = ? AND person_id = ?)`,
   ).run(householdId, personId);
+  db.prepare('DELETE FROM watched WHERE household_id = ? AND person_id = ?').run(
+    householdId,
+    personId,
+  );
   db.prepare('UPDATE routine SET assigned = NULL WHERE household_id = ? AND assigned = ?').run(
     householdId,
     personId,
@@ -233,19 +237,21 @@ export function registerJoining(
     },
   );
 
-  /** Whether whoever asks gets the Last-day nudge for what is Assigned to someone else. */
-  app.put<{ Body: { value: boolean } }>(
-    `${base}/hears-others`,
-    { config: USE, schema: body({ value: { type: 'boolean' } }) },
-    (request, reply) => {
-      const { person, household } = acting(request);
-      const { value } = request.body;
-      db.prepare(
-        'UPDATE household_person SET hears_others = ? WHERE household_id = ? AND person_id = ?',
-      ).run(Number(value), household.id, person.id);
-      return reply.send({ value });
-    },
-  );
+  // What whoever asks is told of other people's jobs, of what is given to them, and of what is dealt with.
+  for (const what of ['others', 'given', 'dealt'] as const) {
+    app.put<{ Body: { value: boolean } }>(
+      `${base}/hears-${what}`,
+      { config: USE, schema: body({ value: { type: 'boolean' } }) },
+      (request, reply) => {
+        const { person, household } = acting(request);
+        const { value } = request.body;
+        db.prepare(
+          `UPDATE household_person SET hears_${what} = ? WHERE household_id = ? AND person_id = ?`,
+        ).run(Number(value), household.id, person.id);
+        return reply.send({ value });
+      },
+    );
+  }
 
   /**
    * Leaving, or being removed by someone who can invite people. Doing it twice is the same as once. Someone

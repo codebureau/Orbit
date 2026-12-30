@@ -23,6 +23,9 @@ export interface Household {
    * else is here.
    */
   hearsOthers?: boolean;
+  /** Whether they are told when someone else gives them something, and deals with something. As above. */
+  hearsGiven?: boolean;
+  hearsDealt?: boolean;
 }
 
 export type Session =

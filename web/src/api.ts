@@ -131,9 +131,9 @@ export const setCanInvite = (asking: Asking, id: string, value: boolean) =>
   people<People>(asking, `/people/${id}/can-invite`, 'PUT', { value });
 export const setCanChange = (asking: Asking, id: string, value: boolean) =>
   people<People>(asking, `/people/${id}/can-change`, 'PUT', { value });
-/** Whether to be nudged on the last day for what someone else is doing. */
-export const setHearsOthers = (asking: Asking, value: boolean) =>
-  people<{ value: boolean }>(asking, '/hears-others', 'PUT', { value });
+/** What to be told about other people: see `Household`. */
+export const setHears = (asking: Asking, what: 'others' | 'given' | 'dealt', value: boolean) =>
+  people<{ value: boolean }>(asking, `/hears-${what}`, 'PUT', { value });
 /** Nothing is answered to someone who has just left. They can first share what only they saw. */
 export const removePerson = (asking: Asking, id: string, share: string[] = []) =>
   people<People | undefined>(

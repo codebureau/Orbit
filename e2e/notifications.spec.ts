@@ -115,6 +115,14 @@ async function theWorker(page: Page) {
           earlier,
         },
       ),
+    quietly: (title: string, tag: string) =>
+      worker.evaluate(
+        (data) => {
+          const self = globalThis as unknown as Worker;
+          self.dispatchEvent(new self.PushEvent('push', { data }));
+        },
+        JSON.stringify({ title, body: '', tag, silent: true }),
+      ),
     replace: (earlier?: string) =>
       worker.evaluate((earlier) => {
         const self = globalThis as unknown as Worker;
@@ -231,6 +239,22 @@ test('the phone shows what it is sent, and only a reminder can be put off', asyn
   ]);
   await push('This was a test', 'test');
   await expect.poll(async () => (await shown())[1]).toMatchObject({ actions: [], result: 'shown' });
+});
+
+test('what needs nothing doing makes no sound, and can’t be put off', async ({ page }) => {
+  const { quietly, shown } = await theWorker(page);
+  await quietly('Sam got Tea', 'dealt one');
+  await expect.poll(shown).toEqual([
+    {
+      title: 'Sam got Tea',
+      body: '',
+      tag: 'dealt one',
+      actions: [],
+      renotify: false,
+      silent: true,
+      result: 'shown',
+    },
+  ]);
 });
 
 test('only the same reminder sent twice is quiet', async ({ page }) => {

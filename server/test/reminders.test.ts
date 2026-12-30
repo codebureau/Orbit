@@ -554,7 +554,7 @@ test('Done on it records who did it, and takes it off everyone else’s phone', 
   ).toEqual([{ on_date: '2026-03-05', done_by: 'sam' }]);
   // The phone it was pressed on says it has gone from there.
   await call('POST', `/api/reminders/${sams?.push.reminderId}/gone`, undefined, samPhone);
-  expect(await at('2026-03-04', '19:05')).toEqual(['phone: Bins: done']);
+  expect(await at('2026-03-04', '19:05')).toEqual(['phone: Bins: done by Sam']);
   expect(await at('2026-03-05', '10:00')).toEqual([]);
 });
 

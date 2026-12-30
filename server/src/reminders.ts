@@ -3,6 +3,7 @@ import type { Everything } from '../../shared/src/api.ts';
 import { assignedTo, someoneElse, turnDays } from '../../shared/src/assigned.ts';
 import { type Clock, clockIn, todayIn } from '../../shared/src/dates.ts';
 import { askArrived } from '../../shared/src/onItsWay.ts';
+import { NEWS_MS } from '../../shared/src/others.ts';
 import {
   cutOffAt,
   dueNow,
@@ -25,6 +26,7 @@ import {
 import { isOver, occurrences, type Routine } from '../../shared/src/routines.ts';
 import { type Db, transaction } from './db.ts';
 import { everythingOf } from './itemsOf.ts';
+import { type About, type FromOthers, fromOthers, lately, watchOthers } from './others.ts';
 import type { Push, Send } from './push.ts';
 import { routinesOf } from './routinesOf.ts';
 import type { Home } from './seen.ts';
@@ -47,10 +49,13 @@ const CLEAR_KEEP_SECONDS = 24 * 60 * 60;
 export function planReminders(db: Db, now: Date): void {
   const everyone = db
     .prepare(
-      `SELECT person_id, household_id, hears_others, time_zone FROM household_person
+      `SELECT person_id, household_id, hears_others, hears_given, hears_dealt, time_zone
+       FROM household_person
        JOIN household ON household.id = household_id`,
     )
     .all();
+  /** By Household, as it is the same for everyone in it. */
+  const done = new Map<string, ReturnType<typeof lately>>();
   for (const row of everyone) {
     const [person, household, zone] = [row.person_id, row.household_id, row.time_zone].map(String);
     if (!person || !household || !zone) continue;
@@ -82,13 +87,39 @@ export function planReminders(db: Db, now: Date): void {
         }
       });
     }
-    planRoutines(db, person, { id: household, timeZone: zone, viewer: person }, now);
+    const home = { id: household, timeZone: zone, viewer: person };
+    const all = everythingOf(db, home, now);
+    planRoutines(db, person, home, all, now);
+    const acts = done.get(household) ?? lately(db, household, now);
+    done.set(household, acts);
+    watchOthers(db, home, all, acts, now, (kind, by, at, about) => {
+      const hears = kind === 'given' ? row.hears_given : row.hears_dealt;
+      if (hears === 1) addFromOthers(db, home, kind, by, at, about, now);
+    });
+  }
+}
+
+function addFromOthers(
+  db: Db,
+  { id: household, viewer: person }: Home,
+  kind: FromOthers,
+  by: string,
+  at: string,
+  about: About[],
+  now: Date,
+): void {
+  const expires = new Date(Date.parse(at) + NEWS_MS);
+  const id = addReminder(db, { person, household, kind, by, due: now, expires });
+  for (const { itemId, routineId, on, key } of about) {
+    db.prepare(
+      `INSERT INTO reminder_about (reminder_id, item_id, routine_id, on_date, act)
+       VALUES (?, ?, ?, ?, ?)`,
+    ).run(id, itemId, routineId, on, key);
   }
 }
 
 /** At the times chosen for Routines. Everyone is told if it is Assigned to nobody, as anyone might do it. */
-function planRoutines(db: Db, person: string, household: Home, now: Date): void {
-  const all = everythingOf(db, household, now);
+function planRoutines(db: Db, person: string, household: Home, all: Everything, now: Date): void {
   for (const routine of all.routines) {
     planLate(db, person, household, routine, all, now);
     for (const { on, due, expires } of ownReminders(routine, household.timeZone, now)) {
@@ -206,6 +237,8 @@ interface NewReminder {
   routineId?: string | null;
   /** The day a Routine's is for. */
   on?: string | null;
+  /** Who did what it tells of. */
+  by?: string;
   due: Date;
   expires: Date;
   askedFor?: boolean;
@@ -213,11 +246,11 @@ interface NewReminder {
 
 /** For the phones that have notifications on now. One turned on later waits for the next. */
 function addReminder(db: Db, reminder: NewReminder): string {
-  const { person, household, kind, itemId, routineId, on, due, expires, askedFor } = reminder;
+  const { person, household, kind, itemId, routineId, on, by, due, expires, askedFor } = reminder;
   const id = randomUUID();
   db.prepare(
-    `INSERT INTO reminder (id, person_id, household_id, kind, item_id, routine_id, on_date, due_at, expires_at, asked_for)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO reminder (id, person_id, household_id, kind, item_id, routine_id, on_date, due_at, expires_at, asked_for, about_person)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     person,
@@ -229,6 +262,7 @@ function addReminder(db: Db, reminder: NewReminder): string {
     due.toISOString(),
     expires.toISOString(),
     Number(askedFor ?? false),
+    by ?? null,
   );
   db.prepare(
     `INSERT INTO reminder_device (reminder_id, device_id)
@@ -286,6 +320,8 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
         routine: () =>
           routine && !lateToo ? aboutRoutine(row, person, routine, time, all) : undefined,
         late: () => routine && aboutRoutine(row, person, routine, time, all),
+        given: () => sayFromOthers(db, row, 'given', all, household, now),
+        dealt: () => sayFromOthers(db, row, 'dealt', all, household, now),
       }[row.kind as ReminderKind]();
       const [reminderId, deviceId] = [String(row.id), String(row.device_id)];
       let showing = false;
@@ -298,7 +334,9 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
             title: message.title,
             body: message.body,
             tag: tagOf(row),
-            reminderId,
+            // One that tells of what others did can't be put off.
+            ...(row.about_person === null && { reminderId }),
+            ...(row.kind === 'dealt' && { silent: true as const }),
             ...buttons(message, household.id, String(row.person_id)),
           },
           keep,
@@ -327,6 +365,52 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
 }
 
 type Row = Record<string, unknown>;
+
+/** What others did, as one of this Person's devices is told of it. */
+function sayFromOthers(
+  db: Db,
+  row: Row,
+  kind: FromOthers,
+  all: Everything,
+  home: Home,
+  now: Date,
+): Message | undefined {
+  const about = db
+    .prepare('SELECT * FROM reminder_about WHERE reminder_id = ? ORDER BY rowid')
+    .all(String(row.id))
+    .map((one) => ({
+      itemId: one.item_id === null ? null : String(one.item_id),
+      routineId: one.routine_id === null ? null : String(one.routine_id),
+      on: String(one.on_date),
+      key: String(one.act),
+    }));
+  // Its reminder is replaced by one that says so, or is about to be.
+  const replaced = db.prepare(
+    `SELECT 1 FROM reminder JOIN reminder_device ON reminder_id = reminder.id
+     WHERE person_id = ? AND device_id = ? AND routine_id = ? AND on_date = ?
+       AND sent_at IS NOT NULL AND (gone_at IS NULL OR EXISTS (
+         SELECT 1 FROM routine_done WHERE routine_done.id = told_done AND undone_at IS NULL))`,
+  );
+  // That is enough to know it is theirs, even if it is only now being sent.
+  const reminded = db.prepare(
+    `SELECT 1 FROM reminder JOIN reminder_device ON reminder_id = reminder.id
+     WHERE person_id = ? AND device_id = ? AND coalesce(item_id, routine_id) = ? AND due_at > ?
+       AND about_person IS NULL AND due_at <= ? AND (sent_at IS NULL OR gone_at IS NOT sent_at)`,
+  );
+  const [person, device] = [home.viewer, String(row.device_id)];
+  return fromOthers(
+    db,
+    kind,
+    String(row.about_person),
+    about,
+    all,
+    home,
+    now,
+    ({ routineId, on }) => Boolean(routineId && replaced.get(person, device, routineId, on)),
+    ({ itemId, routineId }, since) =>
+      reminded.get(person, device, itemId ?? routineId, since, now.toISOString()) !== undefined,
+  );
+}
 
 /** The Household as whoever a reminder is for sees it. */
 const homeOf = (row: Row): Home => ({
@@ -399,7 +483,10 @@ const phoneOf = (row: Row) => ({
 });
 /** One about a Routine takes the place of the last, whichever kind it is. */
 const tagOf = (row: Row) =>
-  `${row.kind === 'late' ? 'routine' : row.kind} ${row.item_id ?? row.routine_id ?? row.household_id}`;
+  // Each about what others did is about something else.
+  row.about_person
+    ? `${row.kind} ${row.id}`
+    : `${row.kind === 'late' ? 'routine' : row.kind} ${row.item_id ?? row.routine_id ?? row.household_id}`;
 
 /** What the phone sends for each. The ids are made here, so trying again records it once. */
 function buttons(
@@ -482,8 +569,10 @@ export async function clearReminders(db: Db, clock: () => Date, send: Send): Pro
         (row.kind === 'routine' ||
           saidWho(db, routine, String(row.on_date)) > String(row.due_at)) &&
         someoneElse(routine, all, String(row.person_id), String(row.on_date));
+      const time = clockIn(household.timeZone, now);
+      const by = routine && whoElseDid(db, routine.id, String(row.on_date), household.viewer);
       const message = routine
-        ? (noLongerNeeded(routine, String(row.on_date), clockIn(household.timeZone, now)) ??
+        ? (noLongerNeeded(routine, String(row.on_date), time, by && String(by.name)) ??
           (other && takenOn(routine.name, other.name)))
         : // Not by name if they can't see it now, as it may have a new one.
           notDue(row.only_for === null || row.only_for === row.person_id ? String(row.name) : '');
@@ -494,7 +583,7 @@ export async function clearReminders(db: Db, clock: () => Date, send: Send): Pro
       const since =
         now.getTime() -
         Date.parse(lastChanged(db, String(row.routine_id), routine, String(row.on_date)));
-      if (since < UNDO_MS && !(routine && isOver(routine, on, clockIn(household.timeZone, now)))) {
+      if (since < UNDO_MS && !(routine && isOver(routine, on, time))) {
         return;
       }
       if (swapped) {
@@ -507,9 +596,25 @@ export async function clearReminders(db: Db, clock: () => Date, send: Send): Pro
       if (outcome === 'failed') return;
       if (outcome === 'gone') forgetPhone(db, device, String(row.endpoint));
       isGone(db, String(row.id), device, now);
+      if (by) {
+        db.prepare(
+          'UPDATE reminder_device SET told_done = ? WHERE reminder_id = ? AND device_id = ?',
+        ).run(String(by.id), String(row.id), device);
+      }
       if (other) undecide(db, row);
     }),
   );
+}
+
+/** The latest to have done it, and who, unless this Person did too. */
+function whoElseDid(db: Db, routineId: string, on: string, personId: string): Row | undefined {
+  const did = db
+    .prepare(
+      `SELECT routine_done.id, done_by, name FROM routine_done JOIN person ON person.id = done_by
+       WHERE routine_id = ? AND on_date = ? AND undone_at IS NULL ORDER BY done_at DESC, routine_done.id DESC`,
+    )
+    .all(routineId, on);
+  return did.some(({ done_by }) => done_by === personId) ? undefined : did[0];
 }
 
 /** Other parts are due than it says. The same reminder again, so the phone replaces it silently. */

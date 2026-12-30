@@ -171,6 +171,8 @@ test('someone who can only use things is refused everything not known to be usin
     'POST /items/:itemId/supply',
     'POST /routines/:routineId/done',
     'PUT /fixes/:fixId',
+    'PUT /hears-dealt',
+    'PUT /hears-given',
     'PUT /hears-others',
     'PUT /held-up/:heldId/why',
     'PUT /orders/:orderId/arrived',
