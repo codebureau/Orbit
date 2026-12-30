@@ -611,6 +611,58 @@ test('taken on after everyone was told, the others see that, and hear if it come
   expect(await at('2026-03-04', '21:14')).toEqual([]);
 });
 
+test('given back soon after everyone was told, it still reminds them', async () => {
+  const id = await told();
+  await at('2026-03-04', '19:00');
+  await at('2026-03-04', '21:00');
+  clock = sydney('2026-03-04', '21:02');
+  await assign(id, ids.alex);
+  expect(await at('2026-03-04', '21:03')).toEqual(['sam: Bins: Alex is doing this']);
+  clock = sydney('2026-03-04', '21:05');
+  await assign(id, ids.sam);
+  expect(await at('2026-03-04', '21:06')).toEqual([
+    'alex: Bins: Sam is doing this',
+    'sam: Bins: tomorrow',
+  ]);
+  expect(await at('2026-03-04', '21:07')).toEqual([]);
+  // The same for someone who wasn't told, as they don't want to hear of others'.
+  const other = await told('Compost');
+  await ok('PUT', '/hears-others', alex, { value: false });
+  await at('2026-03-11', '19:00');
+  await at('2026-03-11', '21:00');
+  clock = sydney('2026-03-11', '21:05');
+  await assign(other, ids.alex, sam);
+  expect(await at('2026-03-11', '21:06')).toContain('alex: Compost: tomorrow');
+});
+
+test('a reminder moved to after everyone was told still comes', async () => {
+  for (const [name, daysBefore, time, day, says] of [
+    ['Bins', 1, '22:00', '2026-03-04', 'tomorrow'],
+    ['Compost', 0, '07:00', '2026-03-05', 'today'],
+  ] as const) {
+    clock = sydney('2026-03-02', '07:00');
+    const id = await told(name);
+    await at('2026-03-04', '19:00');
+    await at('2026-03-04', '21:00');
+    clock = sydney('2026-03-04', '21:05');
+    await ok('PUT', `/routines/${id}/reminder`, alex, { daysBefore, at: time, ago: 0 });
+    expect(await at('2026-03-04', '21:06')).toEqual([]);
+    const came = (await at(day, time)).filter((one) => one.includes(name));
+    expect(came).toEqual([`sam: ${name}: ${says}`]);
+    await ok('POST', `/routines/${id}/done`, alex, { id: uuid(), on: '2026-03-05', ago: 0 });
+  }
+});
+
+test('it does even if they put off hearing that it isn’t done', async () => {
+  const id = await told();
+  await at('2026-03-04', '19:00');
+  await at('2026-03-04', '21:00');
+  const { reminderId } = sent.findLast(({ to }) => to === 'sam')?.push ?? {};
+  expect((await call('POST', `/api/reminders/${reminderId}/later`, sam)).statusCode).toBe(204);
+  await ok('PUT', `/routines/${id}/reminder`, alex, { daysBefore: 1, at: '22:00', ago: 0 });
+  expect(await at('2026-03-04', '22:00')).toEqual(['sam: Bins: tomorrow']);
+});
+
 test('a time that no longer comes in between says nothing', async () => {
   const id = await bins();
   await assign(id, ids.sam);

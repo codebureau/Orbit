@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { BackupState, Household, Item, Person } from '../../shared/src/api.ts';
-import { justOnce, someoneElse, turnOf, usuallyFor } from '../../shared/src/assigned.ts';
+import { justOnce, sayTurn, someoneElse, usuallyFor } from '../../shared/src/assigned.ts';
 import type { Change, SaidOrder } from '../../shared/src/changes.ts';
 import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { verb } from '../../shared/src/heldUp.ts';
@@ -462,25 +462,31 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   /** What says so, and what takes it back. Every time is said of all that is one need with it. */
   function assigning(thing: Item | Routine, { value, once }: Assigning) {
     const on = onFor(thing);
-    const was = justOnce(thing, on) ?? null;
-    const saysOnce = (given: string | null): Doing[] =>
-      'parts' in thing
-        ? on
-          ? [{ kind: 'turn', routineId: thing.id, on: turnOf(thing, on), value: given }]
-          : []
-        : [{ kind: 'answer', itemId: thing.id, question: 'assignedOnce', value: given }];
-    if (once) return { said: saysOnce(value), back: saysOnce(was) };
+    const saysOnce = (given: string | null): { said: Doing[]; back: Doing[] } => {
+      if ('parts' in thing) {
+        const turns = on ? sayTurn(thing, on, given) : { said: [], back: [] };
+        const says = (one: { on: string; value: string | null }): Doing => ({
+          kind: 'turn',
+          routineId: thing.id,
+          ...one,
+        });
+        return { said: turns.said.map(says), back: turns.back.map(says) };
+      }
+      const says = (one: string | null): Doing[] => [
+        { kind: 'answer', itemId: thing.id, question: 'assignedOnce', value: one },
+      ];
+      return { said: says(given), back: says(justOnce(thing) ?? null) };
+    };
+    if (once) return saysOnce(value);
+    const usual = justOnce(thing, on) === undefined ? { said: [], back: [] } : saysOnce(null);
     const says = (one: Item | Routine, given: string | null): Doing =>
       'parts' in one
         ? { kind: 'assigned', routineId: one.id, value: given }
         : { kind: 'answer', itemId: one.id, question: 'assigned', value: given };
     const those = sharing(thing, all);
     return {
-      said: [...(was === null ? [] : saysOnce(null)), ...those.map((one) => says(one, value))],
-      back: [
-        ...(was === null ? [] : saysOnce(was)),
-        ...those.map((one) => says(one, one.assigned ?? null)),
-      ],
+      said: [...usual.said, ...those.map((one) => says(one, value))],
+      back: [...usual.back, ...those.map((one) => says(one, one.assigned ?? null))],
     };
   }
 

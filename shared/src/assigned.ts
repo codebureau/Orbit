@@ -29,6 +29,24 @@ export function turnOf(routine: Routine, on: DateOnly): DateOnly {
 }
 
 /**
+ * What to say of which days, so that it is this Person's just this once, and what takes that back. As
+ * usual is said of both days when two are joined, or the other's would show instead.
+ */
+export function sayTurn(routine: Routine, on: DateOnly, value: string | null) {
+  const known = turnDays(routine, on).flatMap(
+    (day) => routine.turns?.filter((one) => one.on === day) ?? [],
+  );
+  const days = value === null ? known.map((one) => one.on) : [turnOf(routine, on)];
+  return {
+    said: days.map((day) => ({ on: day, value })),
+    back: days.map((day) => ({
+      on: day,
+      value: known.find((one) => one.on === day)?.assigned ?? null,
+    })),
+  };
+}
+
+/**
  * Whose it is just this once, if someone said: an Item's until it is next got, and a Routine's for the
  * time it comes round on that day.
  */

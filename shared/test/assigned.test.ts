@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Everything, Item } from '../src/api.ts';
-import { assignedTo, justOnce, someoneElse, turnOf } from '../src/assigned.ts';
+import { assignedTo, justOnce, sayTurn, someoneElse, turnOf } from '../src/assigned.ts';
 import { lateReminders, untimely } from '../src/reminders.ts';
 import { newRoutine, type Routine } from '../src/routines.ts';
 
@@ -91,6 +91,21 @@ test('a Routine just this once is only for that time, wherever it is moved', () 
   expect(on('2026-03-26', together)).toBe('Sam');
   const own = { ...together, turns: [...(one.turns ?? []), { on: '2026-03-19', assigned: '' }] };
   expect(on('2026-03-19', own)).toBeUndefined();
+  // As usual is said of both, or the other's would show.
+  expect(sayTurn(own, '2026-03-19', null)).toEqual({
+    said: [
+      { on: '2026-03-19', value: null },
+      { on: '2026-03-12', value: null },
+    ],
+    back: [
+      { on: '2026-03-19', value: '' },
+      { on: '2026-03-12', value: 'a' },
+    ],
+  });
+  expect(sayTurn(bins(), '2026-03-12', 's')).toEqual({
+    said: [{ on: '2026-03-12', value: 's' }],
+    back: [{ on: '2026-03-12', value: null }],
+  });
 });
 
 test('everyone can only be told after its first reminder and before its Cut-off', () => {

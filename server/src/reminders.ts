@@ -100,7 +100,7 @@ function planRoutines(
       if (lastSetUp(db, routine.id) > due.toISOString()) continue;
       // Not decided, as it may yet be theirs today.
       if (someoneElse(routine, all, person, on)) continue;
-      if (toldLate(db, person, routine.id, on)) continue;
+      if (toldLate(db, person, routine.id, on, due)) continue;
       transaction(db, () => {
         // Even if it is done, so undoing that later doesn't set it off. A new time is a new decision.
         const { at, daysBefore } = routine.remind ?? {};
@@ -150,17 +150,21 @@ function planLate(
   }
 }
 
-/** Whether they have been told, or are about to be, that it still isn't done. That is enough. */
-const toldLate = (db: Db, person: string, routineId: string, on: string): boolean =>
+/**
+ * Whether they have been told since then, or are about to be, that it still isn't done. That is enough,
+ * unless its reminder is for later.
+ */
+const toldLate = (db: Db, person: string, routineId: string, on: string, due: Date): boolean =>
   db
     .prepare(
       `SELECT 1 FROM reminder JOIN reminder_device ON reminder_id = reminder.id
        WHERE person_id = ?1 AND routine_id = ?2 AND on_date = ?3 AND reminder.kind = 'late'
+         AND asked_for = 0 AND due_at >= ?4
          AND (gone_at IS NULL OR gone_at <> sent_at)
          AND EXISTS (SELECT 1 FROM reminder_day WHERE person_id = ?1 AND day = ?3
            AND kind LIKE 'late ' || ?2 || ' %')`,
     )
-    .get(person, routineId, on) !== undefined;
+    .get(person, routineId, on, due.toISOString()) !== undefined;
 
 const toldSetAt = (db: Db, routineId: string) =>
   String(db.prepare('SELECT tell_set_at AS at FROM routine WHERE id = ?').get(routineId)?.at ?? '');
@@ -328,7 +332,7 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
 
 type Row = Record<string, unknown>;
 
-/** Whether the same device is told at about the same time that it still isn't done. */
+/** Whether the same device shows, or is about to, what was said at about the same time: that it still isn't done. */
 function lateWaits(db: Db, row: Row, now: Date): boolean {
   const from = new Date(Date.parse(String(row.due_at)) - TOGETHER_MS).toISOString();
   return (
@@ -336,7 +340,7 @@ function lateWaits(db: Db, row: Row, now: Date): boolean {
       .prepare(
         `SELECT 1 FROM reminder JOIN reminder_device ON reminder_id = reminder.id
          WHERE kind = 'late' AND person_id = ? AND routine_id = ? AND on_date = ? AND device_id = ?
-           AND due_at BETWEEN ? AND ?`,
+           AND gone_at IS NULL AND due_at BETWEEN ? AND ?`,
       )
       .get(
         String(row.person_id),
