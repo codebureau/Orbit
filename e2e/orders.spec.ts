@@ -86,7 +86,7 @@ test('when it is late to be recorded, Orbit asks which day rather than assuming'
 test('it says so if someone else had already ordered it', async ({ page, browser }, info) => {
   const context = await browser.newContext({
     baseURL: info.project.use.baseURL,
-    storageState: 'test-results/.signed-in.json',
+    storageState: info.project.use.storageState,
     serviceWorkers: 'block',
   });
   const other = await context.newPage();

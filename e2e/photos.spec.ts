@@ -214,7 +214,7 @@ test('with no connection it still shows, and a new one waits to be sent', async 
   await expect(page.getByText('Can’t reach Orbit')).toBeHidden({ timeout: 8000 });
   const other = await browser.newContext({
     baseURL: info.project.use.baseURL,
-    storageState: 'test-results/.signed-in.json',
+    storageState: info.project.use.storageState,
   });
   const laptop = await other.newPage();
   await laptop.goto('/');

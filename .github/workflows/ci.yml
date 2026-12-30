@@ -27,8 +27,13 @@ jobs:
       - run: npm run lint
       - run: npm test
 
-  browser:
+  browser-part:
     runs-on: ubuntu-latest
+    strategy:
+      # Everything that is wrong shows at once, rather than only the first.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6] # Those in playwright.config.ts.
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -38,14 +43,24 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run build
-      - run: npm run e2e
+      - run: npx playwright test
+        env:
+          ORBIT_E2E_PART: ${{ matrix.part }}
       # What each failed test did and saw. It is only ever the invented household.
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: failed-browser-tests
-          path: test-results/*/
+          name: failed-browser-tests-${{ matrix.part }}
+          path: test-results/*/*/
           retention-days: 7
+
+  # One answer for all the parts, so what has to pass before merging needn't know how many there are.
+  browser:
+    if: always()
+    needs: browser-part
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.browser-part.result }}" = success
 
   image:
     runs-on: ubuntu-latest

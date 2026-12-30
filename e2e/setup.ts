@@ -11,5 +11,5 @@ test('a new Orbit is set up once, with the code from the server', async ({ page 
   await page.getByLabel('Setup code').fill('abcd2345');
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page.getByRole('heading', { name: 'All quiet' })).toBeVisible();
-  await page.context().storageState({ path: 'test-results/.signed-in.json' });
+  await page.context().storageState({ path: info.project.metadata.signedIn });
 });
