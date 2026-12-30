@@ -1,17 +1,15 @@
-import type { Household } from '../../shared/src/api.ts';
 import type { Portion } from '../../shared/src/counting.ts';
 import { addDays, todayIn } from '../../shared/src/dates.ts';
 import type { Away, Once, Part, Routine } from '../../shared/src/routines.ts';
 import type { Db } from './db.ts';
+import { type Home, SEEN } from './seen.ts';
 
 /** Anything older no longer shows on the home screen. */
 const RECENT_DAYS = 14;
 
-export type Home = Pick<Household, 'id' | 'timeZone'>;
-
 export function routinesOf(
   db: Db,
-  { id: householdId, timeZone }: Pick<Household, 'id' | 'timeZone'>,
+  { id: householdId, timeZone, viewer }: Home,
   now: Date,
 ): Routine[] {
   const since = addDays(todayIn(timeZone, now), -RECENT_DAYS);
@@ -69,10 +67,10 @@ export function routinesOf(
   };
   return db
     .prepare(
-      `SELECT * FROM routine WHERE household_id = ? AND removed_at IS NULL
+      `SELECT * FROM routine WHERE household_id = ? AND removed_at IS NULL AND ${SEEN}
        ORDER BY name COLLATE NOCASE, id`,
     )
-    .all(householdId)
+    .all(householdId, viewer)
     .map((row) => ({
       id: String(row.id),
       name: String(row.name),
@@ -92,6 +90,7 @@ export function routinesOf(
       ...(row.topic !== null && { topic: String(row.topic) }),
       ...(row.assigned !== null && { assigned: String(row.assigned) }),
       ...turnsOf(row.id),
+      ...(row.only_for !== null && { justMe: true as const }),
       ...(row.tell_at !== null && {
         tellAll: { daysBefore: Number(row.tell_days_before), at: String(row.tell_at) },
       }),

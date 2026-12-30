@@ -1,20 +1,24 @@
-import type { FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import { Sheet } from './Sheet.tsx';
 import { Way } from './Way.tsx';
+import { SeesNew } from './WhoDoes.tsx';
 
 interface Props {
-  onName: (name: string) => void;
+  /** Whether there is anyone else to see it. */
+  shared: boolean;
+  onName: (name: string, justMe: boolean) => void;
   onScan: () => void;
   onEmail: () => void;
   onClose: () => void;
 }
 
 /** Something new that isn't Running low. What kind of thing it is gets asked next. */
-export function AddSheet({ onName, onScan, onEmail, onClose }: Props) {
+export function AddSheet({ shared, onName, onScan, onEmail, onClose }: Props) {
+  const [justMe, setJustMe] = useState(false);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
-    if (name) onName(name);
+    if (name) onName(name, justMe);
   }
 
   return (
@@ -31,6 +35,7 @@ export function AddSheet({ onName, onScan, onEmail, onClose }: Props) {
           </span>
           <input name="name" required maxLength={60} autoComplete="off" data-first />
         </label>
+        {shared && <SeesNew justMe={justMe} onJustMe={setJustMe} />}
         <button className="primary" type="submit">
           Add
         </button>

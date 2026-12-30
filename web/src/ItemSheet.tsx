@@ -7,7 +7,7 @@ import {
 } from '../../shared/src/answers.ts';
 import type { Everything, Item, Person } from '../../shared/src/api.ts';
 import { dayName, daysFrom } from '../../shared/src/dates.ts';
-import { usedBy } from '../../shared/src/pairs.ts';
+import { seenTogether, usedBy } from '../../shared/src/pairs.ts';
 import type { Routine } from '../../shared/src/routines.ts';
 import { duration } from '../../shared/src/runningLow.ts';
 import { leadChanges } from '../../shared/src/suggest.ts';
@@ -57,6 +57,7 @@ interface Props {
   onTopic: (topic: string) => void;
   person: Person;
   onAssign: (said: Assigning) => void;
+  onJustMe: (value: boolean) => void;
   today: string;
   /** The one question to ask, if not all of it. */
   only?: string;
@@ -84,6 +85,7 @@ export function ItemSheet({
   onTopic,
   person,
   onAssign,
+  onJustMe,
   today,
   only,
   onDo,
@@ -108,7 +110,14 @@ export function ItemSheet({
           answered();
           for (const change of changes) onDo(change);
         };
-        const own = stepsFor({ item, routines: all.routines, today, onRoutine, onRegular, say });
+        const own = stepsFor({
+          item,
+          routines: all.routines.filter((one) => seenTogether(one, item)),
+          today,
+          onRoutine,
+          onRegular,
+          say,
+        });
         // Until it is known what it is, that comes first.
         const known = Boolean(item.kind || item.uses?.length);
         const topic = topicStep({
@@ -168,6 +177,10 @@ export function ItemSheet({
                 onAssign: (said) => {
                   answered();
                   onAssign(said);
+                },
+                onJustMe: (value) => {
+                  answered();
+                  onJustMe(value);
                 },
               },
               { onOthersToo: (value) => say({ kind: 'answer', question: 'othersToo', value }) },

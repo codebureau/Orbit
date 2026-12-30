@@ -160,6 +160,10 @@ export interface Item {
   assignedOnce?: string | null;
   /** Someone said nobody else is to get its Last-day nudge while it is Assigned. */
   othersToo?: 'no' | null;
+  /** Only this Person sees it. Missing if everyone does. */
+  justMe?: true;
+  /** Someone else here has recorded something about it, so it can't be kept from them now. */
+  others?: true;
   /** The number under the barcode of what is usually bought. Missing if nobody has scanned it. */
   barcode?: string | null;
   /** The id of a photo of it. Missing if there is none. */

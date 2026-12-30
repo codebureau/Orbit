@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { BackupState, Household, Item, Person } from '../../shared/src/api.ts';
-import { justOnce, sayTurn, someoneElse, usuallyFor } from '../../shared/src/assigned.ts';
+import { isShared, justOnce, sayTurn, someoneElse, usuallyFor } from '../../shared/src/assigned.ts';
 import type { Change, SaidOrder } from '../../shared/src/changes.ts';
 import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { verb } from '../../shared/src/heldUp.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
 import { orbit, type Planet } from '../../shared/src/orbit.ts';
-import { comesRound, usedBy } from '../../shared/src/pairs.ts';
+import { comesRound, seenTogether, usedBy } from '../../shared/src/pairs.ts';
 import { type SaidFact, suppliers } from '../../shared/src/past.ts';
 import {
   adviseRoutine,
@@ -249,9 +249,12 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     else moving(update);
   }
 
-  /** Only a rename, because the rest say so by what they show. */
-  const refusedAbout = (id: string) =>
-    refused && 'fixId' in refused.change && refused.change.about === id ? refused.text : undefined;
+  /** Only a rename, or who sees it, because the rest say so by what they show. */
+  const refusedAbout = (id: string) => {
+    const change = refused?.change;
+    if (change?.kind !== 'justMe' && !(change && 'fixId' in change)) return undefined;
+    return stoppedAbout(id);
+  };
 
   /** They could change things when they tried, and can't now. */
   const stoppedAbout = (id: string) => {
@@ -456,7 +459,17 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       today,
       on: onFor(thing),
       onAssign: (said) => assign(thing, said),
+      onJustMe: (value) => act(seesOf(thing, value), saysSees(thing, value)),
     }),
+  });
+
+  const seesOf = ({ id, ...thing }: Item | Routine, value: boolean): Doing =>
+    'parts' in thing
+      ? { kind: 'justMe', routineId: id, value }
+      : { kind: 'justMe', itemId: id, value };
+  const saysSees = (thing: Item | Routine, value: boolean): Notice => ({
+    text: `${thing.name}: ${value ? 'just you see it' : 'everyone sees it'}`,
+    undo: () => act(seesOf(thing, !value)),
   });
 
   /** What says so, and what takes it back. Every time is said of all that is one need with it. */
@@ -681,7 +694,11 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
    * To the Routine something is for: the one chosen, one of the same name, or a new one. What is still
    * missing is asked there.
    */
-  function regular({ id: itemId, name }: Pick<Item, 'id' | 'name'>, chosen?: Routine, on?: string) {
+  function regular(
+    { id: itemId, name, justMe }: Pick<Item, 'id' | 'name' | 'justMe'>,
+    chosen?: Routine,
+    on?: string,
+  ) {
     const known = chosen ?? routines.find((one) => sameName(one.name, name));
     const routineId = known?.id ?? crypto.randomUUID();
     const uses = known && usedBy(itemId, [known]).length > 0;
@@ -692,7 +709,14 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     setAboutRoutine({
       id: routineId,
       name: known?.name ?? name,
-      ...(!uses && { start: { on, fresh: !known, ...(sure ? { itemId } : { ask: 'uses' }) } }),
+      ...(!uses && {
+        start: {
+          on,
+          fresh: !known,
+          ...(justMe && { justMe }),
+          ...(sure ? { itemId } : { ask: 'uses' }),
+        },
+      }),
     });
   }
 
@@ -945,7 +969,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   }
 
   /** Something to keep track of that isn't Running low. Naming a known Item means that one. */
-  function track(name: string, code?: string) {
+  function track(name: string, code?: string, justMe = false) {
     const known = items?.find((item) => sameName(item.name, name));
     const itemId = known?.id ?? crypto.randomUUID();
     setAdding(false);
@@ -953,19 +977,25 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     if (routine && !known) return setAboutRoutine(routine);
     if (known) giveBarcode(known, code);
     else {
-      store.do({ kind: 'track', itemId, name: cleanName(name) });
+      store.do({ kind: 'track', itemId, name: cleanName(name), ...(justMe && { justMe }) });
       if (code) for (const change of barcodeOf(itemId, code)) store.do(change);
     }
     setAbout({ id: itemId, name: known?.name ?? cleanName(name) });
   }
 
-  /** Something a Routine uses. */
-  /** Nothing if that is the name of something that needs doing, which can't be used up. */
-  function newItem(name: string): string | undefined {
+  /**
+   * Something a Routine uses. Nothing if that is the name of something that needs doing, which can't be
+   * used up, or of something other people see and this isn't for them, or the other way round.
+   */
+  function newItem(name: string, routine: Routine): string | undefined {
     const known = items?.find((item) => sameName(item.name, name));
-    if (known) return known.kind === 'service' ? undefined : known.id;
+    if (known) {
+      const fits = known.kind !== 'service' && seenTogether(known, routine);
+      return fits ? known.id : undefined;
+    }
     const itemId = crypto.randomUUID();
-    store.do({ kind: 'track', itemId, name: cleanName(name) });
+    const { justMe } = routine;
+    store.do({ kind: 'track', itemId, name: cleanName(name), ...(justMe && { justMe }) });
     store.do({ kind: 'answer', itemId, question: 'kind', value: 'buy' });
     return itemId;
   }
@@ -1054,7 +1084,12 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     aboutRoutine &&
     (routines.find(({ id }) => id === aboutRoutine.id) ??
       routines.find(({ name }) => sameName(name, aboutRoutine.name)) ??
-      (aboutRoutine.start?.fresh ? newRoutine(aboutRoutine.id, aboutRoutine.name) : undefined));
+      (aboutRoutine.start?.fresh
+        ? {
+            ...newRoutine(aboutRoutine.id, aboutRoutine.name),
+            ...(aboutRoutine.start.justMe && { justMe: true as const }),
+          }
+        : undefined));
   if (aboutRoutine && !shownRoutine) {
     setAboutRoutine(undefined);
     setPlace(undefined);
@@ -1073,9 +1108,9 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   }
 
   /** Only now is there anything to keep. */
-  function keepRoutine({ id: routineId, name }: Routine) {
+  function keepRoutine({ id: routineId, name, justMe }: Routine) {
     if (!routines.some(({ id }) => id === routineId)) {
-      store.do({ kind: 'addRoutine', routineId, name });
+      store.do({ kind: 'addRoutine', routineId, name, ...(justMe && { justMe }) });
     }
     if (aboutRoutine?.start?.fresh) {
       setAboutRoutine({ ...aboutRoutine, start: { ...aboutRoutine.start, fresh: false } });
@@ -1338,6 +1373,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           onTopic={(topic) => sayTopic(shown, topic)}
           person={person}
           onAssign={(said) => sayWho(shown, said)}
+          onJustMe={(value) => store.do(seesOf(shown, value))}
           onRegular={(routine) => regular(shown, routine)}
           today={today}
           only={only}
@@ -1348,7 +1384,13 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           onRoutine={() => {
             const routineId = crypto.randomUUID();
             store.do({ kind: 'remove', itemId: shown.id });
-            store.do({ kind: 'addRoutine', routineId, name: shown.name });
+            const { justMe } = shown;
+            store.do({
+              kind: 'addRoutine',
+              routineId,
+              name: shown.name,
+              ...(justMe && { justMe }),
+            });
             for (const kind of ['note', 'topic', 'assigned'] as const) {
               const value = shown[kind];
               // Nothing in particular was said too.
@@ -1409,6 +1451,10 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             keepRoutine(shownRoutine);
             sayWho(shownRoutine, said);
           }}
+          onJustMe={(value) => {
+            keepRoutine(shownRoutine);
+            store.do(seesOf(shownRoutine, value));
+          }}
           only={only}
           start={aboutRoutine?.start}
           onDo={(change) => {
@@ -1416,7 +1462,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             store.do({ ...change, routineId: shownRoutine.id });
           }}
           onItem={(itemId, change) => store.do({ ...change, itemId })}
-          onNewItem={newItem}
+          onNewItem={(name) => newItem(name, shownRoutine)}
           onGoItem={(item) => {
             setAboutRoutine(undefined);
             setAbout(item);
@@ -1472,7 +1518,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       )}
       {adding && mayChange && (
         <AddSheet
-          onName={(name) => track(name)}
+          shared={isShared(all)}
+          onName={(name, justMe) => track(name, undefined, justMe)}
           onScan={() => {
             setAdding(false);
             setScanning('add');

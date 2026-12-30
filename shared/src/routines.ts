@@ -51,6 +51,9 @@ export interface Routine {
   turns?: { on: DateOnly; assigned: string }[];
   /** When everyone is told, once, if one that is Assigned still isn't done. Missing for never. */
   tellAll?: Remind | null;
+  /** As for an Item. */
+  justMe?: true;
+  others?: true;
   /** When it wasn't due, because it had been removed. */
   away?: Away[];
 }

@@ -1,7 +1,15 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Everything, Item, Person } from '../../shared/src/api.ts';
-import { ANYONE, assignedTo, isShared, justOnce, usuallyFor } from '../../shared/src/assigned.ts';
+import {
+  ANYONE,
+  assignedTo,
+  canBeJustMe,
+  isShared,
+  justOnce,
+  usuallyFor,
+} from '../../shared/src/assigned.ts';
 import { dayName } from '../../shared/src/dates.ts';
+import { linked } from '../../shared/src/pairs.ts';
 import { untimely } from '../../shared/src/reminders.ts';
 import { type Remind, type Routine, timeName } from '../../shared/src/routines.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
@@ -27,7 +35,11 @@ interface Props {
   /** For a Routine, the day it is or will next be for. */
   on?: string;
   onAssign: (said: Assigning) => void;
+  /** Whether only this Person sees it from now on. */
+  onJustMe: (value: boolean) => void;
 }
+
+export const JUST_ME = 'Just me';
 
 /** A question in place of the one just answered, whose button has gone, so carry on from here. */
 function Next({ children }: { children: ReactNode }) {
@@ -42,6 +54,7 @@ function Next({ children }: { children: ReactNode }) {
 
 /** Whose it is now, as it shows beside what it is. */
 export function whoseOf(thing: Item | Routine, all: Everything, person: Person, on?: string) {
+  if (thing.justMe) return JUST_ME;
   const one = isShared(all) ? assignedTo(thing, all, on) : undefined;
   return one && (one.id === person.id ? 'You' : one.name);
 }
@@ -130,8 +143,72 @@ function WhoAsk({ thing, all, person, today, on, onAssign }: Props) {
   );
 }
 
+const SEEN_BY = [
+  { value: 'everyone', label: 'Everyone' },
+  { value: 'me', label: JUST_ME },
+] as const;
+
+/** Who sees something that is being added. */
+export const SeesNew = ({ justMe, onJustMe }: { justMe: boolean } & Pick<Props, 'onJustMe'>) => (
+  <Choices
+    label="Who sees it?"
+    options={SEEN_BY}
+    chosen={justMe ? 'me' : 'everyone'}
+    onChoose={(value) => onJustMe(value === 'me')}
+  />
+);
+
+function SeesAsk({
+  thing,
+  all,
+  person,
+  onJustMe,
+}: Pick<Props, 'thing' | 'all' | 'person' | 'onJustMe'>) {
+  const with_ = linked(thing, all)
+    .filter(({ id }) => id !== thing.id)
+    .map(({ name }) => name);
+  const goes = with_.length > 0 ? ` The same goes for ${with_.join(' and ')}.` : '';
+  if (!thing.justMe && !canBeJustMe(thing, all, person.id)) {
+    return (
+      <p>
+        Everyone. It can’t be just for you, because someone else has done or said something about{' '}
+        {with_.length > 0 ? 'it or what goes with it' : 'it'}.
+      </p>
+    );
+  }
+  return (
+    <Choices
+      label="Who sees it?"
+      hint={
+        thing.justMe
+          ? `Everyone would also see what has happened to it.${goes}`
+          : `Just me: nobody else sees it in Orbit. Whoever runs the server could still read it there.${goes}`
+      }
+      options={SEEN_BY}
+      chosen={thing.justMe ? 'me' : 'everyone'}
+      onChoose={(value) => onJustMe(value === 'me')}
+    />
+  );
+}
+
 /** A line of its card. */
 export function whoLine(props: Props): Asked | undefined {
+  if (props.thing.justMe) {
+    return {
+      id: 'seen',
+      fact: 'Who sees it',
+      known: JUST_ME,
+      ask: (done) => (
+        <SeesAsk
+          {...props}
+          onJustMe={(value) => {
+            done();
+            props.onJustMe(value);
+          }}
+        />
+      ),
+    };
+  }
   if (!isShared(props.all)) return undefined;
   return {
     id: 'assigned',
@@ -163,6 +240,15 @@ export function whoGroup(
   },
 ): Group[] {
   const { thing, all, person, on } = props;
+  const sees: Step = {
+    id: 'seen',
+    fact: 'Seen by',
+    about: 'Who sees it',
+    known: thing.justMe ? 'just me' : 'everyone',
+    quiet: true,
+    ask: <SeesAsk {...props} />,
+  };
+  if (thing.justMe) return [{ title: 'Who sees it', steps: [sees] }];
   if (!isShared(all)) return [];
   const known = whoseNow(props);
   const steps: Step[] = [
@@ -213,7 +299,7 @@ export function whoGroup(
       ask: <TellAsk routine={thing} chosen={tell} onChoose={onTellAll} />,
     });
   }
-  return [{ title: 'Who does it', steps }];
+  return [{ title: 'Who does it', steps: [...steps, sees] }];
 }
 
 const WRONG = {

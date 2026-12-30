@@ -1,5 +1,6 @@
 import { sameName } from '../../shared/src/names.ts';
 import type { Db } from './db.ts';
+import { type Home, SEEN } from './seen.ts';
 
 /** Since when an answer has been what it is now, if it is that. Saying it again changes nothing. */
 const since = (question: string, value: string) => `(SELECT min(set_at) FROM past_answer AS said
@@ -19,8 +20,12 @@ export const FINISHED = `EXISTS (SELECT 1 FROM (
       WHERE item_id = item.id AND undone_at IS NULL AND got_at IS NOT NULL AND not_got = 0)
   WHERE at >= max(${since('oneOff', '1')}, ${since('kind', "'service'")}))`;
 
-/** Whether bringing back this Item, if it is finished, would make two of one name. */
-export function wouldClash(db: Db, itemId: string, householdId: string): boolean {
+/** Whether bringing back this Item, if it is finished, would make two of one name, as far as this Person can see. */
+export function wouldClash(
+  db: Db,
+  itemId: string,
+  { id: householdId, viewer }: Pick<Home, 'id' | 'viewer'>,
+): boolean {
   const item = db
     .prepare(`SELECT name FROM item WHERE id = ? AND household_id = ? AND ${FINISHED}`)
     .get(itemId, householdId);
@@ -28,8 +33,8 @@ export function wouldClash(db: Db, itemId: string, householdId: string): boolean
   return db
     .prepare(
       `SELECT name FROM item WHERE household_id = ? AND id <> ? AND removed_at IS NULL
-         AND NOT ${FINISHED}`,
+         AND NOT ${FINISHED} AND ${SEEN}`,
     )
-    .all(householdId, itemId)
+    .all(householdId, itemId, viewer)
     .some(({ name }) => sameName(String(name), String(item.name)));
 }

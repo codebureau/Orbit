@@ -16,15 +16,18 @@ import { olderShop } from '../../shared/src/shops.ts';
 import { arrivedAbout, type SupplyEvent, supplyFrom } from '../../shared/src/supply.ts';
 import type { Db } from './db.ts';
 import { FINISHED } from './finished.ts';
-import { awayOf, type Home, onceOf, partOf, portionOf, routinesOf } from './routinesOf.ts';
+import { awayOf, onceOf, partOf, portionOf, routinesOf } from './routinesOf.ts';
+import { type Home, SEEN, usedByOthers } from './seen.ts';
 
 export function everythingOf(db: Db, household: Home, now: Date): Everything {
   const routines = routinesOf(db, household, now);
-  return {
-    items: itemsOf(db, household, now, routines),
-    routines,
-    people: peopleIn(db, household.id),
-  };
+  const items = itemsOf(db, household, now, routines);
+  const people = peopleIn(db, household.id);
+  const used: ReadonlySet<string> =
+    people.length > 1 ? usedByOthers(db, household.id, household.viewer) : new Set();
+  const marked = <T extends { id: string }>(one: T): T =>
+    used.has(one.id) ? { ...one, others: true as const } : one;
+  return { items: items.map(marked), routines: routines.map(marked), people };
 }
 
 const peopleIn = (db: Db, householdId: string): Person[] =>
@@ -51,7 +54,7 @@ export function itemsOf(
   now: Date,
   routines = routinesOf(db, household, now),
 ): Item[] {
-  const { id: householdId } = household;
+  const { id: householdId, viewer } = household;
   const today = todayIn(household.timeZone, now);
   const events = supplyEvents(db, householdId);
   const answered = pastAnswers(db, householdId);
@@ -91,7 +94,7 @@ export function itemsOf(
   }
   return db
     .prepare(
-      `SELECT item.id, item.name, item.lead_days, item.photo_id,
+      `SELECT item.id, item.name, item.lead_days, item.photo_id, item.only_for,
          low.id AS low_id, low.noticed_on, low.lasts_days, low.needed_on,
          item_order.id AS order_id, item_order.ordered_on, item_order.expected_on,
          (SELECT lasts_days FROM running_low
@@ -106,10 +109,10 @@ export function itemsOf(
          ON low.item_id = item.id AND low.got_at IS NULL AND low.undone_at IS NULL
        LEFT JOIN item_order ON item_order.item_id = item.id
          AND item_order.arrived_at IS NULL AND item_order.undone_at IS NULL
-       WHERE item.household_id = ? AND item.removed_at IS NULL AND NOT ${FINISHED}
+       WHERE item.household_id = ? AND item.removed_at IS NULL AND NOT ${FINISHED} AND ${SEEN}
        ORDER BY item.name COLLATE NOCASE, item.id`,
     )
-    .all(householdId)
+    .all(householdId, viewer)
     .map((row) => {
       const id = String(row.id);
       const {
@@ -176,6 +179,7 @@ export function itemsOf(
         ...(assigned && { assigned }),
         ...(row.once !== null && { assignedOnce: String(row.once) }),
         ...(othersToo && { othersToo }),
+        ...(row.only_for !== null && { justMe: true as const }),
         ...(row.photo_id !== null && { photo: String(row.photo_id) }),
         ...(past.has(id) && { past: past.get(id) }),
         ...(shops.has(id) && { shop: shops.get(id) }),

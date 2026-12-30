@@ -5,6 +5,7 @@ import { type DateOnly, todayIn } from './dates.ts';
 import { stillMatters } from './heldUp.ts';
 import { cleanName, sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
+import { linked } from './pairs.ts';
 import { type Facts, latest, type Past, type SaidFact } from './past.ts';
 import { newRoutine, type Once, type Part, type Remind, type Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
@@ -18,7 +19,7 @@ interface Kept {
 }
 
 /** Something a Person did, kept on their phone until the server has it. */
-export type Change = ItemChange | RoutineChange | FixChange;
+export type Change = ItemChange | RoutineChange | FixChange | SeenChange;
 
 /** Puts right something recorded wrongly. `about` is the id of what was recorded. */
 export type FixChange = Kept & { fixId: string; about: string } & (
@@ -36,8 +37,14 @@ export type Fix =
   | { kind: 'rename'; name: string }
   | { kind: 'bringBack' };
 
+/** Whether only this Person sees it, and all that it is linked with. */
+export type SeenChange = Kept & { kind: 'justMe'; value: boolean } & (
+    | { itemId: string }
+    | { routineId: string }
+  );
+
 export type RoutineChange = Kept & { routineId: string } & (
-    | { kind: 'addRoutine'; name: string }
+    | { kind: 'addRoutine'; name: string; justMe?: true }
     /** Adds a part, or changes its pattern from today. `version` is new each time. */
     | { kind: 'setPart'; version: string; part: Omit<Part, 'until'> }
     | { kind: 'removePart'; partId: string }
@@ -70,7 +77,7 @@ export interface SaidOrder {
 }
 
 export type ItemChange = Kept & { itemId: string } & (
-    | { kind: 'add'; name: string; lowId: string }
+    | { kind: 'add'; name: string; lowId: string; justMe?: true }
     | { kind: 'report'; lowId: string }
     /** `on` is the very day it is Needed by, for this time only. Without it, `days` is the usual from now on. */
     | { kind: 'lasts'; lowId: string; days: number; on?: DateOnly }
@@ -145,7 +152,7 @@ export type ItemChange = Kept & { itemId: string } & (
         item?: Item;
       }
     /** Adds an Item that isn't Running low. */
-    | { kind: 'track'; name: string }
+    | { kind: 'track'; name: string; justMe?: true }
     | { kind: 'answer'; question: Question; value: Answers[Question] }
     /**
      * Null takes it away. Without `data`, a JPEG as base64, it is one it had before. `was`: the
@@ -163,6 +170,7 @@ export type ItemChange = Kept & { itemId: string } & (
 /** Everything as it should look once `change` is sent. */
 export function applyTo(all: Everything, change: Change, timeZone: string): Everything {
   if ('fixId' in change) return change.kind === 'fix' ? applyFix(all, change) : all;
+  if (change.kind === 'justMe') return seenBy(all, change);
   if ('itemId' in change) {
     const items = applyChange(all.items, change, timeZone);
     // One brought back may have been taken from differently since.
@@ -172,6 +180,16 @@ export function applyTo(all: Everything, change: Change, timeZone: string): Ever
   if (change.kind !== 'removeRoutine') return next;
   const gone = all.routines.filter(({ id }) => id === change.routineId);
   return { ...next, items: next.items.map((item) => afterRemoving(item, gone, change, timeZone)) };
+}
+
+function seenBy(all: Everything, change: SeenChange): Everything {
+  const about = 'itemId' in change ? change.itemId : change.routineId;
+  const thing = [...all.items, ...all.routines].find(({ id }) => id === about);
+  if (!thing) return all;
+  const those = new Set(linked(thing, all).map(({ id }) => id));
+  const marked = <T extends Item | Routine>(one: T): T =>
+    those.has(one.id) ? { ...one, justMe: change.value || undefined } : one;
+  return { ...all, items: all.items.map(marked), routines: all.routines.map(marked) };
 }
 
 function redated(item: Item, about: string, fix: Fix): Item {
@@ -285,7 +303,10 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
   switch (change.kind) {
     case 'addRoutine':
       if (all.some(({ name }) => sameName(name, change.name))) return all;
-      return [...all, newRoutine(change.routineId, change.name)];
+      return [
+        ...all,
+        { ...newRoutine(change.routineId, change.name), ...(change.justMe && { justMe: true }) },
+      ];
     case 'setPart':
       return edit(({ parts }) => ({
         parts: [...ending(parts, change.part.id), { ...change.part, until: null }],
@@ -363,7 +384,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
   const putBack = (back: Item) =>
     items.some((item) => sameName(item.name, back.name)) ? items : [...items, back];
 
-  const blank = (name: string): Item => ({
+  const blank = ({ name, justMe }: { name: string; justMe?: true }): Item => ({
     id: change.itemId,
     name,
     leadDays: null,
@@ -378,6 +399,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
     supply: null,
     low: null,
     order: null,
+    ...(justMe && { justMe }),
   });
 
   switch (change.kind) {
@@ -387,7 +409,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         const low = lowFor(known, change.lowId);
         return items.map((item) => (item === known ? { ...item, low } : item));
       }
-      const added = blank(change.name);
+      const added = blank(change);
       return [...items, { ...added, low: lowFor(added, change.lowId) }];
     }
     case 'report':
@@ -568,7 +590,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
     case 'track':
       return items.some((item) => sameName(item.name, change.name))
         ? items
-        : [...items, blank(change.name)];
+        : [...items, blank(change)];
     case 'answer':
       return edit((item) => ({ ...item, [change.question]: change.value }));
     case 'photo':

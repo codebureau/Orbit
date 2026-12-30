@@ -468,4 +468,13 @@ export const migrations: readonly string[] = [
   ALTER TABLE routine ADD COLUMN tell_set_at TEXT;
   ALTER TABLE routine ADD COLUMN tell_set_by TEXT REFERENCES person (id);
   `,
+  // 30: what only one Person sees. Null is everyone.
+  `
+  ALTER TABLE item ADD COLUMN only_for TEXT REFERENCES person (id);
+  ALTER TABLE item ADD COLUMN only_for_set_at TEXT;
+  ALTER TABLE item ADD COLUMN only_for_set_by TEXT REFERENCES person (id);
+  ALTER TABLE routine ADD COLUMN only_for TEXT REFERENCES person (id);
+  ALTER TABLE routine ADD COLUMN only_for_set_at TEXT;
+  ALTER TABLE routine ADD COLUMN only_for_set_by TEXT REFERENCES person (id);
+  `,
 ];

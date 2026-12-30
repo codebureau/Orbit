@@ -8,7 +8,7 @@ import { cleanName, sameName } from '../../shared/src/names.ts';
 import { checkNote } from '../../shared/src/notes.ts';
 import { FURTHEST_MOVE_DAYS, isPattern, isTime } from '../../shared/src/routines.ts';
 import { checkTopic } from '../../shared/src/topics.ts';
-import { acting, body, text, USE } from './auth.ts';
+import { acting, adding, body, text, USE } from './auth.ts';
 import { ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { settleDone } from './fixes.ts';
@@ -38,9 +38,9 @@ export function registerRoutines(
   };
 
   /** A name already in use means that Routine. */
-  app.post<{ Body: { id: string; name: string; ago: number } }>(
+  app.post<{ Body: { id: string; name: string; justMe?: boolean; ago: number } }>(
     `${base}/routines`,
-    { schema: body({ id, name: text(60), ago }) },
+    { schema: adding({ id, name: text(60), ago }) },
     (request, reply) => {
       const { person, household } = acting(request);
       const given = request.body.id;
@@ -59,10 +59,17 @@ export function registerRoutines(
         return (
           db
             .prepare(
-              `INSERT INTO routine (id, household_id, name, created_at, created_by)
-               VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+              `INSERT INTO routine (id, household_id, name, created_at, created_by, only_for)
+               VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
             )
-            .run(given, household.id, called, at.toISOString(), person.id).changes > 0
+            .run(
+              given,
+              household.id,
+              called,
+              at.toISOString(),
+              person.id,
+              request.body.justMe ? person.id : null,
+            ).changes > 0
         );
       });
       return answer(request, reply, found);
@@ -237,9 +244,14 @@ export function registerRoutines(
       if (called === '') return reply.code(400).send(wrong);
       const routineId = current(request);
       const item = db
-        .prepare(`SELECT id FROM item WHERE ${OWN} AND removed_at IS NULL`)
+        .prepare(`SELECT id, only_for FROM item WHERE ${OWN} AND removed_at IS NULL`)
         .get(meaning(request, request.body.itemId), household.id);
       if (!routineId || !item) return answer(request, reply, false);
+      const routine = db.prepare('SELECT only_for FROM routine WHERE id = ?').get(routineId);
+      // They are seen together, so joining them would hide one from people or show them the other.
+      if (routine?.only_for !== item.only_for) {
+        return reply.code(400).send({ error: 'seen_apart' } satisfies ApiError);
+      }
       const at = before(request.body.ago);
       const today = portionsFrom(routineId, at, household);
       transaction(db, () => {
