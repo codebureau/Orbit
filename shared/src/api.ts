@@ -18,6 +18,11 @@ export interface Household {
    * before it was asked, when everyone could.
    */
   canChange?: boolean;
+  /**
+   * Whether this Person gets the Last-day nudge for what is Assigned to someone else. Missing if nobody
+   * else is here.
+   */
+  hearsOthers?: boolean;
 }
 
 export type Session =
@@ -149,6 +154,10 @@ export interface Item {
   note?: string | null;
   /** What it is to do with, such as Pets. '' if someone said nothing in particular; missing until someone says. */
   topic?: string | null;
+  /** The id of the Person it is Assigned to. Missing if that is nobody. */
+  assigned?: string | null;
+  /** Someone said nobody else is to get its Last-day nudge while it is Assigned. */
+  othersToo?: 'no' | null;
   /** The number under the barcode of what is usually bought. Missing if nobody has scanned it. */
   barcode?: string | null;
   /** The id of a photo of it. Missing if there is none. */
@@ -163,6 +172,8 @@ export interface Item {
 export interface Everything {
   items: Item[];
   routines: Routine[];
+  /** Who is in the Household. Missing if this phone last heard from an older Orbit. */
+  people?: Person[];
 }
 
 export interface PushState {

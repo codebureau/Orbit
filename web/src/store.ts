@@ -18,6 +18,7 @@ interface Saved {
   items?: Item[];
   /** Missing if it was kept by an Orbit from before Routines. */
   routines?: Routine[];
+  people?: Person[];
   /** Done here but not yet confirmed by the server, oldest first. */
   waiting: Change[];
 }
@@ -26,6 +27,7 @@ export interface View {
   /** What the server last said, with everything waiting already applied. */
   items?: Item[];
   routines: Routine[];
+  people?: Person[];
   waiting: Change[];
   /** Why the phone and server may differ: no answer, or an answer that something is wrong. */
   problem?: 'unreachable' | 'trouble';
@@ -191,6 +193,7 @@ export class Store {
       this.#write({
         items: this.#saved.items,
         routines: this.#saved.routines,
+        people: this.#saved.people,
         ...answer,
         waiting: this.#saved.waiting.filter((change) => change.id !== next?.id),
       });
@@ -228,12 +231,17 @@ export class Store {
   }
 
   #look(): View {
-    const { items, routines = [], waiting } = this.#saved;
+    const { items, routines = [], people, waiting } = this.#saved;
     const { timeZone } = this.#household;
     return {
       ...(items
-        ? waiting.reduce((all, c) => applyTo(all, c, timeZone), { items, routines })
+        ? waiting.reduce<Everything>((all, c) => applyTo(all, c, timeZone), {
+            items,
+            routines,
+            people,
+          })
         : { items, routines }),
+      people,
       waiting,
       problem: this.#problem,
     };

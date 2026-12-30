@@ -56,6 +56,9 @@ interface CardProps {
   /** Something about it is still only on this phone. */
   unsent: boolean;
   onToggle: () => void;
+  /** Who has taken it on, and the line that says so. Missing if nobody else is here. */
+  whose?: string;
+  who?: Asked;
   /** Everything about it, or only the one question. */
   onEdit: (only?: 'note') => void;
 }
@@ -65,9 +68,10 @@ function Top({
   type,
   name,
   photo,
+  whose,
   children,
   onEdit,
-}: Pick<CardProps, 'type' | 'name' | 'photo' | 'onEdit'> & { children: ReactNode }) {
+}: Pick<CardProps, 'type' | 'name' | 'photo' | 'whose' | 'onEdit'> & { children: ReactNode }) {
   const mayChange = useMayChange();
   return (
     <header>
@@ -75,7 +79,7 @@ function Top({
       <div className="named">
         <div className="what">
           <h3>{children}</h3>
-          <Cue type={type} />
+          <Cue type={type} whose={whose} />
         </div>
         {mayChange && (
           <button
@@ -135,6 +139,8 @@ function Card({
     open,
     asking = false,
     unsent,
+    whose,
+    who,
     onToggle,
     onEdit,
   } = props;
@@ -153,7 +159,7 @@ function Card({
       aria-label={name}
       style={{ viewTransitionName: `item-${id}` }}
     >
-      <Top type={type} name={name} photo={photo} onEdit={onEdit}>
+      <Top type={type} name={name} photo={photo} whose={whose} onEdit={onEdit}>
         {headline ? `${name}: ${headline}` : name}
       </Top>
       {detail && <p>{detail}</p>}
@@ -166,6 +172,7 @@ function Card({
           carryOn={carryOn}
           all={[
             ...lines,
+            ...(mayChange && who ? [who] : []),
             ...(mayChange
               ? [
                   {
@@ -201,7 +208,10 @@ function Card({
   );
 }
 
-type Common = Pick<CardProps, 'photo' | 'open' | 'unsent' | 'onToggle' | 'onEdit'> & {
+type Common = Pick<
+  CardProps,
+  'photo' | 'open' | 'unsent' | 'whose' | 'who' | 'onToggle' | 'onEdit'
+> & {
   onLead: (days: number) => void;
 };
 
@@ -813,7 +823,8 @@ export function ComingCard({
   );
 }
 
-interface RoutineProps extends Pick<CardProps, 'open' | 'unsent' | 'onToggle' | 'onEdit'> {
+interface RoutineProps
+  extends Pick<CardProps, 'open' | 'unsent' | 'whose' | 'who' | 'onToggle' | 'onEdit'> {
   routine: Routine;
   doing: Doing;
   occurrence: Occurrence;
@@ -867,15 +878,17 @@ export function RoutineCard({
 export function RestingRoutineCard({
   routine,
   clock,
+  whose,
   onEdit,
 }: {
   routine: Routine;
+  whose?: string;
   clock: Clock;
   onEdit: () => void;
 }) {
   return (
     <section className="card" aria-label={routine.name}>
-      <Top type="repeats" name={routine.name} onEdit={onEdit}>
+      <Top type="repeats" name={routine.name} whose={whose} onEdit={onEdit}>
         {routine.name}: {routineStanding(routine, clock)}
       </Top>
       <Note name={routine.name} note={routine.note} />
@@ -883,7 +896,7 @@ export function RestingRoutineCard({
   );
 }
 
-interface RestingProps extends Pick<CardProps, 'photo'> {
+interface RestingProps extends Pick<CardProps, 'photo' | 'whose'> {
   item: Item;
   today: string;
   onReport: () => void;
@@ -891,10 +904,10 @@ interface RestingProps extends Pick<CardProps, 'photo'> {
 }
 
 /** Something that needs nothing now. Only the Orbit view shows one. */
-export function RestingCard({ item, today, photo, onReport, onEdit }: RestingProps) {
+export function RestingCard({ item, today, photo, whose, onReport, onEdit }: RestingProps) {
   return (
     <section className="card" aria-label={item.name}>
-      <Top type={typeOf(item)} name={item.name} photo={photo} onEdit={onEdit}>
+      <Top type={typeOf(item)} name={item.name} photo={photo} whose={whose} onEdit={onEdit}>
         {item.name}: {standing(item, today)}
       </Top>
       <Note name={item.name} note={item.note} />

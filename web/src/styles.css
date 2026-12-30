@@ -906,6 +906,7 @@ a.way {
 /* What it is, before where it stands. */
 .cue {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
   color: var(--ink-soft);
@@ -915,6 +916,19 @@ a.way {
 .cue .glyph {
   width: 1.125rem;
   height: 1.125rem;
+}
+
+/* Whose it is. */
+.cue .whose {
+  color: var(--ink);
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cue .whose::before {
+  content: "· ";
+  color: var(--ink-soft);
 }
 
 .fact .stands {
@@ -1083,7 +1097,19 @@ a.way {
 
 /* One line each where it fits. The buttons above have the words for the symbols. */
 .compact .cue {
+  display: contents;
+}
+
+.compact .cue > :first-child {
   order: -1;
+}
+
+.compact .cue .whose {
+  font-size: 0.875rem;
+}
+
+.compact .cue .whose::before {
+  content: none;
 }
 
 .compact .cue-name {
@@ -1379,6 +1405,17 @@ a.way {
 .ring-name {
   --edge: 0 0 0.1875rem var(--paper);
   text-shadow: var(--edge), var(--edge), var(--edge), var(--edge), var(--edge), var(--edge);
+}
+
+/* Both fit where two lines of a name would. */
+.circling span:has(+ .by) {
+  -webkit-line-clamp: 1;
+}
+
+.circling .by {
+  -webkit-line-clamp: 1;
+  margin-top: -0.25rem;
+  font-weight: 400;
 }
 
 /* With large text on a small screen the names would cover everything. The card below has it. */

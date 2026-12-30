@@ -128,7 +128,9 @@ export function signedIn(db: Db, token: string): { person: Person; deviceId: str
 export function householdsOf(db: Db, personId: string): Household[] {
   return db
     .prepare(
-      `SELECT household.id, household.name, household.time_zone, can_change FROM household
+      `SELECT household.id, household.name, household.time_zone, can_change, hears_others,
+         (SELECT count(*) FROM household_person AS other WHERE other.household_id = household.id) AS here
+       FROM household
        JOIN household_person ON household_person.household_id = household.id
        WHERE household_person.person_id = ? ORDER BY household.created_at, household.id`,
     )
@@ -138,5 +140,6 @@ export function householdsOf(db: Db, personId: string): Household[] {
       name: String(row.name),
       timeZone: String(row.time_zone),
       canChange: row.can_change === 1,
+      ...(Number(row.here) > 1 && { hearsOthers: row.hears_others === 1 }),
     }));
 }

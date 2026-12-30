@@ -12,10 +12,11 @@ const PARTS = [
   // Timing clears everything away, so it goes first.
   ['timing', 'compact', 'notes', 'panels', 'one-offs', 'needed-by', 'pairs'],
   ['order-emails', 'types', 'find', 'topics', 'sort'],
-  ['storable', 'people'],
+  ['storable', 'people', 'assigned'],
   ['notifications', 'photos', 'ordering', 'held-up', 'got-it'],
 ];
-const FIRST_PORT = Number(process.env.ORBIT_E2E_PORT ?? 8461);
+/** Not next to 8462, where a pull request is tried out. */
+const FIRST_PORT = Number(process.env.ORBIT_E2E_PORT ?? 8481);
 /** Which one to run, from 1. All of them if missing. */
 const only = process.env.ORBIT_E2E_PART;
 const parts = PARTS.map((files, at) => ({

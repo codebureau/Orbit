@@ -73,6 +73,7 @@ export function routinesOf(
       cutOff: row.cut_off === null ? null : String(row.cut_off),
       ...(row.note !== null && { note: String(row.note) }),
       ...(row.topic !== null && { topic: String(row.topic) }),
+      ...(row.assigned !== null && { assigned: String(row.assigned) }),
       done: done.filter((one) => one.routine_id === row.id).map((one) => String(one.on_date)),
     }));
 }

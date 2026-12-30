@@ -1,23 +1,27 @@
 import { randomUUID } from 'node:crypto';
+import { remindedOf, someoneElse } from '../../shared/src/assigned.ts';
 import { clockIn, todayIn } from '../../shared/src/dates.ts';
 import { askArrived } from '../../shared/src/onItsWay.ts';
 import {
   cutOffAt,
   dueNow,
+  hearsOf,
   LATER_HOURS,
   type Message,
   noLongerNeeded,
   notDue,
-  nudge,
+  nudgeFor,
   ownReminders,
+  type Reminded,
   type ReminderKind,
   routineReminder,
   routinesInSummary,
   summary,
+  takenOn,
 } from '../../shared/src/reminders.ts';
 import { isOver, occurrences, type Routine } from '../../shared/src/routines.ts';
 import { type Db, transaction } from './db.ts';
-import { itemsOf } from './itemsOf.ts';
+import { everythingOf, itemsOf } from './itemsOf.ts';
 import type { Push, Send } from './push.ts';
 import { routinesOf } from './routinesOf.ts';
 
@@ -37,7 +41,7 @@ const CLEAR_KEEP_SECONDS = 24 * 60 * 60;
 export function planReminders(db: Db, now: Date): void {
   const everyone = db
     .prepare(
-      `SELECT person_id, household_id, time_zone FROM household_person
+      `SELECT person_id, household_id, hears_others, time_zone FROM household_person
        JOIN household ON household.id = household_id`,
     )
     .all();
@@ -48,15 +52,20 @@ export function planReminders(db: Db, now: Date): void {
     for (const { kind, minutesLeft } of dueNow(zone, now)) {
       transaction(db, () => {
         if (!decide(db, person, household, kind, today)) return;
-        const items = itemsOf(db, { id: household, timeZone: zone }, now);
+        const all = everythingOf(db, { id: household, timeZone: zone }, now);
+        const reminded = { id: person, hearsOthers: row.hears_others === 1 };
         const about =
-          kind === 'summary' ? [null] : items.map((item) => nudge(item, today) && item.id);
+          kind === 'summary'
+            ? [null]
+            : all.items.map((item) => nudgeFor(reminded, item, all, today) && item.id);
         const expires = new Date(now.getTime() + minutesLeft * 60_000);
         for (const itemId of about) {
           if (itemId === undefined) continue;
           const id = addReminder(db, { person, household, kind, itemId, due: now, expires });
           if (kind !== 'summary') continue;
-          for (const { order } of items.filter((item) => askArrived(item, today))) {
+          for (const { order } of remindedOf(all, person).items.filter((item) =>
+            askArrived(item, today),
+          )) {
             // Only if there is a phone to ask on, and only the first time.
             db.prepare(
               `INSERT INTO arrival_question (order_id, person_id, reminder_id)
@@ -71,14 +80,17 @@ export function planReminders(db: Db, now: Date): void {
   }
 }
 
-/** At the times chosen for Routines. Everyone in the Household is told, as anyone might do it. */
+/** At the times chosen for Routines. Everyone is told if it is Assigned to nobody, as anyone might do it. */
 function planRoutines(
   db: Db,
   person: string,
   household: { id: string; timeZone: string },
   now: Date,
 ): void {
-  for (const routine of routinesOf(db, household, now)) {
+  const all = everythingOf(db, household, now);
+  for (const routine of all.routines) {
+    // Not decided, as it may yet be theirs today.
+    if (someoneElse(routine, all, person)) continue;
     for (const { on, due, expires } of ownReminders(routine, household.timeZone, now)) {
       // Whoever set it up after that time has just seen it.
       if (lastSetUp(db, routine.id) > due.toISOString()) continue;
@@ -87,6 +99,8 @@ function planRoutines(
         const { at, daysBefore } = routine.remind ?? {};
         const kind = `routine ${routine.id} ${at} ${daysBefore}`;
         if (!decide(db, person, household.id, kind, on)) return;
+        // Whoever said who does it after that time has just seen it too.
+        if (saidWho(db, routine.id, person) > due.toISOString()) return;
         const about = { person, household: household.id, routineId: routine.id, on };
         addReminder(db, { ...about, kind: 'routine', due: now, expires });
       });
@@ -106,6 +120,14 @@ function lastSetUp(db: Db, routineId: string): string {
   return String(row?.at ?? '');
 }
 
+/** When this Person last said who does it. */
+function saidWho(db: Db, routineId: string, personId: string): string {
+  const row = db
+    .prepare('SELECT assigned_set_at AS at FROM routine WHERE id = ? AND assigned_set_by = ?')
+    .get(routineId, personId);
+  return String(row?.at ?? '');
+}
+
 /** False if it has been decided before. */
 function decide(db: Db, person: string, household: string, kind: string, day: string): boolean {
   const first = db
@@ -115,6 +137,14 @@ function decide(db: Db, person: string, household: string, kind: string, day: st
     )
     .run(person, household, kind, day);
   return first.changes > 0;
+}
+
+/** So they are reminded again if it comes back to them, as they last heard that it had gone. */
+function undecide(db: Db, { person_id, household_id, routine_id, on_date }: Row): void {
+  db.prepare(
+    `DELETE FROM reminder_day WHERE person_id = ? AND household_id = ? AND day = ?
+       AND kind LIKE 'routine ' || ? || ' %'`,
+  ).run(String(person_id), String(household_id), String(on_date), String(routine_id));
 }
 
 interface NewReminder {
@@ -180,8 +210,10 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
       const household = { id: String(row.household_id), timeZone: String(row.time_zone) };
       const time = clockIn(household.timeZone, now);
       const { today } = time;
-      const items = itemsOf(db, household, now);
-      const routines = routinesOf(db, household, now);
+      const all = everythingOf(db, household, now);
+      const person = remindedBy(db, row);
+      const own = remindedOf(all, person.id);
+      const { items, routines } = all;
       const routine = routines.find(({ id }) => id === row.routine_id);
       const item = items.find(({ id }) => id === row.item_id);
       const askedFor = row.asked_for === 1;
@@ -191,11 +223,14 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
         .map(({ order_id }) => String(order_id));
       const message: Message | undefined = {
         summary: () => {
-          const doing = routinesInSummary(routines, time, askedFor);
-          return summary(items, today, askedFor, new Set(asking), doing);
+          const doing = routinesInSummary(own.routines, time, askedFor);
+          return summary(own.items, today, askedFor, new Set(asking), doing, items);
         },
-        nudge: () => item && nudge(item, today, askedFor),
-        routine: () => routine && routineReminder(routine, String(row.on_date), time, items),
+        nudge: () => item && nudgeFor(person, item, all, today, askedFor),
+        routine: () =>
+          routine && own.routines.includes(routine)
+            ? routineReminder(routine, String(row.on_date), time, items)
+            : undefined,
       }[row.kind as ReminderKind]();
       const [reminderId, deviceId] = [String(row.id), String(row.device_id)];
       let showing = false;
@@ -221,7 +256,7 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
         }
         showing = outcome === 'sent';
         if (routine && showing) replaced(db, routine.id, deviceId, now);
-      }
+      } else if (routine && !own.routines.includes(routine)) undecide(db, row);
       db.prepare(
         `UPDATE reminder_device SET sent_at = ?, gone_at = ?, told_parts = ?
          WHERE reminder_id = ? AND device_id = ?`,
@@ -231,6 +266,14 @@ export async function sendReminders(db: Db, clock: () => Date, send: Send): Prom
 }
 
 type Row = Record<string, unknown>;
+
+/** Who a reminder is for, and what they want to know now. */
+function remindedBy(db: Db, { person_id, household_id }: Row): Reminded {
+  const found = db
+    .prepare('SELECT hears_others FROM household_person WHERE person_id = ? AND household_id = ?')
+    .get(String(person_id), String(household_id));
+  return { id: String(person_id), hearsOthers: found?.hears_others === 1 };
+}
 
 const partsOn = (routine: Routine, on: string) =>
   occurrences(routine, on, on)
@@ -298,7 +341,8 @@ export function isGone(db: Db, reminderId: string, deviceId: string, now: Date):
 
 /**
  * Takes a Routine's reminder off the phones still showing it, once it is done or its Cut-off has
- * passed. Browsers don't let a message show nothing, so something quiet takes its place (ADR-0007).
+ * passed or someone else has taken it on. Browsers don't let a message show nothing, so something quiet
+ * takes its place (ADR-0007).
  */
 export async function clearReminders(db: Db, clock: () => Date, send: Send): Promise<void> {
   const showing = db
@@ -316,9 +360,12 @@ export async function clearReminders(db: Db, clock: () => Date, send: Send): Pro
     showing.map(async (row) => {
       const now = clock();
       const household = { id: String(row.household_id), timeZone: String(row.time_zone) };
-      const routine = routinesOf(db, household, now).find(({ id }) => id === row.routine_id);
+      const all = everythingOf(db, household, now);
+      const routine = all.routines.find(({ id }) => id === row.routine_id);
+      const other = routine && someoneElse(routine, all, String(row.person_id));
       const message = routine
-        ? noLongerNeeded(routine, String(row.on_date), clockIn(household.timeZone, now))
+        ? (noLongerNeeded(routine, String(row.on_date), clockIn(household.timeZone, now)) ??
+          (other && takenOn(routine.name, other.name)))
         : notDue(String(row.name));
       const [on, device] = [String(row.on_date), String(row.device_id)];
       const swapped = routine && !message && partsOn(routine, on) !== row.told_parts;
@@ -338,6 +385,7 @@ export async function clearReminders(db: Db, clock: () => Date, send: Send): Pro
       if (outcome === 'failed') return;
       if (outcome === 'gone') forgetPhone(db, device, String(row.endpoint));
       isGone(db, String(row.id), device, now);
+      if (other) undecide(db, row);
     }),
   );
 }
@@ -367,7 +415,7 @@ async function correct(db: Db, row: Row, routine: Routine, now: Date, send: Send
 function lastChanged(db: Db, routineId: string): string {
   const row = db
     .prepare(
-      `SELECT max(coalesce(removed_at, ''), coalesce((SELECT max(done_at) FROM routine_done
+      `SELECT max(coalesce(removed_at, ''), coalesce(assigned_set_at, ''), coalesce((SELECT max(done_at) FROM routine_done
          WHERE routine_id = routine.id AND undone_at IS NULL), '')) AS at
        FROM routine WHERE id = ?`,
     )
@@ -407,16 +455,23 @@ export function remindLater(
     const routine = routinesOf(db, household, now).find(({ id }) => id === row.routine_id);
     const cutOff = routine && cutOffAt(routine, String(row.on_date), household.timeZone);
     if (row.put_off_at === null && cutOff && cutOff <= due) return false;
+    const all = everythingOf(db, household, now);
+    const item = all.items.find(({ id }) => id === row.item_id);
+    // Someone else's now, so it wouldn't come.
+    const gone = routine
+      ? someoneElse(routine, all, personId)
+      : item && !hearsOf(remindedBy(db, row), item, all);
+    if (row.put_off_at === null && gone) return false;
     if (row.put_off_at === null && row.kind === 'summary') {
       const asking = db
         .prepare('SELECT order_id FROM arrival_question WHERE reminder_id = ?')
         .all(reminderId)
         .map(({ order_id }) => String(order_id));
-      const [items, routines] = [itemsOf(db, household, now), routinesOf(db, household, now)];
+      const { items, routines } = remindedOf(all, personId);
       const says = (at: Date) => {
         const time = clockIn(household.timeZone, at);
         const doing = routinesInSummary(routines, time, true);
-        return summary(items, time.today, true, new Set(asking), doing);
+        return summary(items, time.today, true, new Set(asking), doing, all.items);
       };
       if (says(now) && !says(due)) return false;
     }

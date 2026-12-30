@@ -47,7 +47,7 @@ export type RoutineChange = Kept & { routineId: string } & (
     | { kind: 'remind'; remind: Remind }
     | { kind: 'cutOff'; value: string }
     /** Null takes it away. `ifNone`: only if it has none, as it may turn out to be someone else's. */
-    | { kind: 'note' | 'topic'; value: string | null; ifNone?: true }
+    | { kind: 'note' | 'topic' | 'assigned'; value: string | null; ifNone?: true }
     /** Moves or swaps one occurrence. To put it back: the day it was, and null. */
     | { kind: 'once'; once: Once }
     | { kind: 'done'; doneId: string; on: string }
@@ -179,13 +179,17 @@ function redated(item: Item, about: string, fix: Fix): Item {
 }
 
 /** What the phone can tell by itself. The rest, such as an older order, shows once it is sent. */
-function applyFix({ items, routines }: Everything, { about, fix }: FixChange & { kind: 'fix' }) {
+function applyFix(
+  { items, routines, ...rest }: Everything,
+  { about, fix }: FixChange & { kind: 'fix' },
+) {
   const named = <T extends { id: string; name: string }>(all: T[]) => {
     const name = fix.kind === 'rename' && cleanName(fix.name);
     const used = name && all.some((one) => one.id !== about && sameName(one.name, name));
     return name && !used ? all.map((one) => (one.id === about ? { ...one, name } : one)) : all;
   };
   return joined({
+    ...rest,
     items: named(items).map((all): Item => {
       const item = fix.kind === 'notSo' ? withoutPast(all, about) : redated(all, about, fix);
       const { low, order } = item;
@@ -238,7 +242,8 @@ function withoutPast({ past, ...item }: Item, orderId: string): Item {
 }
 
 /** Each Item with what the Routines take from it. */
-const joined = ({ items, routines }: Everything): Everything => ({
+const joined = ({ items, routines, ...rest }: Everything): Everything => ({
+  ...rest,
   items: items.map((item) => ({ ...item, uses: usesOf(routines, item.id) })),
   routines,
 });
@@ -296,6 +301,7 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
       return edit(() => ({ cutOff: change.value }));
     case 'note':
     case 'topic':
+    case 'assigned':
       return edit(({ [change.kind]: known }) => ({
         [change.kind]: change.ifNone && (known ?? null) !== null ? known : change.value,
       }));

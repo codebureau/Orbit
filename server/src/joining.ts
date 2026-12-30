@@ -75,6 +75,14 @@ function leave(db: Db, householdId: string, personId: string): void {
     `DELETE FROM reminder_device WHERE reminder_id IN
        (SELECT id FROM reminder WHERE household_id = ? AND person_id = ?)`,
   ).run(householdId, personId);
+  db.prepare('UPDATE routine SET assigned = NULL WHERE household_id = ? AND assigned = ?').run(
+    householdId,
+    personId,
+  );
+  db.prepare(
+    `UPDATE item_answer SET value = NULL WHERE question = 'assigned' AND value = ?
+       AND item_id IN (SELECT id FROM item WHERE household_id = ?)`,
+  ).run(personId, householdId);
   db.prepare('DELETE FROM household_person WHERE household_id = ? AND person_id = ?').run(
     householdId,
     personId,
@@ -202,6 +210,20 @@ export function registerJoining(
         'UPDATE household_person SET can_change = ? WHERE household_id = ? AND person_id = ?',
       ).run(Number(request.body.value), household.id, request.params.personId);
       return reply.send(peopleOf(db, household.id, now()));
+    },
+  );
+
+  /** Whether whoever asks gets the Last-day nudge for what is Assigned to someone else. */
+  app.put<{ Body: { value: boolean } }>(
+    `${base}/hears-others`,
+    { config: USE, schema: body({ value: { type: 'boolean' } }) },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const { value } = request.body;
+      db.prepare(
+        'UPDATE household_person SET hears_others = ? WHERE household_id = ? AND person_id = ?',
+      ).run(Number(value), household.id, person.id);
+      return reply.send({ value });
     },
   );
 
