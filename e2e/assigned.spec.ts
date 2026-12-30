@@ -124,6 +124,15 @@ test('given to someone, it waits with theirs and stops counting', async ({
     return all.getClientRects().length;
   });
   expect(lines).toBe(1);
+  // A long one breaks rather than pushing the card off the screen.
+  const wide = await who.evaluate((e) => {
+    const was = e.textContent;
+    e.textContent = 'Samantha-Jane Wolverhampton';
+    const width = document.documentElement.scrollWidth;
+    e.textContent = was;
+    return width;
+  });
+  expect(wide).toBeLessThanOrEqual(320);
   await page.evaluate(() => document.querySelector('style:last-of-type')?.remove());
 
   // Sam sees it as theirs, and still has what is for anyone.

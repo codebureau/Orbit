@@ -264,6 +264,33 @@ test('handed back the same evening, it reminds the others again', async () => {
   }
 });
 
+test('it does however soon it is, and whatever became of another device', async () => {
+  const code = await ok('POST', '/api/device-codes', alex);
+  const tablet = await call('POST', '/api/devices', undefined, { code: code.code });
+  const cookie = String(tablet.headers['set-cookie']).split(';')[0] ?? '';
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/tablet';
+  await call('PUT', '/api/push', cookie, { endpoint, ...keys });
+  const id = await bins();
+  expect(await at('2026-03-04', '19:00')).toHaveLength(3);
+  await call('DELETE', '/api/push', cookie);
+  clock = sydney('2026-03-04', '19:05');
+  await assign(id, ids.sam, sam);
+  expect(await at('2026-03-04', '19:06')).toEqual(['alex: Bins: Sam is doing this']);
+  await assign(id, null, sam);
+  expect(await at('2026-03-04', '19:06')).toEqual(['alex: Bins: tomorrow']);
+});
+
+test('someone who had put theirs away isn’t told again for a slip', async () => {
+  const id = await bins();
+  await at('2026-03-04', '19:00');
+  const { reminderId } = sent.find(({ to }) => to === 'alex')?.push ?? {};
+  await call('POST', `/api/reminders/${reminderId}/gone`, alex);
+  await assign(id, ids.sam, sam);
+  await at('2026-03-04', '19:01');
+  await assign(id, null, sam);
+  expect(await at('2026-03-04', '19:02')).toEqual([]);
+});
+
 test('taken on and handed straight back, nobody is told twice', async () => {
   const id = await bins();
   await at('2026-03-04', '19:00');
