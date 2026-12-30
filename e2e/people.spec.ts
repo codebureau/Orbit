@@ -220,6 +220,8 @@ test('an invitation can be replaced or cancelled, and is not for a phone in use'
   await expect(sheet(page)).toHaveAccessibleName('Already signed in');
   await tap(page, 'Close');
   await expect(sheet(page)).toHaveCount(0);
+  // The browser takes a moment to forget the old address, and nobody reloads sooner.
+  await page.waitForTimeout(450);
   await page.reload();
   await expect(page.getByRole('button', { name: 'Alex', exact: true })).toBeVisible();
   await expect(sheet(page)).toHaveCount(0);
@@ -314,6 +316,8 @@ async function withSam(page: Page, browser: Browser, info: TestInfo, thing: stri
   await tap(page, 'Close');
   const phone = await otherPhone(browser, info);
   await joined(phone, code);
+  // It has to have heard what there is before it can lose its connection.
+  await expect(phone.getByRole('button', { name: 'Running low', exact: true })).toBeVisible();
   return { phone, base, itemId };
 }
 

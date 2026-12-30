@@ -17,6 +17,7 @@ If two jobs look alike, a screen turns into a sea of words. Each of these has it
 | **The answer now** | The same, with an outline | A week |
 | **Do the thing** | Solid dark button, bold | Ordered |
 | **Go somewhere else** | Full width, outlined, with an arrow | Everything · 14 things › |
+| **What is known** | Full width, tinted: what it is, softer, then the answer in bold | Cost · 42.50 |
 | **Step back or put aside** | No background, softer colour | Change, Skip |
 
 - **Solid dark is only for the thing to do.** One on a card or panel. Never for something chosen.
@@ -49,8 +50,10 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 - A Photo sits small beside the name, and only where it helps to recognise the thing.
 - Something with no hurry has no solid button: only light ones, at the end of the screen.
 - **Change opens a few quick answers in place:** what is likely to be different this time, and the Note.
+- **What is known is a line each,** not a row of buttons. Tapping one asks about it just below, one at a time.
+- **After something is done, what is worth asking follows by itself:** one question at a time, each with Skip.
+- What takes something back is apart from the rest, at the end.
 - What can be seen on a card can be changed from there, without going through Everything.
-
 - Someone who can only use things sees the same cards without what they can't do: no pencil, no Add, and no
   Change where all it holds is how something is set up.
 

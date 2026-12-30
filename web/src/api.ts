@@ -259,6 +259,7 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
       return send('PUT', `/orders/${change.orderId}/facts/${change.what}`, {
         value: change.value,
         was: change.was,
+        ...(change.what === 'supplier' && { link: change.link, wasLink: change.wasLink }),
         ago,
       });
     case 'expected':

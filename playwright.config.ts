@@ -45,6 +45,7 @@ export default defineConfig({
         'topics.spec.ts',
         'sort.spec.ts',
         'people.spec.ts',
+        'ordering.spec.ts',
         'notifications.spec.ts',
       ],
       dependencies: ['setup'],
@@ -194,6 +195,12 @@ export default defineConfig({
       name: 'people',
       testMatch: 'people.spec.ts',
       dependencies: ['sort'],
+      use: { storageState: 'test-results/.signed-in.json' },
+    },
+    {
+      name: 'ordering',
+      testMatch: 'ordering.spec.ts',
+      dependencies: ['people'],
       use: { storageState: 'test-results/.signed-in.json' },
     },
     {

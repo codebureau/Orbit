@@ -59,7 +59,13 @@ test('typing the name of something On its way shows where it is', async ({ page 
   const sheet = page.getByRole('dialog');
   await sheet.getByLabel(/What is it|Something else/).fill('light bulbs');
   await sheet.getByRole('button', { name: 'Add' }).click();
+  // Opened, but only asked once it is said to have arrived.
+  await expect(card(page, 'Light bulbs').getByRole('button', { name: /^Due/ })).toBeVisible();
+  await expect(card(page, 'Light bulbs')).not.toContainText('When did it arrive?');
+  await press(page, 'Light bulbs', 'Arrived');
   await expect(card(page, 'Light bulbs')).toContainText('When did it arrive?');
+  await press(page, 'Light bulbs', 'Arrived');
+  await expect(card(page, 'Light bulbs')).not.toContainText('When did it arrive?');
 });
 
 test('when it is late to be recorded, Orbit asks which day rather than assuming', async ({
