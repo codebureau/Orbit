@@ -37,10 +37,10 @@ async function invite(page: Page, name: string): Promise<string> {
 }
 
 /** Joins with nothing going wrong. */
-async function joined(phone: Page, code: string) {
+async function joined(phone: Page, code: string, name = 'Sam') {
   await phone.goto(`/#join=${code}`);
   await phone.getByRole('button', { name: 'Join' }).click();
-  await expect(phone.getByRole('button', { name: 'Sam', exact: true })).toBeVisible();
+  await expect(phone.getByRole('button', { name, exact: true })).toBeVisible();
 }
 
 /** Nothing is wider than the screen, with large text. */
@@ -227,36 +227,56 @@ test('an invitation can be replaced or cancelled, and is not for a phone in use'
   await expect(sheet(page)).toHaveCount(0);
 });
 
-test('what was never sent is not lost without a word when someone starts again', async ({
-  page,
-  browser,
-}, info) => {
-  await page.goto('/');
-  await openPeople(page, 'Alex');
-  const phone = await otherPhone(browser, info);
-  await joined(phone, await invite(page, 'Sam'));
-  await tap(page, 'Close');
-  await phone.route('**/api/households/**', (route) => route.abort());
-  await phone.getByRole('button', { name: 'Running low' }).click();
-  await sheet(phone).getByRole('textbox').first().fill('Star anise');
-  await sheet(phone).getByRole('button', { name: 'Add' }).click();
-  await expect(phone.getByText('Star anise').first()).toBeVisible();
+for (const again of ['Sam', 'Robin']) {
+  test(`what was never sent is not lost without a word when ${again} joins there`, async ({
+    page,
+    browser,
+  }, info) => {
+    await page.goto('/');
+    await openPeople(page, 'Alex');
+    const phone = await otherPhone(browser, info);
+    await joined(phone, await invite(page, 'Sam'));
+    await tap(page, 'Close');
+    await phone.route('**/api/households/**', (route) => route.abort());
+    await phone.getByRole('button', { name: 'Running low' }).click();
+    await sheet(phone).getByRole('textbox').first().fill('Star anise');
+    await sheet(phone).getByRole('button', { name: 'Add' }).click();
+    await expect(phone.getByText('Star anise').first()).toBeVisible();
 
-  await tap(page, 'Change Sam’s');
-  await tap(page, 'Remove from Sample House');
-  await tap(page, 'Remove Sam');
-  await expect(person(page, 'Sam')).toHaveCount(0);
-  const code = await invite(page, 'Sam');
-  await phone.unroute('**/api/households/**');
-  await phone.goto('about:blank');
-  await joined(phone, code);
-  await expect(sheet(phone)).toHaveAccessibleName('Not everything was sent');
-  await expect(sheet(phone)).toContainText('One thing recorded on this phone');
-  await phone.screenshot({ path: info.outputPath('unsent.png'), animations: 'disabled' });
-  await tap(phone, 'Close');
-  expect(await phone.evaluate(() => JSON.stringify(localStorage))).not.toContain('Star anise');
-  await phone.context().close();
-});
+    await tap(page, 'Change Sam’s');
+    await tap(page, 'Remove from Sample House');
+    await tap(page, 'Remove Sam');
+    await expect(person(page, 'Sam')).toHaveCount(0);
+    const code = await invite(page, again);
+    await phone.unroute('**/api/households/**');
+    await phone.goto('about:blank');
+    await joined(phone, code, again);
+    if (again === 'Sam') {
+      // Back on the same phone, it is still theirs to send.
+      await expect(phone.getByText('Star anise').first()).toBeVisible();
+      await expect
+        .poll(async () => {
+          await page.reload();
+          return page.getByText('Star anise').count();
+        })
+        .toBeGreaterThan(0);
+      const { households } = await (await page.request.get('/api/session')).json();
+      const base = `/api/households/${households[0].id}`;
+      for (const { id, name } of await (await page.request.get(`${base}/items`)).json()) {
+        if (name !== 'Star anise') continue;
+        await page.request.put(`${base}/items/${id}/removed`, { data: { ago: 0 } });
+      }
+      await phone.context().close();
+      return;
+    }
+    await expect(sheet(phone)).toHaveAccessibleName('Not everything was sent');
+    await expect(sheet(phone)).toContainText('One thing recorded on this phone');
+    await phone.screenshot({ path: info.outputPath('unsent.png'), animations: 'disabled' });
+    await tap(phone, 'Close');
+    expect(await phone.evaluate(() => JSON.stringify(localStorage))).not.toContain('Star anise');
+    await phone.context().close();
+  });
+}
 
 test('leaving works though its answer is lost, and nothing that arrives later is kept', async ({
   page,

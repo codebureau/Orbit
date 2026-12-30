@@ -3,6 +3,7 @@ import type { Household, Person } from '../../shared/src/api.ts';
 import { hashCode, newCode, newToken, sha256 } from './codes.ts';
 import { type Db, transaction } from './db.ts';
 import { signOut } from './devices.ts';
+import { comingBack, noteBack } from './leavers.ts';
 
 export const CODE_MINUTES = 10;
 
@@ -74,11 +75,17 @@ export function redeemDeviceCode(db: Db, code: string, now: Date): string | unde
 }
 
 /**
- * Joins a Household as someone new. Returns their device's token, or undefined if the code is wrong or
+ * Joins a Household as someone new, or as who they were if they left it a short while ago. `tokens` are what
+ * their browser still has from before. Returns their device's token, or undefined if the code is wrong or
  * expired. The answer may never reach the phone, so the code works again until that Person has
  * opened Orbit. It then replaces the device that never did, rather than adding the Person twice.
  */
-export function acceptInvitation(db: Db, code: string, now: Date): string | undefined {
+export function acceptInvitation(
+  db: Db,
+  code: string,
+  now: Date,
+  tokens: string[] = [],
+): string | undefined {
   return transaction(db, () => {
     const invitation = db
       .prepare('SELECT * FROM invitation WHERE code_hash = ? AND expires_at > ?')
@@ -93,15 +100,21 @@ export function acceptInvitation(db: Db, code: string, now: Date): string | unde
       for (const { id } of devices) signOut(db, String(id));
       return addDevice(db, personId, now);
     }
-    const personId = randomUUID();
-    db.prepare('INSERT INTO person (id, name, created_at) VALUES (?, ?, ?)').run(
-      personId,
-      String(invitation.name),
-      now.toISOString(),
-    );
+    const [householdId, name] = [String(invitation.household_id), String(invitation.name)];
+    const back = comingBack(db, { householdId, name, tokens }, now);
+    const personId = back ?? randomUUID();
+    if (back) {
+      noteBack(db, householdId, back);
+    } else {
+      db.prepare('INSERT INTO person (id, name, created_at) VALUES (?, ?, ?)').run(
+        personId,
+        name,
+        now.toISOString(),
+      );
+    }
     db.prepare(
       'INSERT INTO household_person (household_id, person_id, can_change) VALUES (?, ?, ?)',
-    ).run(String(invitation.household_id), personId, Number(invitation.can_change));
+    ).run(householdId, personId, Number(invitation.can_change));
     db.prepare('UPDATE invitation SET person_id = ? WHERE id = ?').run(
       personId,
       String(invitation.id),

@@ -477,4 +477,18 @@ export const migrations: readonly string[] = [
   ALTER TABLE routine ADD COLUMN only_for_set_at TEXT;
   ALTER TABLE routine ADD COLUMN only_for_set_by TEXT REFERENCES person (id);
   `,
+  // 31: who has left, and the devices they had, so that what only they saw is there if they come back
+  `
+  CREATE TABLE leaver (
+    household_id TEXT NOT NULL REFERENCES household (id),
+    person_id TEXT NOT NULL REFERENCES person (id),
+    left_at TEXT NOT NULL,
+    PRIMARY KEY (household_id, person_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE leaver_device (
+    token_hash TEXT PRIMARY KEY,
+    person_id TEXT NOT NULL REFERENCES person (id),
+    left_at TEXT NOT NULL
+  ) STRICT, WITHOUT ROWID;
+  `,
 ];

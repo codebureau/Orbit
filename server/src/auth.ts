@@ -268,7 +268,10 @@ export function registerAuth(
     (request, reply) => {
       const token = tryCode(reply, () => {
         const { code } = request.body;
-        return redeemDeviceCode(db, code, now()) ?? acceptInvitation(db, code, now());
+        return (
+          redeemDeviceCode(db, code, now()) ??
+          acceptInvitation(db, code, now(), readTokens(request))
+        );
       });
       if (!token) return;
       saveToken(request, reply, token);

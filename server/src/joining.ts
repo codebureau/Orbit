@@ -6,6 +6,8 @@ import { acting, body, text, USE } from './auth.ts';
 import { hashCode, newCode } from './codes.ts';
 import { type Db, transaction } from './db.ts';
 import { signOut } from './devices.ts';
+import { setSeen } from './justMe.ts';
+import { noteLeaving } from './leavers.ts';
 
 /** Long enough to send to someone who isn't here. */
 export const INVITATION_HOURS = 24;
@@ -56,6 +58,9 @@ function someoneElseCan(db: Db, householdId: string, personId: string): boolean 
   return other.get(householdId, personId) !== undefined;
 }
 
+/** Why something couldn't be shared by someone leaving, so they haven't left. */
+class NotShared extends Error {}
+
 /** Someone who may no longer invite people can't have an invitation still waiting. */
 function cancelInvitationsBy(db: Db, householdId: string, personId: string): void {
   db.prepare('DELETE FROM invitation WHERE household_id = ? AND made_by = ?').run(
@@ -64,8 +69,12 @@ function cancelInvitationsBy(db: Db, householdId: string, personId: string): voi
   );
 }
 
-/** What they recorded stays, with their name. Their devices are signed out unless they have another Household. */
-function leave(db: Db, householdId: string, personId: string): void {
+/**
+ * What they recorded stays, with their name, and what only they saw is kept, unseen, for a while. Their devices are signed out unless they have another
+ * Household.
+ */
+function leave(db: Db, householdId: string, personId: string, now: Date): void {
+  noteLeaving(db, householdId, personId, now);
   cancelInvitationsBy(db, householdId, personId);
   db.prepare('DELETE FROM invitation WHERE household_id = ? AND person_id = ?').run(
     householdId,
@@ -138,7 +147,7 @@ export function registerJoining(
       const [id, code] = [randomUUID(), newCode()];
       const expiresAt = new Date(now().getTime() + INVITATION_HOURS * 3_600_000).toISOString();
       transaction(db, () => {
-        if (again) leave(db, household.id, here.id);
+        if (again) leave(db, household.id, here.id, now());
         db.prepare('DELETE FROM invitation WHERE expires_at <= ?').run(now().toISOString());
         // Asking again for the same Person replaces the code they were given.
         for (const one of earlier) {
@@ -231,10 +240,21 @@ export function registerJoining(
     },
   );
 
-  /** Leaving, or being removed by someone who can invite people. Doing it twice is the same as once. */
-  app.delete<{ Params: { personId: string } }>(
+  /**
+   * Leaving, or being removed by someone who can invite people. Doing it twice is the same as once. Someone
+   * who leaves can first share what they marked Just me. It is all done, or none of it.
+   */
+  app.delete<{ Params: { personId: string }; Body: { share?: string[] } | null }>(
     `${base}/people/:personId`,
-    { config: USE },
+    {
+      config: USE,
+      schema: {
+        body: {
+          type: ['object', 'null'],
+          properties: { share: { type: 'array', maxItems: 500, items: text(80) } },
+        },
+      },
+    },
     (request, reply) => {
       const { person, household } = acting(request);
       const { personId } = request.params;
@@ -245,7 +265,19 @@ export function registerJoining(
       if (!someoneElseCan(db, household.id, personId)) {
         return reply.code(409).send(refusal('last_inviter'));
       }
-      transaction(db, () => leave(db, household.id, personId));
+      const share = (self && request.body?.share) || [];
+      try {
+        transaction(db, () => {
+          for (const thingId of share) {
+            const wrong = setSeen(db, household, { thingId, value: false, at: now(), now: now() });
+            if (wrong) throw new NotShared(wrong);
+          }
+          leave(db, household.id, personId, now());
+        });
+      } catch (error) {
+        if (!(error instanceof NotShared)) throw error;
+        return reply.code(error.message === 'not_found' ? 404 : 400).send(refusal(error.message));
+      }
       if (self) return reply.code(204).send();
       return reply.send(peopleOf(db, household.id, now()));
     },

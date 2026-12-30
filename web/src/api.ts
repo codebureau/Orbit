@@ -129,9 +129,14 @@ export const setCanChange = (asking: Asking, id: string, value: boolean) =>
 /** Whether to be nudged on the last day for what someone else is doing. */
 export const setHearsOthers = (asking: Asking, value: boolean) =>
   people<{ value: boolean }>(asking, '/hears-others', 'PUT', { value });
-/** Nothing is answered to someone who has just left. */
-export const removePerson = (asking: Asking, id: string) =>
-  people<People | undefined>(asking, `/people/${id}`, 'DELETE');
+/** Nothing is answered to someone who has just left. They can first share what only they saw. */
+export const removePerson = (asking: Asking, id: string, share: string[] = []) =>
+  people<People | undefined>(
+    asking,
+    `/people/${id}`,
+    'DELETE',
+    share.length > 0 ? { share } : undefined,
+  );
 
 export const getEverything = (asking: Asking) => ask(asking, '/items');
 
