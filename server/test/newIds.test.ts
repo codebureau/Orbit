@@ -119,6 +119,8 @@ test('an id that belongs to anything else is refused everywhere, and changes not
   const taken = await everyKind();
   taken.household = home.split('/').at(-1) ?? '';
   taken.person = String(db.prepare('SELECT id FROM person').get()?.id);
+  await ok('POST', '/invitations', { name: 'Robin' });
+  taken.invitation = String(db.prepare('SELECT id FROM invitation').get()?.id);
   const [tea, low, bins] = [uuid(), uuid(), uuid()];
   await ok('POST', '/items', { id: tea, name: 'Tea', lowId: low });
   await ok('POST', '/routines', { id: bins, name: 'Tea making' });
@@ -134,7 +136,9 @@ test('an id that belongs to anything else is refused everywhere, and changes not
     tried.push(name);
     for (const [field, made] of Object.entries(makes)) {
       for (const [kind, id] of Object.entries(taken)) {
-        if (kind === made || (kind === 'alias' && made === 'item')) continue;
+        // One sent before, unless it is part of another Routine.
+        const again = kind === made && made !== 'part' && made !== 'portion';
+        if (again || (kind === 'alias' && made === 'item')) continue;
         const ids = Object.fromEntries(Object.keys(makes).map((one) => [one, uuid()]));
         const given = { ...ids, [field]: id };
         const [method, path = ''] = address.split(' ');
@@ -201,6 +205,24 @@ test('an id that already means something can’t be given to another', async () 
   await ok('POST', '/tracked', { id: meant, name: 'Tea' });
   const { items } = await ok('POST', '/items', { id: meant, name: 'Soap', lowId: uuid() });
   expect(items).toMatchObject([{ id: tea, name: 'Tea', low: {} }]);
+});
+
+test('a Routine two phones set up keeps what both say of it', async () => {
+  const [one, other, part, same] = [uuid(), uuid(), uuid(), uuid()];
+  await ok('POST', '/routines', { id: one, name: 'Bins' });
+  await ok('PUT', `/routines/${one}/parts/${part}`, { version: uuid(), ...pattern });
+  await ok('POST', '/routines', { id: other, name: 'Bins' });
+  for (const [routine, given] of [
+    [other, same],
+    [other, same],
+    [one, same],
+    [other, part],
+  ]) {
+    const path = `/routines/${routine}/parts/${given}`;
+    await ok('PUT', path, { version: uuid(), ...pattern, every: 2 });
+  }
+  const { routines } = await ok('GET', '/items');
+  expect(routines).toMatchObject([{ id: one, parts: [{ id: part, every: 2 }] }]);
 });
 
 test('a word can’t be the id of a correction, which is then looked for in all that is sent', async () => {

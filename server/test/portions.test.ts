@@ -236,7 +236,7 @@ test('changing or removing a Routine leaves what it had already used', async () 
   on('2026-03-25');
   routine = randomUUID();
   await send('POST', '/routines', { id: routine, name: 'Cat treatment two', ago: 0 });
-  await setPortion(first, 'Miso', 2);
+  await setPortion(randomUUID(), 'Miso', 2);
   expect(await now()).toBe(16);
 });
 

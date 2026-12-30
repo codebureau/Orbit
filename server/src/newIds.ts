@@ -22,7 +22,7 @@ const KEPT = {
 export type Made = keyof typeof KEPT;
 
 /** What only the server makes, and is looked for in what a phone sends. */
-const OWN = ['household', 'person', 'routine_away'];
+const OWN = ['household', 'person', 'invitation', 'routine_away'];
 
 /** Whether an id belongs to anything, leaving out one kind, or to what that id turned out to mean. */
 export function isTaken(db: Db, id: string, except?: Made): boolean {
@@ -45,6 +45,20 @@ export function isTaken(db: Db, id: string, except?: Made): boolean {
 }
 
 /**
+ * Whether a part or Portion is of another Routine. Each version of one has the same id, so nothing else
+ * stops two Routines from having it.
+ */
+const isElsewhere = (db: Db, id: string, what: 'part' | 'portion', routineId: string): boolean =>
+  db
+    .prepare(
+      `WITH same (id, real) AS (SELECT id, real_id FROM same_as WHERE id IN (?1, ?2))
+       SELECT 1 FROM routine_${what}
+       WHERE ${what}_id IN (SELECT ?1 UNION SELECT real FROM same WHERE id = ?1)
+         AND routine_id NOT IN (SELECT ?2 UNION SELECT real FROM same WHERE id = ?2)`,
+    )
+    .get(id, routineId) !== undefined;
+
+/**
  * Whether what was sent gives something new an id that isn't free. `makes` says which of the things sent
  * is for what. The same kind is fine: it was sent before. The last of `sent` counts most, so what is in the
  * address can't be hidden by something of the same name.
@@ -57,6 +71,11 @@ export function givesTaken(db: Db, makes: Record<string, Made>, ...sent: unknown
   });
   return (
     new Set(ids.map(({ id }) => id)).size < ids.length ||
-    ids.some(({ id, made }) => isTaken(db, id, made))
+    ids.some(
+      ({ id, made }) =>
+        isTaken(db, id, made) ||
+        ((made === 'part' || made === 'portion') &&
+          isElsewhere(db, id, made, String(given.routineId))),
+    )
   );
 }
