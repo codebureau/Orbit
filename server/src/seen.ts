@@ -32,8 +32,10 @@ export function whoSees(db: Db, ids: string[]): (string | null)[] {
            UNION SELECT item_id FROM photo WHERE id IN (SELECT id FROM meant)
            UNION SELECT routine_id FROM routine_done WHERE id IN (SELECT id FROM meant)
            UNION SELECT routine_id FROM routine_away WHERE id IN (SELECT id FROM meant)
-           UNION SELECT routine_id FROM routine_part WHERE version IN (SELECT id FROM meant)
-           UNION SELECT routine_id FROM routine_portion WHERE version IN (SELECT id FROM meant))
+           UNION SELECT routine_id FROM routine_part
+             WHERE version IN (SELECT id FROM meant) OR part_id IN (SELECT id FROM meant)
+           UNION SELECT routine_id FROM routine_portion
+             WHERE version IN (SELECT id FROM meant) OR portion_id IN (SELECT id FROM meant))
        SELECT only_for FROM item WHERE id IN (SELECT id FROM things)
        UNION SELECT only_for FROM routine WHERE id IN (SELECT id FROM things)`,
     )

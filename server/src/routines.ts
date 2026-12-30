@@ -9,7 +9,7 @@ import { checkNote } from '../../shared/src/notes.ts';
 import { clashes, named } from '../../shared/src/pairs.ts';
 import { FURTHEST_MOVE_DAYS, isPattern, isTime } from '../../shared/src/routines.ts';
 import { checkTopic } from '../../shared/src/topics.ts';
-import { acting, adding, body, text, USE } from './auth.ts';
+import { acting, adding, address, body, text, USE } from './auth.ts';
 import { ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { settleDone } from './fixes.ts';
@@ -48,7 +48,10 @@ export function registerRoutines(
     Body: { id: string; name: string; justMe?: boolean; insteadOf?: string; ago: number };
   }>(
     `${base}/routines`,
-    { schema: adding({ id, name: text(60), ago }, { insteadOf: id }) },
+    {
+      config: { makes: { id: 'routine' } },
+      schema: adding({ id, name: text(60), ago }, { insteadOf: id }),
+    },
     (request, reply) => {
       const { person, household } = acting(request);
       const given = request.body.id;
@@ -171,14 +174,18 @@ export function registerRoutines(
   }>(
     `${base}/routines/:routineId/parts/:partId`,
     {
-      schema: body({
-        version: id,
-        name,
-        every: { type: 'integer' },
-        unit: { type: 'string' },
-        startsOn: { type: 'string' },
-        ago,
-      }),
+      config: { makes: { partId: 'part', version: 'partVersion' } },
+      schema: {
+        ...address({ partId: id }),
+        ...body({
+          version: id,
+          name,
+          every: { type: 'integer' },
+          unit: { type: 'string' },
+          startsOn: { type: 'string' },
+          ago,
+        }),
+      },
     },
     (request, reply) => {
       const { person, household } = acting(request);
@@ -241,13 +248,17 @@ export function registerRoutines(
   }>(
     `${base}/routines/:routineId/portions/:portionId`,
     {
-      schema: body({
-        version: id,
-        name,
-        itemId: id,
-        halves: { type: 'integer', minimum: 1, maximum: MOST_PORTION_HALVES },
-        ago,
-      }),
+      config: { makes: { portionId: 'portion', version: 'portionVersion' } },
+      schema: {
+        ...address({ portionId: id }),
+        ...body({
+          version: id,
+          name,
+          itemId: id,
+          halves: { type: 'integer', minimum: 1, maximum: MOST_PORTION_HALVES },
+          ago,
+        }),
+      },
     },
     (request, reply) => {
       const { person, household } = acting(request);
@@ -518,7 +529,10 @@ export function registerRoutines(
   /** `on` is the day it was for. Everyone who did it is recorded. */
   app.post<{ Params: { routineId: string }; Body: { id: string; on: string; ago: number } }>(
     `${base}/routines/:routineId/done`,
-    { config: USE, schema: body({ id, on: { type: 'string' }, ago }) },
+    {
+      config: { ...USE, makes: { id: 'done' } },
+      schema: body({ id, on: { type: 'string' }, ago }),
+    },
     (request, reply) => {
       const { on } = request.body;
       if (!isDate(on)) return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);

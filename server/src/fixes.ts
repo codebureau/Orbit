@@ -5,7 +5,7 @@ import { type DateOnly, isDate, todayIn } from '../../shared/src/dates.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { dealsWith } from '../../shared/src/onItsWay.ts';
 import { arrivedAbout } from '../../shared/src/supply.ts';
-import { acting, body, type Seen, text, USE } from './auth.ts';
+import { acting, address, body, type Seen, text, USE } from './auth.ts';
 import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { FINISHED, wouldClash } from './finished.ts';
@@ -440,7 +440,10 @@ export function registerFixes(
 
   app.put<{ Params: { fixId: string }; Body: { about: string; fix: Fix; ago: number } }>(
     path,
-    { config: USE, schema: body({ about: text(80), fix: FIX, ago }) },
+    {
+      config: { ...USE, makes: { fixId: 'fix' } },
+      schema: { ...body({ about: text(80), fix: FIX, ago }), ...address({ fixId: id }) },
+    },
     (request, reply) => {
       const { person, household } = acting(request);
       const { fixId } = request.params;
@@ -495,7 +498,7 @@ export function registerFixes(
     path,
     {
       config: USE,
-      schema: { ...body({ ago }), params: { type: 'object', properties: { fixId: id } } },
+      schema: { ...body({ ago }), ...address({ fixId: id }) },
     },
     (request, reply) => {
       const { person, household } = acting(request);

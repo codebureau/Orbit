@@ -105,7 +105,7 @@ export function registerItems(
   /** Adds an Item that isn't Running low. A name already in use means that Item. */
   app.post<{ Body: { id: string; name: string; justMe?: boolean; ago: number } }>(
     `${base}/tracked`,
-    { schema: adding({ id, name: text(60), ago }) },
+    { config: { makes: { id: 'item' } }, schema: adding({ id, name: text(60), ago }) },
     (request, reply) => {
       const who = acting(request);
       const given = request.body.id;
@@ -128,7 +128,10 @@ export function registerItems(
     Body: { id: string; name: string; lowId: string; justMe?: boolean; ago: number };
   }>(
     `${base}/items`,
-    { schema: adding({ id, name: text(60), lowId: id, ago }) },
+    {
+      config: { makes: { id: 'item', lowId: 'low' } },
+      schema: adding({ id, name: text(60), lowId: id, ago }),
+    },
     (request, reply) => {
       const who = acting(request);
       const name = cleanName(request.body.name);
@@ -139,6 +142,9 @@ export function registerItems(
         const seen = db.prepare(`SELECT 1 FROM running_low WHERE ${OWN_LOW}`);
         const { lowId } = request.body;
         if (seen.get(lowId, who.household.id) || meaning(request, lowId) !== lowId) return true;
+        // Someone else had already added it, so that is the one meant, whatever this calls it.
+        const meant = meaning(request, request.body.id);
+        if (meant !== request.body.id) return report(who, lowId, meant, false, at);
         const known = named(itemsOf(db, who.household, now()), name, request.body.justMe);
         if (known) sameAs(request.body.id, who.household, known.id);
         if (known) return report(who, request.body.lowId, known.id, false, at);
@@ -182,7 +188,7 @@ export function registerItems(
 
   app.post<{ Params: { itemId: string }; Body: { id: string; ago: number } }>(
     `${base}/items/:itemId/running-low`,
-    { config: USE, schema: body({ id, ago }) },
+    { config: { ...USE, makes: { id: 'low' } }, schema: body({ id, ago }) },
     (request, reply) =>
       answer(
         request,
@@ -242,7 +248,7 @@ export function registerItems(
   }>(
     `${base}/items/:itemId/held-up`,
     {
-      config: USE,
+      config: { ...USE, makes: { id: 'heldUp' } },
       schema: {
         body: {
           ...body({ id, until: {}, ago }).body,

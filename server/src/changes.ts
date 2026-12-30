@@ -3,6 +3,7 @@ import type { ApiError, Everything, Household, Item } from '../../shared/src/api
 import { acting, type Seen } from './auth.ts';
 import type { Db } from './db.ts';
 import { everythingOf, itemsOf } from './itemsOf.ts';
+import { isTaken } from './newIds.ts';
 
 // What every Change a phone sends has in common: it can be late, and it can be sent twice.
 
@@ -73,8 +74,9 @@ export function changesTo(db: Db, now: () => Date) {
       return row ? String(row.real_id) : given;
     },
 
+    /** Never for an id that is something itself, as that could then no longer be reached. */
     sameAs: (given: string, household: Seen, real: string) =>
-      given !== real &&
+      !isTaken(db, given) &&
       db
         .prepare(
           `INSERT INTO same_as (id, household_id, real_id, said_by) VALUES (?, ?, ?, ?)

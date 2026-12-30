@@ -483,7 +483,7 @@ const bins = randomUUID();
 const own = (path: string) => `/api/households/${home}/routines/${bins}${path}`;
 const remindAt = (time: string | null, daysBefore = 1) =>
   call('PUT', own('/reminder'), { daysBefore, at: time, ago: 0 });
-const setPart = (startsOn: string, partId = 'waste-part-1') =>
+const setPart = (startsOn: string, partId = '00000000-0000-4000-8000-0000000000a0') =>
   call('PUT', own(`/parts/${partId}`), {
     version: randomUUID(),
     name: 'general waste',
