@@ -8,7 +8,7 @@ import { acting, body, USE } from './auth.ts';
 import { afterLast, ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { wouldClash } from './finished.ts';
-import { itemsOf } from './itemsOf.ts';
+import { isHere, itemsOf } from './itemsOf.ts';
 
 const HOUSE_ITEM = 'id = ? AND household_id = ?';
 
@@ -43,6 +43,10 @@ export function registerSetup(
         (question === 'kind' && value !== 'service') || (question === 'oneOff' && value !== 1);
       if (again && wouldClash(db, itemId, household.id)) {
         return reply.code(400).send({ error: 'name_used' } satisfies ApiError);
+      }
+      // They left before this was sent, so it changes nothing.
+      if (question === 'assigned' && value && !isHere(db, household.id, String(value))) {
+        return answer(request, reply, true);
       }
       transaction(db, () => {
         const kept = db

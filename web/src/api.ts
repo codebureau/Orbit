@@ -126,6 +126,9 @@ export const setCanInvite = (asking: Asking, id: string, value: boolean) =>
   people<People>(asking, `/people/${id}/can-invite`, 'PUT', { value });
 export const setCanChange = (asking: Asking, id: string, value: boolean) =>
   people<People>(asking, `/people/${id}/can-change`, 'PUT', { value });
+/** Whether to be nudged on the last day for what someone else is doing. */
+export const setHearsOthers = (asking: Asking, value: boolean) =>
+  people<{ value: boolean }>(asking, '/hears-others', 'PUT', { value });
 /** Nothing is answered to someone who has just left. */
 export const removePerson = (asking: Asking, id: string) =>
   people<People | undefined>(asking, `/people/${id}`, 'DELETE');
@@ -165,6 +168,7 @@ function sendRoutineChange(send: Sending, change: RoutineChange, ago: number) {
       return send('PUT', `${routine}/cut-off`, { value: change.value, ago });
     case 'note':
     case 'topic':
+    case 'assigned':
       return send('PUT', `${routine}/${change.kind}`, {
         value: change.value,
         ifNone: change.ifNone,

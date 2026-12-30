@@ -2,12 +2,13 @@ import { useLayoutEffect, useRef } from 'react';
 import { TYPE_NAMES, TYPES, type Type } from '../../shared/src/types.ts';
 import { Glyph } from './Glyph.tsx';
 
-/** What a thing is, in the same few words and symbols everywhere. */
-export function Cue({ type }: { type: Type }) {
+/** What a thing is, and who has taken it on, in the same few words and symbols everywhere. */
+export function Cue({ type, whose }: { type: Type; whose?: string }) {
   return (
     <span className="cue">
       <Glyph of={type} />
       <span className="cue-name">{TYPE_NAMES[type]}</span>
+      {whose && <span className="whose">{whose}</span>}
     </span>
   );
 }

@@ -45,6 +45,8 @@ export interface Routine {
   note?: string | null;
   /** What it is to do with, as for an Item. */
   topic?: string | null;
+  /** The id of the Person it is Assigned to, as for an Item. */
+  assigned?: string | null;
   /** When it wasn't due, because it had been removed. */
   away?: Away[];
 }

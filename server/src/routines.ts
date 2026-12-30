@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { checkAssigned } from '../../shared/src/answers.ts';
 import type { ApiError, Household } from '../../shared/src/api.ts';
 import { changesFrom, MOST_PORTION_HALVES } from '../../shared/src/counting.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
@@ -10,6 +11,7 @@ import { acting, body, text, USE } from './auth.ts';
 import { ago, changesTo, id, orJustAfter } from './changes.ts';
 import { type Db, transaction } from './db.ts';
 import { settleDone } from './fixes.ts';
+import { isHere } from './itemsOf.ts';
 import { routinesOf } from './routinesOf.ts';
 
 const OWN = 'id = ? AND household_id = ?';
@@ -330,10 +332,11 @@ export function registerRoutines(
     },
   );
 
-  // Both are a few words, or null to take them away.
+  // Each is null to take it away.
   for (const [what, check] of [
     ['note', checkNote],
     ['topic', checkTopic],
+    ['assigned', checkAssigned],
   ] as const) {
     app.put<{
       Params: { routineId: string };
@@ -353,6 +356,10 @@ export function registerRoutines(
         if (value === undefined) return reply.code(400).send(wrong);
         const routineId = current(request);
         const at = before(request.body.ago);
+        // They left before this was sent, so it changes nothing.
+        if (what === 'assigned' && value && !isHere(db, acting(request).household.id, value)) {
+          return answer(request, reply, routineId !== undefined);
+        }
         db.prepare(
           `UPDATE routine SET ${what} = ?, ${what}_set_by = ?,
              ${what}_set_at = max(coalesce(${what}_set_at, ''), ?)

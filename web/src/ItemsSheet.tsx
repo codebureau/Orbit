@@ -26,6 +26,8 @@ interface Props extends Compactness, Hiding {
   unseen: { count: number; needing: number; topics: string[] };
   isShown: (thing: Item | Routine) => boolean;
   onTopic: ComponentProps<typeof Sort>['onTopic'];
+  /** Who has taken it on, if anyone has. */
+  whose: (thing: Item | Routine) => string | undefined;
   /** The one last opened from here. */
   at?: string;
   onPick: (item: Item) => void;
@@ -45,6 +47,7 @@ export function ItemsSheet({
   onShow,
   isShown,
   onTopic,
+  whose,
   unseen,
   words,
   onWords,
@@ -83,7 +86,7 @@ export function ItemsSheet({
       onClick={() => onPick(item)}
     >
       <strong>{item.name}</strong>
-      <Cue type={typeOf(item)} />
+      <Cue type={typeOf(item)} whose={whose(item)} />
       <span className="stands">{sentence(standing(item, clock.today))}</span>
       {because.get(item.id) && <span className="because">{because.get(item.id)}</span>}
     </button>
@@ -128,7 +131,7 @@ export function ItemsSheet({
               onClick={() => onPickRoutine(routine)}
             >
               <strong>{routine.name}</strong>
-              <Cue type="repeats" />
+              <Cue type="repeats" whose={whose(routine)} />
               <span className="stands">{sentence(routineStanding(routine, clock))}</span>
               {because.get(routine.id) && (
                 <span className="because">{because.get(routine.id)}</span>

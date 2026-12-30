@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import type { Everything, Item } from '../../shared/src/api.ts';
+import type { Everything, Item, Person } from '../../shared/src/api.ts';
 import { amount, type Portion } from '../../shared/src/counting.ts';
 import { type Clock, dayName } from '../../shared/src/dates.ts';
 import { sameName } from '../../shared/src/names.ts';
@@ -29,6 +29,7 @@ import { PAIR_HINT } from './questions.ts';
 import { type Step, Steps } from './Steps.tsx';
 import { topicStep } from './Topic.tsx';
 import { Way } from './Way.tsx';
+import { whoGroup } from './WhoDoes.tsx';
 
 type Pattern = Pick<Part, 'every' | 'unit'>;
 type NewPart = Omit<Part, 'until'>;
@@ -62,6 +63,8 @@ interface Props {
   clock: Clock;
   all: Everything;
   onTopic: (topic: string) => void;
+  person: Person;
+  onAssign: (personId: string | null) => void;
   /** The one question to ask, if not all of it. */
   only?: string;
   /** Set when it is reached from an Item it may be for. */
@@ -113,6 +116,8 @@ export function RoutineSheet({
   clock,
   all,
   onTopic,
+  person,
+  onAssign,
   only,
   start,
   onDo,
@@ -202,6 +207,15 @@ export function RoutineSheet({
             { title: 'About it', steps: [topic, note] },
             { title: when, steps: rest },
             { title: 'What it uses', steps: uses },
+            ...whoGroup({
+              thing: routine,
+              all,
+              person,
+              onAssign: (id) => {
+                answered();
+                onAssign(id);
+              },
+            }),
             { title: 'Reminders', steps: reminds },
           ],
         };

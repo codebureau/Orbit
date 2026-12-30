@@ -1,4 +1,4 @@
-import type { Everything, Item } from '../../shared/src/api.ts';
+import type { Everything, Item, Person } from '../../shared/src/api.ts';
 import {
   changesFrom,
   countOn,
@@ -20,8 +20,24 @@ import { awayOf, type Home, onceOf, partOf, portionOf, routinesOf } from './rout
 
 export function everythingOf(db: Db, household: Home, now: Date): Everything {
   const routines = routinesOf(db, household, now);
-  return { items: itemsOf(db, household, now, routines), routines };
+  return {
+    items: itemsOf(db, household, now, routines),
+    routines,
+    people: peopleIn(db, household.id),
+  };
 }
+
+const peopleIn = (db: Db, householdId: string): Person[] =>
+  db
+    .prepare(
+      `SELECT person.id, name FROM household_person JOIN person ON person.id = person_id
+       WHERE household_id = ? ORDER BY person.created_at, name`,
+    )
+    .all(householdId)
+    .map((row) => ({ id: String(row.id), name: String(row.name) }));
+
+export const isHere = (db: Db, householdId: string, personId: string): boolean =>
+  peopleIn(db, householdId).some(({ id }) => id === personId);
 
 /** From when it was noticed until the day it is Needed by, if someone gave one. */
 const lastsDays = (low: Record<string, unknown>) =>
@@ -110,6 +126,8 @@ export function itemsOf(
         note,
         barcode,
         topic,
+        assigned,
+        othersToo,
       } = JSON.parse(String(row.answers));
       return {
         id,
@@ -153,6 +171,8 @@ export function itemsOf(
         ...(barcode && { barcode }),
         // Said to be nothing in particular is something someone said.
         ...(typeof topic === 'string' && { topic }),
+        ...(assigned && { assigned }),
+        ...(othersToo && { othersToo }),
         ...(row.photo_id !== null && { photo: String(row.photo_id) }),
         ...(past.has(id) && { past: past.get(id) }),
         ...(shops.has(id) && { shop: shops.get(id) }),

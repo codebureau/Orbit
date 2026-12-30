@@ -443,4 +443,11 @@ export const migrations: readonly string[] = [
   INSERT INTO past_answer (item_id, question, set_at, value)
     SELECT id, 'leadDays', coalesce(lead_set_at, ''), lead_days FROM item WHERE lead_days IS NOT NULL;
   `,
+  // 28: who does a Routine (for an Item it is an answer), and who hears about what others are doing
+  `
+  ALTER TABLE routine ADD COLUMN assigned TEXT REFERENCES person (id);
+  ALTER TABLE routine ADD COLUMN assigned_set_at TEXT;
+  ALTER TABLE routine ADD COLUMN assigned_set_by TEXT REFERENCES person (id);
+  ALTER TABLE household_person ADD COLUMN hears_others INTEGER NOT NULL DEFAULT 1;
+  `,
 ];

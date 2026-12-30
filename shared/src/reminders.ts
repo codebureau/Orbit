@@ -1,4 +1,5 @@
-import type { Item } from './api.ts';
+import type { Everything, Item } from './api.ts';
+import { someoneElse } from './assigned.ts';
 import { addDays, type Clock, clockIn, type DateOnly, daysFrom, instantOf } from './dates.ts';
 import { onItsWay } from './onItsWay.ts';
 import {
@@ -70,7 +71,7 @@ export const mentioned = (left: number, ahead: number): boolean =>
  * it is left out, because overdue Items show only in the app. One the Person asked to have again also
  * mentions what became overdue at midnight. Something On its way needs nothing, unless this is the one
  * summary that asks whether it has arrived: `asking` has the ids of those orders. `doing` is from
- * `routinesInSummary`.
+ * `routinesInSummary`, and `used` is what those may use, even if it is for someone else to get.
  */
 export function summary(
   items: Item[],
@@ -78,13 +79,14 @@ export function summary(
   askedFor = false,
   asking: ReadonlySet<string> = new Set(),
   doing: { routine: Routine; occurrence: Occurrence }[] = [],
+  used = items,
 ): Message | undefined {
   const earliest = askedFor ? -1 : 0;
   const routines = doing.map(
     ({ routine, occurrence }): Line => ({
       name: routine.name,
       button: { canDo: { routineId: routine.id, on: occurrence.on } },
-      advice: adviseRoutine(routine, occurrence, today, items),
+      advice: adviseRoutine(routine, occurrence, today, used),
       day: occurrence.on,
     }),
   );
@@ -151,6 +153,30 @@ export function nudge(item: Item, today: DateOnly, askedFor = false): Message | 
     body: `${sentence(advice.headline)}. ${advice.detail}`,
     ...canOrder(item, today),
   };
+}
+
+/** Someone to be reminded, and whether they want to know about what others are doing. */
+export interface Reminded {
+  id: string;
+  hearsOthers: boolean;
+}
+
+/**
+ * The Last-day nudge as one Person gets it. Everyone hears of one that is Assigned too, as it may have
+ * been forgotten, unless it or they have that turned off.
+ */
+export function nudgeFor(
+  person: Reminded,
+  item: Item,
+  all: Everything,
+  today: DateOnly,
+  askedFor = false,
+): Message | undefined {
+  const other = someoneElse(item, all, person.id);
+  if (other && (!person.hearsOthers || item.othersToo === 'no')) return undefined;
+  const message = nudge(item, today, askedFor);
+  if (!message || !other) return message;
+  return { ...message, body: `${message.body} ${other.name} was doing this.` };
 }
 
 /** The Routines without a time of their own that today's summary brings up. One not done isn't repeated. */
@@ -223,6 +249,12 @@ export function noLongerNeeded(routine: Routine, on: DateOnly, clock: Clock): Me
 
 /** For one that has been removed, or moved to another day. */
 export const notDue = (name: string): Message => ({ title: `${name}: no longer due`, body: '' });
+
+/** For whoever was reminded before someone else took it on. */
+export const takenOn = (name: string, by: string): Message => ({
+  title: `${name}: ${by} is doing this`,
+  body: '',
+});
 
 /** Not for something bought locally, or already On its way. */
 function canOrder(item: Item, today: DateOnly): Pick<Message, 'canOrder' | 'canFinish'> {

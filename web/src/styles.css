@@ -917,6 +917,18 @@ a.way {
   height: 1.125rem;
 }
 
+/* Whose it is. */
+.cue .whose {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cue .whose::before {
+  content: "· ";
+  color: var(--ink-soft);
+}
+
 .fact .stands {
   flex-basis: 100%;
 }
@@ -1083,7 +1095,19 @@ a.way {
 
 /* One line each where it fits. The buttons above have the words for the symbols. */
 .compact .cue {
+  display: contents;
+}
+
+.compact .cue > :first-child {
   order: -1;
+}
+
+.compact .cue .whose {
+  font-size: 0.875rem;
+}
+
+.compact .cue .whose::before {
+  content: none;
 }
 
 .compact .cue-name {

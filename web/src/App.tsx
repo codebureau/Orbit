@@ -179,6 +179,9 @@ export function App() {
       )}
       {sheet === 'settings' && (
         <SettingsSheet
+          personId={session.person.id}
+          household={household}
+          onChanged={refresh}
           backup={session.backup}
           version={session.version}
           onClose={() => setSheet('person')}

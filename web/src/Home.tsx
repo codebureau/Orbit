@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { BackupState, Household, Item, Person } from '../../shared/src/api.ts';
+import { someoneElse } from '../../shared/src/assigned.ts';
 import type { Change, SaidOrder } from '../../shared/src/changes.ts';
 import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { verb } from '../../shared/src/heldUp.ts';
@@ -60,6 +61,7 @@ import { Store, type View } from './store.ts';
 import { ALL, isAll, type Showing, Types } from './Types.tsx';
 import { ignoreSecondTap } from './taps.ts';
 import { Way } from './Way.tsx';
+import { whoLine, whoseOf } from './WhoDoes.tsx';
 
 const VIEWS = [
   { value: 'cards', label: 'Cards' },
@@ -71,6 +73,9 @@ const MINUTE_MS = 60_000;
 const MOST_WHENEVER = 3;
 /** Enough for the day they matter. */
 const MOST_SKIPPED = 40;
+
+/** Where a card is: with what needs this Person, what someone else is doing, or what is coming up. */
+type Among = 'mine' | 'others' | 'later';
 
 type Doing = Parameters<Store['do']>[0];
 interface Notice {
@@ -100,7 +105,10 @@ interface HomeProps {
 export function Home({ person, household, backup, onSignedOut, onCannotChange }: HomeProps) {
   const mayChange = household.canChange !== false;
   const [store] = useState(() => new Store(person, household));
-  const { items, routines, waiting, problem } = useSyncExternalStore(store.subscribe, store.view);
+  const { items, routines, people, waiting, problem } = useSyncExternalStore(
+    store.subscribe,
+    store.view,
+  );
   const [open, setOpen] = useState<string>();
   const [reporting, setReporting] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -112,7 +120,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   const [gotLast, setGotLast] = useState<{
     itemId: string;
     orderId: string;
-    soon: boolean;
+    among: Among;
     next: string[];
   }>();
   /** What was last said here to be held up, which is asked why. */
@@ -339,6 +347,9 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     else if (mayChange) report(crypto.randomUUID(), cleanName(name), true, code);
   }
 
+  const all = { items: items ?? [], routines, people };
+  const theirs = (thing: Item | Routine) => someoneElse(thing, all, person.id);
+
   const due = routines.flatMap((routine) => {
     const occurrence = dueNow(routine, clock);
     return occurrence ? [{ routine, occurrence }] : [];
@@ -378,6 +389,11 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     .sort((a, b) => urgency(a.advice).localeCompare(urgency(b.advice)));
   const soon = needing.filter((item) => item.advice.soon);
   const later = needing.filter((item) => !item.advice.soon);
+  /** What someone else has taken on waits apart, and isn't counted. */
+  const dueMine = due.filter(({ routine }) => !theirs(routine));
+  const dueTheirs = due.filter(({ routine }) => theirs(routine));
+  const soonMine = soon.filter((item) => !theirs(item));
+  const soonTheirs = soon.filter(theirs);
   const whenever = (items ?? []).filter(isWhenever);
 
   const coming = (items ?? [])
@@ -427,6 +443,31 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     </>
   );
 
+  const whose = (thing: Item | Routine) => whoseOf(thing, all, person);
+  const whoFor = (thing: Item | Routine) => ({
+    whose: whose(thing),
+    who: whoLine({ thing, all, person, onAssign: (id) => assign(thing, id) }),
+  });
+  const saysWho = (one: Item | Routine, value: string | null): Doing =>
+    'parts' in one
+      ? { kind: 'assigned', routineId: one.id, value }
+      : { kind: 'answer', itemId: one.id, question: 'assigned', value };
+
+  /** From its card, which may go to where the others' are. */
+  function assign(thing: Item | Routine, value: string | null) {
+    const those = sharing(thing, all);
+    const to =
+      value === person.id ? 'you are' : `${people?.find(({ id }) => id === value)?.name} is`;
+    act(
+      those.map((one) => saysWho(one, value)),
+      {
+        text: value ? `${thing.name}: ${to} doing this` : `${thing.name}: anyone can do this`,
+        undo: () => act(those.map((one) => saysWho(one, one.assigned ?? null))),
+      },
+      value && value !== person.id ? '' : open,
+    );
+  }
+
   const photo = ({ id, name, photo: photoId }: Item) =>
     photoId && (
       <Photo
@@ -464,6 +505,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
 
   const common = (item: Item) => ({
     photo: photo(item),
+    ...whoFor(item),
     open: open === item.id,
     onToggle: () => {
       setHeldUpLast(undefined);
@@ -602,7 +644,6 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     });
   }
 
-  const all = { items: items ?? [], routines };
   /** Where things have come from, likeliest first for this Item. */
   const knownFor = (item: Pick<Item, 'id'>): Known => {
     const own = items?.find(({ id }) => id === item.id);
@@ -697,9 +738,10 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     const { id: itemId, name, kind, low, supply, heldUp, past = [] } = item;
     const text = kind === 'service' ? `Done: ${name}` : `Got ${name}`;
     const orderId = crypto.randomUUID();
-    const among = item.advice.soon ? soon : later;
-    const next = among.slice(among.findIndex(({ id }) => id === itemId) + 1).map(({ id }) => id);
-    setGotLast({ itemId, orderId, soon: item.advice.soon, next });
+    const among = !item.advice.soon ? 'later' : theirs(item) ? 'others' : 'mine';
+    const some = { mine: soonMine, others: soonTheirs, later }[among];
+    const next = some.slice(some.findIndex(({ id }) => id === itemId) + 1).map(({ id }) => id);
+    setGotLast({ itemId, orderId, among, next });
     if (low) {
       const lowId = low.id;
       const back = { itemId, lowId, orderId, low, supply, heldUp };
@@ -811,13 +853,13 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   }
   const askingGot = gotAsk();
   /** Asked where the card was, so what is around it stays where it is. */
-  function cardsOf(some: NeedingItem[], areSoon: boolean) {
+  function cardsOf(some: NeedingItem[], among: Among) {
     const at = some.findIndex(({ id }) => gotLast?.next.includes(id));
     const before = at < 0 ? some : some.slice(0, at);
     return (
       <>
         {before.map(card)}
-        {gotLast?.soon === areSoon && askingGot}
+        {gotLast?.among === among && askingGot}
         {at >= 0 && some.slice(at).map(card)}
       </>
     );
@@ -917,7 +959,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     return {
       topics,
       count: of([...(items ?? []), ...routines]),
-      needing: of([...soon, ...due.map(({ routine }) => routine)]),
+      needing: of([...soonMine, ...dueMine.map(({ routine }) => routine)]),
     };
   };
 
@@ -939,6 +981,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
         item={item}
         today={today}
         photo={photo(item)}
+        whose={whose(item)}
         onReport={() => reportItem(item)}
         onEdit={() => setAbout(item)}
       />
@@ -973,6 +1016,11 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     }
   }
 
+  /** The same for who does it. */
+  function sayWho(thing: Item | Routine, value: string | null) {
+    for (const one of sharing(thing, all)) store.do(saysWho(one, value));
+  }
+
   /** Only now is there anything to keep. */
   function keepRoutine({ id: routineId, name }: Routine) {
     if (!routines.some(({ id }) => id === routineId)) {
@@ -988,6 +1036,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       key={routine.id}
       routine={routine}
       doing={adviseRoutine(routine, occurrence, today, items)}
+      {...whoFor(routine)}
       open={open === routine.id}
       onToggle={() => {
         setOpen(open === routine.id ? undefined : routine.id);
@@ -1020,6 +1069,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           key={id}
           routine={routine}
           clock={clock}
+          whose={whose(routine)}
           onEdit={() => setAboutRoutine(routine)}
         />
       )
@@ -1041,7 +1091,10 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
 
   const seen = items?.find(({ id }) => id === seeing);
   if (seeing && !seen?.photo) setSeeing(undefined);
-  const needed = soon.length + due.length;
+  const needed = soonMine.length + dueMine.length;
+  const doing = [...dueTheirs.map(({ routine }) => routine), ...soonTheirs].map(theirs);
+  /** By name, if they are all one Person's. */
+  const oneOther = doing.every((one) => one?.id === doing[0]?.id) ? doing[0]?.name : undefined;
   const quiet = needing.length + coming.length + due.length === 0;
 
   const allItems = (
@@ -1121,15 +1174,18 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             {needsYou(needed)}
           </h1>
           {connection}
-          {due.map(routineCard)}
-          {cardsOf(soon, true)}
+          {dueMine.map(routineCard)}
+          {cardsOf(soonMine, 'mine')}
           {bought.length > 0 && <h2>On its way</h2>}
           {bought.map(comingCard)}
           {oneAsk(items)}
+          {doing.length > 0 && <h2>{oneOther ? `${oneOther} is doing` : 'Others are doing'}</h2>}
+          {dueTheirs.map(routineCard)}
+          {cardsOf(soonTheirs, 'others')}
           {booked.length > 0 && <h2>Booked</h2>}
           {booked.map(comingCard)}
           {later.length > 0 && <h2>Coming up</h2>}
-          {cardsOf(later, false)}
+          {cardsOf(later, 'later')}
           {whenThereIsTime}
           {allItems}
         </div>
@@ -1178,6 +1234,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           onShow={setListingOf}
           isShown={(thing) => isShown(thing, listingNow)}
           onTopic={sayTopic}
+          whose={whose}
           unseen={unseen(listingNow)}
           words={words}
           onWords={setWords}
@@ -1227,6 +1284,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           item={shown}
           all={all}
           onTopic={(topic) => sayTopic(shown, topic)}
+          person={person}
+          onAssign={(id) => sayWho(shown, id)}
           onRegular={(routine) => regular(shown, routine)}
           today={today}
           only={only}
@@ -1238,7 +1297,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             const routineId = crypto.randomUUID();
             store.do({ kind: 'remove', itemId: shown.id });
             store.do({ kind: 'addRoutine', routineId, name: shown.name });
-            for (const kind of ['note', 'topic'] as const) {
+            for (const kind of ['note', 'topic', 'assigned'] as const) {
               const value = shown[kind];
               // Nothing in particular was said too.
               if (typeof value === 'string') store.do({ kind, routineId, value, ifNone: true });
@@ -1292,6 +1351,11 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           onTopic={(topic) => {
             keepRoutine(shownRoutine);
             sayTopic(shownRoutine, topic);
+          }}
+          person={person}
+          onAssign={(id) => {
+            keepRoutine(shownRoutine);
+            sayWho(shownRoutine, id);
           }}
           only={only}
           start={aboutRoutine?.start}

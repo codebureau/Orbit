@@ -25,6 +25,8 @@ export type Answers = Required<
     | 'note'
     | 'barcode'
     | 'topic'
+    | 'assigned'
+    | 'othersToo'
   >
 >;
 export type Question = keyof Answers;
@@ -44,7 +46,15 @@ const QUESTIONS = [
   'note',
   'barcode',
   'topic',
+  'assigned',
+  'othersToo',
 ];
+
+const PERSON_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** The id of a Person, or null for nobody. Undefined if it is neither. */
+export const checkAssigned = (value: unknown): string | null | undefined =>
+  value === null || (typeof value === 'string' && PERSON_ID.test(value)) ? value : undefined;
 
 export const LONGEST_ORDER_DAYS = 730;
 export const MOST_SOON_DAYS = 60;
@@ -72,6 +82,8 @@ export function checkAnswer(question: string, value: unknown): string | number |
   if (question === 'barcode') return readBarcode(value);
   if (question === 'note') return checkNote(value);
   if (question === 'topic') return checkTopic(value);
+  if (question === 'assigned') return checkAssigned(value);
+  if (question === 'othersToo') return value === 'no' ? value : undefined;
   const most = { pack: PACK_LENGTH, unit: UNIT_LENGTH }[question];
   if (!most || typeof value !== 'string') return undefined;
   const words = cleanName(value);

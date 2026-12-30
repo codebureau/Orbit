@@ -5,7 +5,7 @@ import {
   MOST_SOON_DAYS,
   PACK_LENGTH,
 } from '../../shared/src/answers.ts';
-import type { Everything, Item } from '../../shared/src/api.ts';
+import type { Everything, Item, Person } from '../../shared/src/api.ts';
 import { dayName, daysFrom } from '../../shared/src/dates.ts';
 import { usedBy } from '../../shared/src/pairs.ts';
 import type { Routine } from '../../shared/src/routines.ts';
@@ -33,6 +33,7 @@ import { barcodeStep } from './Scan.tsx';
 import { type Step, Steps } from './Steps.tsx';
 import { topicStep } from './Topic.tsx';
 import { Way } from './Way.tsx';
+import { whoGroup } from './WhoDoes.tsx';
 
 const KINDS = [
   { value: 'buy', label: 'Something I buy' },
@@ -54,6 +55,8 @@ interface Props {
   item: Item;
   all: Everything;
   onTopic: (topic: string) => void;
+  person: Person;
+  onAssign: (personId: string | null) => void;
   today: string;
   /** The one question to ask, if not all of it. */
   only?: string;
@@ -79,6 +82,8 @@ export function ItemSheet({
   item,
   all,
   onTopic,
+  person,
+  onAssign,
   today,
   only,
   onDo,
@@ -154,6 +159,18 @@ export function ItemSheet({
               title: service ? 'Booking it' : 'Buying it',
               steps: [...these('pack', 'packs', 'lead'), ...(service ? [] : [barcode])],
             },
+            ...whoGroup(
+              {
+                thing: item,
+                all,
+                person,
+                onAssign: (id) => {
+                  answered();
+                  onAssign(id);
+                },
+              },
+              (value) => say({ kind: 'answer', question: 'othersToo', value }),
+            ),
             { title: 'Reminders', steps: these('soon') },
           ].filter(({ steps }) => steps.length > 0),
         };
