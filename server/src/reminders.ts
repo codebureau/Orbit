@@ -5,6 +5,7 @@ import { askArrived } from '../../shared/src/onItsWay.ts';
 import {
   cutOffAt,
   dueNow,
+  hearsOf,
   LATER_HOURS,
   type Message,
   noLongerNeeded,
@@ -88,17 +89,22 @@ function planRoutines(
 ): void {
   const all = everythingOf(db, household, now);
   for (const routine of all.routines) {
-    // Not decided, as they may yet take it on today.
-    if (someoneElse(routine, all, person)) continue;
+    const other = someoneElse(routine, all, person);
     for (const { on, due, expires } of ownReminders(routine, household.timeZone, now)) {
       // Whoever set it up after that time has just seen it.
       if (lastSetUp(db, routine.id) > due.toISOString()) continue;
-      if (saidWho(db, routine.id, person) > due.toISOString()) continue;
       transaction(db, () => {
         // Even if it is done, so undoing that later doesn't set it off. A new time is a new decision.
         const { at, daysBefore } = routine.remind ?? {};
         const kind = `routine ${routine.id} ${at} ${daysBefore}`;
+        if (other) {
+          // It may yet come back to them today, even after they were told it had gone.
+          if (!stillTold(db, person, routine.id, on)) undecide(db, person, household.id, kind, on);
+          return;
+        }
         if (!decide(db, person, household.id, kind, on)) return;
+        // Whoever said who does it after that time has just seen it too.
+        if (saidWho(db, routine.id, person) > due.toISOString()) return;
         const about = { person, household: household.id, routineId: routine.id, on };
         addReminder(db, { ...about, kind: 'routine', due: now, expires });
       });
@@ -136,6 +142,21 @@ function decide(db: Db, person: string, household: string, kind: string, day: st
     .run(person, household, kind, day);
   return first.changes > 0;
 }
+
+function undecide(db: Db, person: string, household: string, kind: string, day: string): void {
+  db.prepare(
+    'DELETE FROM reminder_day WHERE person_id = ? AND household_id = ? AND kind = ? AND day = ?',
+  ).run(person, household, kind, day);
+}
+
+/** Whether a phone of theirs is still showing it, or yet to be sent it. */
+const stillTold = (db: Db, person: string, routineId: string, on: string) =>
+  db
+    .prepare(
+      `SELECT 1 FROM reminder_device JOIN reminder ON reminder.id = reminder_id
+       WHERE person_id = ? AND routine_id = ? AND on_date = ? AND gone_at IS NULL`,
+    )
+    .get(person, routineId, on) !== undefined;
 
 interface NewReminder {
   person: string;
@@ -444,12 +465,18 @@ export function remindLater(
     const routine = routinesOf(db, household, now).find(({ id }) => id === row.routine_id);
     const cutOff = routine && cutOffAt(routine, String(row.on_date), household.timeZone);
     if (row.put_off_at === null && cutOff && cutOff <= due) return false;
+    const all = everythingOf(db, household, now);
+    const item = all.items.find(({ id }) => id === row.item_id);
+    // Someone else's now, so it wouldn't come.
+    const gone = routine
+      ? someoneElse(routine, all, personId)
+      : item && !hearsOf(remindedBy(db, row), item, all);
+    if (row.put_off_at === null && gone) return false;
     if (row.put_off_at === null && row.kind === 'summary') {
       const asking = db
         .prepare('SELECT order_id FROM arrival_question WHERE reminder_id = ?')
         .all(reminderId)
         .map(({ order_id }) => String(order_id));
-      const all = everythingOf(db, household, now);
       const { items, routines } = remindedOf(all, personId);
       const says = (at: Date) => {
         const time = clockIn(household.timeZone, at);

@@ -1,6 +1,7 @@
+import type { Item } from '../../shared/src/api.ts';
 import type { Clock } from '../../shared/src/dates.ts';
 import { type Planet, RINGS, type Ring, SKY, type Thing } from '../../shared/src/orbit.ts';
-import { dueNow, routineStanding } from '../../shared/src/routines.ts';
+import { dueNow, type Routine, routineStanding } from '../../shared/src/routines.ts';
 import { attention, standing } from '../../shared/src/supply.ts';
 import { TYPE_NAMES, typeOf } from '../../shared/src/types.ts';
 import { Glyph } from './Glyph.tsx';
@@ -11,13 +12,15 @@ interface Props {
   planets: Planet[];
   clock: Clock;
   picked?: string;
+  /** Who has taken it on, if anyone has. */
+  whose: (thing: Item | Routine) => string | undefined;
   onPick: (id: string) => void;
 }
 
 const part = (length: number, whole: number) => `${(100 * length) / whole}%`;
 
 /** What needs someone, closer as it becomes urgent. Picking one shows its card, and its moons'. */
-export function OrbitView({ planets, clock, picked, onPick }: Props) {
+export function OrbitView({ planets, clock, picked, whose, onPick }: Props) {
   return (
     <fieldset className="sky">
       <legend className="unseen">What is circling home, the most urgent first</legend>
@@ -47,6 +50,7 @@ export function OrbitView({ planets, clock, picked, onPick }: Props) {
       ))}
       {planets.map((planet) => {
         const { id, name, ring, x, y, moons } = planet;
+        const who = whose(planet.item ?? planet.routine);
         return (
           <button
             key={id}
@@ -54,7 +58,9 @@ export function OrbitView({ planets, clock, picked, onPick }: Props) {
             type="button"
             aria-pressed={id === picked}
             aria-label={[planet, ...moons.map((item) => ({ item }))]
-              .map((one) => says(one, clock))
+              .map((one) =>
+                [says(one, clock), whose(one.item ?? one.routine)].filter(Boolean).join(', '),
+              )
               .join('. ')}
             style={{
               left: part(x, SKY.width),
@@ -74,6 +80,7 @@ export function OrbitView({ planets, clock, picked, onPick }: Props) {
               ))}
             </i>
             <span>{name}</span>
+            {who && <span className="by">{who}</span>}
           </button>
         );
       })}

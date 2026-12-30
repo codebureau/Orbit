@@ -108,6 +108,23 @@ test('given to someone, it waits with theirs and stops counting', async ({
   expect(await top(theirs)).toBeLessThan(await top(card(page, 'Rolling pin')));
   await expect(card(page, 'Rolling pin').locator('.whose')).toHaveText('Sam');
   await page.screenshot({ path: info.outputPath('theirs.png'), animations: 'disabled' });
+  // The same among the planets.
+  await page.getByRole('button', { name: 'Orbit', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Rolling pin: .*, to buy, Sam$/ })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('sky.png'), animations: 'disabled' });
+  await page.addStyleTag({ content: 'html { font-size: 200% !important }' });
+  await page.getByRole('button', { name: 'Cards', exact: true }).click();
+  const who = card(page, 'Rolling pin').locator('.whose');
+  await who.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('big.png'), animations: 'disabled' });
+  // All of a short name is on one line.
+  const lines = await who.evaluate((e) => {
+    const all = document.createRange();
+    all.selectNodeContents(e);
+    return all.getClientRects().length;
+  });
+  expect(lines).toBe(1);
+  await page.evaluate(() => document.querySelector('style:last-of-type')?.remove());
 
   // Sam sees it as theirs, and still has what is for anyone.
   await phone.reload();

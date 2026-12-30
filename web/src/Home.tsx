@@ -1142,6 +1142,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             planets={sky.planets}
             clock={clock}
             picked={chosen?.id}
+            whose={whose}
             onPick={(id) => {
               setPicked(id);
               setOpen(undefined);

@@ -150,7 +150,7 @@ export function nudge(item: Item, today: DateOnly, askedFor = false): Message | 
   if (left !== 0) return undefined;
   return {
     title: `Last day for ${item.name}`,
-    body: `${sentence(advice.headline)}. ${advice.detail}`,
+    body: `${sentence(advice.headline)}. ${advice.detail}`.trim(),
     ...canOrder(item, today),
   };
 }
@@ -160,6 +160,10 @@ export interface Reminded {
   id: string;
   hearsOthers: boolean;
 }
+
+/** Whether they get its Last-day nudge: not if it is someone else's and that is turned off. */
+export const hearsOf = (person: Reminded, item: Item, all: Everything): boolean =>
+  !someoneElse(item, all, person.id) || (person.hearsOthers && item.othersToo !== 'no');
 
 /**
  * The Last-day nudge as one Person gets it. Everyone hears of one that is Assigned too, as it may have
@@ -172,8 +176,8 @@ export function nudgeFor(
   today: DateOnly,
   askedFor = false,
 ): Message | undefined {
+  if (!hearsOf(person, item, all)) return undefined;
   const other = someoneElse(item, all, person.id);
-  if (other && (!person.hearsOthers || item.othersToo === 'no')) return undefined;
   const message = nudge(item, today, askedFor);
   if (!message || !other) return message;
   return { ...message, body: `${message.body} ${other.name} was doing this.` };

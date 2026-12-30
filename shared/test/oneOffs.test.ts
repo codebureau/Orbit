@@ -82,6 +82,7 @@ test('a reminder about one offers Done, or Booked if it has to be', () => {
     canFinish: { itemId: 'latch' },
   });
   expect(nudge(latch, '2026-04-11')).toBeUndefined();
+  expect(nudge(latch, '2026-04-10')?.body).not.toMatch(/ $/);
   const ask = summary([booked], '2026-03-25');
   expect(ask).toMatchObject({ canOrder: { label: 'Booked' } });
   expect(ask).not.toHaveProperty('canFinish');
