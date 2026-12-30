@@ -17,7 +17,8 @@ The canonical, tool-agnostic rules for any coding agent in this repo. Read first
 3. **Orbit suggests; it never decides.** It never places orders and never records a guess as fact.
    Estimates are labelled as estimates.
 4. **Notifications are rationed.** One Daily summary, one Last-day nudge per Item, and a Routine's own
-   time only where a Person chose it. A new kind of notification needs an ADR.
+   time only where a Person chose it, and what others did for or gave to a Person (ADR-0011). A new kind of
+   notification needs an ADR.
 5. **Everything belongs to a Household, and every recorded action names a Person** (ADR-0002). Never
    write code that assumes there is only one of either.
 6. **Thinnest change that reaches a visible outcome.** Don't build what a later milestone needs.
