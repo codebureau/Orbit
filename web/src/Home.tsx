@@ -17,6 +17,7 @@ import {
   type Routine,
 } from '../../shared/src/routines.ts';
 import type { Advice } from '../../shared/src/runningLow.ts';
+import { supplierFact, undoFact } from '../../shared/src/shops.ts';
 import { deliveryWords, leadChanges } from '../../shared/src/suggest.ts';
 import { attention, isOneOff, isWhenever } from '../../shared/src/supply.ts';
 import { sharing, topicOf, topicsIn } from '../../shared/src/topics.ts';
@@ -33,6 +34,7 @@ import {
   RestingCard,
   RestingRoutineCard,
   RoutineCard,
+  toAsk,
 } from './Cards.tsx';
 import { Choices } from './Choices.tsx';
 import { HistorySheet } from './HistorySheet.tsx';
@@ -43,6 +45,7 @@ import { MayChange } from './mayChange.ts';
 import { OneAsk } from './OneAsk.tsx';
 import { Loading, Orbit } from './Orbit.tsx';
 import { OrbitView } from './OrbitView.tsx';
+import type { Known } from './OrderFacts.tsx';
 import { type Checked, OrderSheet } from './OrderSheet.tsx';
 import { Photo, PhotoSheet } from './Photo.tsx';
 import { fetchAhead, keepPhoto, photoAt } from './photos.ts';
@@ -64,6 +67,8 @@ const NOTICE_MS = 8000;
 const MINUTE_MS = 60_000;
 /** More than this would bury what is below them. */
 const MOST_WHENEVER = 3;
+/** Enough for the day they matter. */
+const MOST_SKIPPED = 40;
 
 type Doing = Parameters<Store['do']>[0];
 interface Notice {
@@ -98,7 +103,14 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   const [reporting, setReporting] = useState(false);
   const [adding, setAdding] = useState(false);
   /** An order email being checked. Empty until its words are pasted. */
-  const [email, setEmail] = useState<{ text?: string }>();
+  const [email, setEmail] = useState<{ text?: string; about?: Item }>();
+  /** The last order made here, which is the one to ask about. */
+  const [orderedLast, setOrderedLast] = useState<string>();
+  /** Questions put aside. Kept, so opening Orbit again doesn't ask them again. */
+  const [skipped, setSkipped] = useState(() => {
+    const kept = load<string[]>('skipped');
+    return Array.isArray(kept) ? kept : [];
+  });
   /** What a barcode is being scanned for. */
   const [scanning, setScanning] = useState<'low' | 'add'>();
   const [listing, setListing] = useState(false);
@@ -193,6 +205,9 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     ignoreSecondTap();
     const update = () => {
       acted.current = true;
+      // With the order itself, so no other card is taken for it in between.
+      const made = [change].flat().findLast(({ kind }) => kind === 'ordered');
+      if (made && 'itemId' in made) setOrderedLast(made.itemId);
       for (const one of [change].flat()) store.do(one);
       setNotice(next);
       setOpen(opened);
@@ -480,11 +495,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   }
 
   /** What someone has checked from an order email. It adds to an order already On its way. */
-  function orderedBy({ items: all, supplier, price, orderedOn, expectedOn, put }: Checked) {
-    const every: SaidFact[] = [
-      ...(supplier ? [{ what: 'supplier' as const, value: supplier }] : []),
-      ...(typeof price === 'number' ? [{ what: 'price' as const, value: price }] : []),
-    ];
+  function orderedBy({ items: all, supplier, link, price, orderedOn, expectedOn, put }: Checked) {
     const each = all.map(({ id: itemId, order }): { said: Doing[]; back: () => Doing[] } => {
       if (!order) {
         const orderId = crypto.randomUUID();
@@ -492,6 +503,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           ...(orderedOn && { orderedOn }),
           ...(expectedOn && { expectedOn }),
           ...(supplier && { supplier }),
+          ...(link && { link }),
           ...(typeof price === 'number' && { price }),
         };
         return {
@@ -501,10 +513,18 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       }
       const orderId = order.id;
       // What someone has already said stands, unless this Person changed it themselves.
-      const facts = every.filter(
-        ({ what, value }) =>
-          order[what] !== value && (order[what] === undefined || put.includes(what)),
-      );
+      const from =
+        put.includes('supplier') || !order.supplier
+          ? supplierFact(order, supplier ? { supplier, link } : null)
+          : undefined;
+      const costs =
+        price !== undefined &&
+        price !== (order.price ?? null) &&
+        (put.includes('price') || typeof order.price !== 'number');
+      const facts: SaidFact[] = [
+        ...(from ? [from] : []),
+        ...(costs ? [{ what: 'price' as const, value: price }] : []),
+      ];
       return {
         said: [
           ...facts.map((fact) => ({ kind: 'fact' as const, itemId, orderId, ...fact })),
@@ -515,10 +535,12 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           const now = store.view().items?.find(({ id }) => id === itemId)?.order;
           const still = expectedOn && now?.id === orderId && now.expectedOn === expectedOn;
           return [
-            ...facts.map(({ what, value }) => {
-              const was = order[what] ?? null;
-              return { kind: 'fact', itemId, orderId, what, value: was, was: value } as Doing;
-            }),
+            ...facts.map((fact) => ({
+              kind: 'fact' as const,
+              itemId,
+              orderId,
+              ...undoFact(order, fact),
+            })),
             ...(still
               ? [{ kind: 'expected' as const, itemId, orderId, on: order.expectedOn }]
               : []),
@@ -564,6 +586,28 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     });
   }
 
+  const all = { items: items ?? [], routines };
+  /** Where things have come from, likeliest first for this Item. */
+  const knownFor = (item: Pick<Item, 'id'>): Known => {
+    const own = items?.find(({ id }) => id === item.id);
+    const topic = own && topicOf(own, all);
+    const alike = (other: Item) =>
+      Boolean(topic) && sameName(topicOf(other, all) ?? '', topic ?? '');
+    return {
+      names: suppliers(item, items ?? [], alike),
+      links: (items ?? []).flatMap(({ order, past = [], shop }) => [
+        ...(order ? [order] : []),
+        ...past,
+        ...(shop ? [shop] : []),
+      ]),
+    };
+  };
+  /** Of those ordered today, only one is asked about: the last one here, or the first that needs it. */
+  const since = coming.filter(({ order }) => order.orderedOn === today);
+  const askedOf = [...since.filter(({ id }) => id === orderedLast), ...since].find((item) =>
+    ['from', 'cost'].includes(toAsk(item, { fresh: true, mayChange, skipped }) ?? ''),
+  )?.id;
+
   const comingCard = (item: ComingItem) => (
     <ComingCard
       key={item.id}
@@ -574,8 +618,18 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       onExpected={(on) =>
         act({ kind: 'expected', itemId: item.id, orderId: item.order.id, on }, undefined, '')
       }
-      suppliers={suppliers(item, items ?? [])}
+      known={knownFor(item)}
       onFact={(fact) => act({ kind: 'fact', itemId: item.id, orderId: item.order.id, ...fact })}
+      fresh={item.id === askedOf}
+      justNow={item.id === orderedLast}
+      skipped={skipped}
+      onSkip={(question) => {
+        ignoreSecondTap();
+        const next = [...skipped, `${item.order.id} ${question}`].slice(-MOST_SKIPPED);
+        save('skipped', next);
+        setSkipped(next);
+      }}
+      onEmail={() => setEmail({ about: item })}
       onNotOrdered={() =>
         act(
           { kind: 'undoOrdered', itemId: item.id, orderId: item.order.id, everyone: true },
@@ -721,12 +775,13 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   function look(next: 'cards' | 'orbit') {
     save('view', next);
     setView(next);
+    // No longer the thing just done, so coming back doesn't go to it.
+    setOrderedLast(undefined);
   }
 
   const count = (items?.length ?? 0) + routines.length;
   const anything = count > 0;
   const circling = view === 'orbit' && items && anything;
-  const all = { items: items ?? [], routines };
   const isShown = (thing: Item | Routine, { hidden, topic }: Showing) =>
     !hidden.includes(typeOf(thing)) && (!topic || sameName(topicOf(thing, all) ?? '', topic));
   const topics = topicsIn(all);
@@ -1181,7 +1236,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           isUsed={({ kind, name }) =>
             (kind === 'routine' ? routines : (items ?? [])).some((one) => sameName(one.name, name))
           }
-          suppliersFor={(id) => suppliers({ id }, items ?? [])}
+          suppliersFor={(id) => knownFor({ id })}
           waiting={waiting}
           offline={problem !== undefined}
           refused={refused}
@@ -1209,8 +1264,9 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       {email && items && (
         <OrderSheet
           shared={email.text}
+          about={email.about}
           items={items}
-          suppliers={suppliers({ id: '' }, items)}
+          known={knownFor({ id: email.about?.id ?? '' })}
           today={today}
           timeZone={household.timeZone}
           onOrdered={orderedBy}

@@ -37,9 +37,16 @@ built around that moment.
 ### Ordering
 
 - **Ordered** stops reminders and moves the Item to **On its way**.
-- Who it is from is asked once, on the day it is ordered, offering names used before. What it cost can
-  be added, as a plain number with no currency. Neither is ever needed, and the next time to order shows
-  the last of each.
+- Straight after, the card asks where it is from, then what it cost, as a plain number with no currency.
+  One question at a time, only on the day it is ordered, and each can be skipped for good. An order email
+  can answer them all. Neither is ever needed, and the next time to order shows the last of each.
+- At most four Suppliers are offered: this Item's own first, then those of its Topic, then the latest. The
+  rest are found by typing part of the name. There is no list of them to look after.
+- Where it is from can be a web address, on its own or with a name. The name used before for that site is
+  used again. The next time to order has a way straight there. Orbit only keeps the address: it never
+  opens it, or looks anything up, by itself.
+- Opening something On its way shows what is known of it, a line each, to add to or change. When it arrived
+  is asked only once someone says that it has, or if it is late.
 - **Arrived** records the real date. Tapped after the day it was expected, it asks which day, and "Not
   sure" leaves the date unknown. **Got it** does both at once for a shop purchase.
 - What arrived is asked about once, until the day after: did it come in time, had it run out, or was it

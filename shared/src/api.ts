@@ -141,6 +141,8 @@ export interface Item {
   photo?: string | null;
   /** The last few that arrived, newest first. Missing if there are none. */
   past?: Past[];
+  /** Where to go back to, from an order older than any in `past`. Missing if one of those says. */
+  shop?: Pick<Facts, 'supplier' | 'link'>;
 }
 
 /** Everything a Household keeps track of. */

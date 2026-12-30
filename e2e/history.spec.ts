@@ -191,24 +191,26 @@ test('who an order is from and what it cost: said, remembered and changed', asyn
   await card.getByRole('button', { name: /^Ordered/ }).click();
   await page.waitForTimeout(450);
   // Asked once, on the card, while it is fresh.
-  await card.getByRole('button', { name: 'Somewhere else' }).click();
   await card.getByLabel('Where is it from?').fill('Example Homewares');
   await card.getByRole('button', { name: 'Save' }).click();
   await expect(card).toContainText('Ordered today from Example Homewares.');
+  // The next question follows by itself.
   await expect(card).not.toContainText('Where is it from?');
-  await page.waitForTimeout(450);
-  await card.getByRole('button', { name: /^Change/ }).click();
-  await card.getByRole('button', { name: 'Cost' }).click();
   await card.getByLabel('What did it cost?').fill('lots');
   await card.getByRole('button', { name: 'Save' }).click();
   await expect(card).toContainText('doesn’t look like a price');
   await card.getByLabel('What did it cost?').fill('12.5');
   await page.waitForTimeout(450);
   await card.getByRole('button', { name: 'Save' }).click();
+  await expect(card).not.toContainText('What did it cost?');
+  await page.waitForTimeout(450);
+  await card.getByRole('button', { name: /^Change/ }).click();
   await expect(card.getByRole('button', { name: 'Cost 12.50' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('open.png'), animations: 'disabled' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await card.getByRole('button', { name: /^Arrived/ }).click();
+  await page.waitForTimeout(450);
+  await card.getByRole('button', { name: 'Today' }).click();
   await expect(card).toHaveCount(0);
   // Asked once, about this one even if something else came today, and it can be taken back.
   const timing = page.getByRole('group', { name: 'Did Scouring pads come in time?' });
@@ -238,7 +240,10 @@ test('who an order is from and what it cost: said, remembered and changed', asyn
   await expect(happened(page, 'Arrived')).toContainText('It had run out by then.');
   await page.waitForTimeout(450);
   await change(page, 'Arrived');
-  await pick(page, 'Did it come in time?');
+  await sheet(page)
+    .getByRole('button', { name: /^Did it come in time\?/ })
+    .click();
+  await page.waitForTimeout(450);
   await pick(page, 'In time');
   await expect(happened(page, 'Arrived')).toContainText('It came in time.');
 });

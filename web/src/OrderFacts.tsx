@@ -1,15 +1,13 @@
 import { type FormEvent, useState } from 'react';
 import { sameName } from '../../shared/src/names.ts';
 import {
-  checkFact,
   type Facts,
-  fromWords,
+  LINK_LENGTH,
   priceName,
   readPrice,
   type SaidFact,
-  SUPPLIER_LENGTH,
 } from '../../shared/src/past.ts';
-import { sentence } from '../../shared/src/runningLow.ts';
+import { readSupplier, siteOf, supplierFact } from '../../shared/src/shops.ts';
 import type { Asked } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
 
@@ -23,47 +21,103 @@ interface Ask<T> {
   onChoose: (value: T | null) => void;
 }
 
+/** Where things have come from before, likeliest first, and the addresses given for them. */
+export interface Known {
+  names: string[];
+  links: Pick<Facts, 'supplier' | 'link'>[];
+}
+const EMAIL = '\u0000email';
+
 /** Who an order is from: one tap if it is someone used before. */
-function FromAsk({ service, chosen, known, onChoose }: Ask<string> & { known: string[] }) {
-  const [typing, setTyping] = useState(false);
+export function FromAsk({
+  service,
+  chosen,
+  known,
+  onEmail,
+  onChoose,
+}: Omit<Ask<string>, 'onChoose'> & {
+  known: Known;
+  /** To let an order email say it, where there is one order to say it of. */
+  onEmail?: () => void;
+  onChoose: (value: { supplier: string; link?: string } | null) => void;
+}) {
+  const [tapped, setTapped] = useState(false);
+  const [typed, setTyped] = useState('');
   const [problem, setProblem] = useState('');
+  // With nothing to choose from there is only the one thing to do.
+  const [first] = useState(!chosen && known.names.length === 0);
+  const typing = tapped || first;
   const label = service ? 'Who is it with?' : 'Where is it from?';
 
+  /** The rest are found by typing, so there is never a page of them. */
+  const looked = typed.trim().toLowerCase();
+  const matching = looked
+    ? known.names.filter((name) => name.toLowerCase().includes(looked)).slice(0, MOST_SHOWN)
+    : [];
   if (typing) {
     return (
       <form
         className="day"
         onSubmit={(event: FormEvent<HTMLFormElement>) => {
           event.preventDefault();
-          const name = checkFact('supplier', new FormData(event.currentTarget).get('from'));
-          if (typeof name !== 'string') return setProblem('That needs a name.');
-          setTyping(false);
-          onChoose(name);
+          const said = readSupplier(typed, known.links);
+          if (!said) return setProblem('That needs a name, or a web address.');
+          setTapped(false);
+          onChoose(said);
         }}
       >
         <label className="field">
           {label}
+          <span className="hint">
+            A name, or paste the web address. Orbit keeps the address, so you can go straight back.
+          </span>
           <input
             name="from"
             required
-            maxLength={SUPPLIER_LENGTH}
+            maxLength={LINK_LENGTH}
             autoComplete="off"
+            value={typed}
+            onChange={(event) => setTyped(event.currentTarget.value)}
             // biome-ignore lint/a11y/noAutofocus: it replaces the button just tapped to ask for it
-            autoFocus
+            autoFocus={tapped}
           />
         </label>
-        <button className="chip" type="submit">
-          Save
-        </button>
+        <div className="row">
+          <button className="chip" type="submit">
+            Save
+          </button>
+          {first && onEmail && (
+            <button className="chip" type="button" onClick={onEmail}>
+              From the email
+            </button>
+          )}
+        </div>
         {problem && (
           <p className="problem" role="alert">
             {problem}
           </p>
         )}
+        {matching.length > 0 && (
+          <fieldset className="row" aria-label="Used before">
+            {matching.map((name) => (
+              <button
+                key={name}
+                className="chip"
+                type="button"
+                onClick={() => {
+                  setTapped(false);
+                  onChoose({ supplier: name });
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </fieldset>
+        )}
       </form>
     );
   }
-  const names = [...(chosen ? [chosen] : []), ...known]
+  const names = [...(chosen ? [chosen] : []), ...known.names]
     .filter((name, at, all) => all.findIndex((other) => sameName(other, name)) === at)
     .slice(0, MOST_SHOWN);
   return (
@@ -72,16 +126,64 @@ function FromAsk({ service, chosen, known, onChoose }: Ask<string> & { known: st
       options={[
         ...names.map((name) => ({ value: name, label: name })),
         { value: '', label: service ? 'Someone else' : 'Somewhere else' },
+        ...(onEmail ? [{ value: EMAIL, label: 'From the email' }] : []),
         ...(chosen ? [{ value: null, label: 'Don’t say' }] : []),
       ]}
       chosen={chosen || undefined}
-      onChoose={(name) => (name === '' ? setTyping(true) : onChoose(name))}
+      onChoose={(name) => {
+        if (name === '') return setTapped(true);
+        if (name === EMAIL) return onEmail?.();
+        onChoose(name === null ? null : { supplier: name });
+      }}
     />
   );
 }
 
+/** The address of where it was ordered. Left empty, it takes back what was said. */
+function LinkAsk({
+  chosen,
+  onChoose,
+  onSame,
+}: Omit<Ask<string>, 'service'> & { onSame: () => void }) {
+  const [problem, setProblem] = useState('');
+  return (
+    <form
+      className="day"
+      onSubmit={(event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const typed = String(new FormData(event.currentTarget).get('link') ?? '').trim();
+        const link = typed ? readSupplier(typed)?.link : null;
+        if (link === undefined) return setProblem('That doesn’t look like a web address.');
+        setProblem('');
+        if (link === (chosen ?? null)) return onSame();
+        onChoose(link);
+      }}
+    >
+      <label className="field">
+        What is its web address?
+        <span className="hint">Orbit keeps it, so you can go straight back next time.</span>
+        <input
+          name="link"
+          inputMode="url"
+          autoComplete="off"
+          maxLength={LINK_LENGTH}
+          defaultValue={chosen ?? ''}
+        />
+      </label>
+      <button className="chip" type="submit">
+        Save
+      </button>
+      {problem && (
+        <p className="problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </form>
+  );
+}
+
 /** What it cost. Left empty, it takes back what was said. */
-function PriceAsk({
+export function PriceAsk({
   chosen,
   onChoose,
   onSame,
@@ -122,34 +224,54 @@ function PriceAsk({
   );
 }
 
-/** Who an order is from and what it cost, each folded away until tapped. */
+/** Who an order is from, where that is and what it cost, each folded away until tapped. */
 export function factAsks(
-  { supplier, price }: Facts,
+  facts: Facts,
   kind: string | null,
-  known: string[],
+  known: Known,
   onFact: (fact: SaidFact) => void,
-): [Asked, Asked] {
+  onEmail?: () => void,
+): [from: Asked, link: Asked, cost: Asked] {
+  const { supplier, link, price } = facts;
   const service = kind === 'service';
-  const say = (folded: () => void) => (fact: SaidFact) => {
+  const say = (folded: () => void) => (said: SaidFact | undefined) => {
     folded();
-    onFact(fact);
+    if (said) onFact(said);
   };
   return [
     {
       id: 'from',
-      label: supplier ? sentence(fromWords(supplier, kind)) : service ? 'Who with' : 'Where from',
+      fact: service ? 'With' : 'From',
+      known: supplier ?? undefined,
       ask: (folded) => (
         <FromAsk
           service={service}
           chosen={supplier}
           known={known}
-          onChoose={(value) => say(folded)({ what: 'supplier', value })}
+          onEmail={onEmail}
+          onChoose={(value) => say(folded)(supplierFact(facts, value))}
+        />
+      ),
+    },
+    {
+      id: 'link',
+      fact: 'Web address',
+      known: link ? siteOf(link) : undefined,
+      ask: (folded) => (
+        <LinkAsk
+          chosen={link}
+          onChoose={(value) => {
+            const name = supplier ?? (value ? readSupplier(value, known.links)?.supplier : null);
+            say(folded)(name ? supplierFact(facts, { supplier: name, link: value }) : undefined);
+          }}
+          onSame={folded}
         />
       ),
     },
     {
       id: 'cost',
-      label: typeof price === 'number' ? `Cost ${priceName(price)}` : 'Cost',
+      fact: 'Cost',
+      known: typeof price === 'number' ? priceName(price) : undefined,
       ask: (folded) => (
         <PriceAsk
           chosen={price}

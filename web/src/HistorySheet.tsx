@@ -4,13 +4,14 @@ import { addDays, dayName } from '../../shared/src/dates.ts';
 import { type Happened, type History, historyWords, type Yours } from '../../shared/src/history.ts';
 import { hasTiming, type SaidFact, TIMINGS } from '../../shared/src/past.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
+import { undoFact } from '../../shared/src/shops.ts';
 import { type Asked, Asks } from './Asks.tsx';
 import { type Asking, explain, getHistory } from './api.ts';
 import { Choices } from './Choices.tsx';
 import { type Compactness, CompactSwitch } from './Compact.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import { useMayChange } from './mayChange.ts';
-import { factAsks } from './OrderFacts.tsx';
+import { factAsks, type Known } from './OrderFacts.tsx';
 import { Sheet } from './Sheet.tsx';
 import type { Store } from './store.ts';
 
@@ -32,7 +33,7 @@ interface Props extends Compactness {
   /** Whether something kept now has its name. */
   isUsed: (removed: Happened['of']) => boolean;
   /** Where things have come from before, likeliest first for this Item. */
-  suppliersFor: (itemId: string) => string[];
+  suppliersFor: (itemId: string) => Known;
   /** Done here, but the server doesn't have it yet. */
   waiting: Change[];
   offline: boolean;
@@ -51,7 +52,8 @@ const same = (a: Doing, b: Change) =>
       b.kind === 'fact' &&
       a.orderId === b.orderId &&
       a.what === b.what &&
-      a.value === b.value));
+      a.value === b.value &&
+      (a.what !== 'supplier' || b.what !== 'supplier' || (a.link ?? null) === (b.link ?? null))));
 
 /** What has been recorded, newest first. The phone doesn't keep it, so it needs a connection. */
 export function HistorySheet({
@@ -294,17 +296,18 @@ function PutRight({
       const dates = (changes: { orderedOn?: string; arrivedOn?: string | null }) =>
         fix(one.id, { kind: 'dates', ...changes });
       const fact = { kind: 'fact' as const, itemId: one.of.id, orderId: one.id };
-      const before = (what: SaidFact['what']) => ({ what, value: one[what] ?? null }) as SaidFact;
       const say = (said: SaidFact) =>
-        onDo({ ...fact, ...said }, { ...fact, ...before(said.what), was: said.value });
+        onDo({ ...fact, ...said }, { ...fact, ...undoFact(one, said) });
       const longAgo = addDays(today, -LONG_AGO_DAYS);
+      const timing = TIMINGS.find(({ value }) => value === one.timing)?.label;
       const asks: Asked[] = [
         ...(one.got || !yours('ordered')
           ? []
           : [
               {
                 id: 'ordered',
-                label: `${service ? 'Booked' : 'Ordered'} ${dayName(orderedOn, today)}`,
+                fact: service ? 'Booked' : 'Ordered',
+                known: dayName(orderedOn, today),
                 ask: () => (
                   <DayAsk
                     label={service ? 'When was it booked?' : 'When was it ordered?'}
@@ -320,7 +323,8 @@ function PutRight({
           ? [
               {
                 id: 'arrived',
-                label: `${service ? 'Done' : one.got ? 'Got' : 'Arrived'} ${arrivedOn ? dayName(arrivedOn, today) : 'some day'}`,
+                fact: service ? 'Done' : one.got ? 'Got' : 'Arrived',
+                known: arrivedOn ? dayName(arrivedOn, today) : 'Some day',
                 ask: () => (
                   <>
                     <DayAsk
@@ -351,8 +355,9 @@ function PutRight({
           ? [
               {
                 id: 'timing',
-                label: TIMINGS.find(({ value }) => value === one.timing)?.label ?? 'In time?',
-                spoken: 'Did it come in time?',
+                fact: 'In time?',
+                known: timing,
+                spoken: `Did it come in time? ${timing ?? ''}`.trim(),
                 ask: () => (
                   <Choices
                     label="Did it come in time?"

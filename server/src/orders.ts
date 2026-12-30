@@ -141,17 +141,17 @@ export function registerOrders(
       const at = before(request.body.ago);
       const given = request.body.id;
       const today = todayIn(household.timeZone, at);
-      const { orderedOn = today, expectedOn, supplier, price } = request.body.said ?? {};
+      const { orderedOn = today, expectedOn, supplier, link, price } = request.body.said ?? {};
       const fits = isDate(orderedOn) && orderedOn <= today;
       const comes =
         expectedOn === undefined || (isDate(expectedOn) && expectedOn >= String(orderedOn));
       if (!fits || !comes) {
         return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
       }
-      const facts = Object.entries({ supplier, price }).flatMap(([what, value]) =>
+      const facts = Object.entries({ supplier, link, price }).flatMap(([what, value]) =>
         value === undefined ? [] : [{ what, value: checkFact(what, value) }],
       );
-      if (facts.some(({ value }) => value === undefined)) {
+      if (facts.some(({ value }) => value === undefined) || (link && !supplier)) {
         return reply.code(400).send({ error: 'not_an_answer' } satisfies ApiError);
       }
       const itemId = meaning(request, request.params.itemId);
@@ -277,20 +277,26 @@ export function registerOrders(
   /** Something about an order, On its way or long since arrived. The latest answer counts. */
   app.put<{
     Params: { orderId: string; what: string };
-    Body: { value: unknown; was?: unknown; ago: number };
+    Body: { value: unknown; was?: unknown; link?: unknown; wasLink?: unknown; ago: number };
   }>(
     `${base}/orders/:orderId/facts/:what`,
     {
       config: USE,
       schema: {
-        body: { ...body({ value: {}, ago }).body, properties: { value: {}, was: {}, ago } },
+        body: {
+          ...body({ value: {}, ago }).body,
+          properties: { value: {}, was: {}, link: {}, wasLink: {}, ago },
+        },
       },
     },
     (request, reply) => {
       const { person, household } = acting(request);
       const { what } = request.params;
       const value = checkFact(what, request.body.value);
-      if (value === undefined) {
+      // The address goes with who it is from, so it is never left with someone else.
+      const link = checkFact('link', request.body.link ?? null);
+      const loose = what === 'link' || (link !== null && (what !== 'supplier' || value === null));
+      if (value === undefined || link === undefined || loose) {
         return reply.code(400).send({ error: 'not_an_answer' } satisfies ApiError);
       }
       const orderId = meaning(request, request.params.orderId);
@@ -306,21 +312,31 @@ export function registerOrders(
       ) {
         return answer(request, reply, true);
       }
-      const { was } = request.body;
-      if (was !== undefined) {
-        const kept = db
-          .prepare('SELECT value FROM order_fact WHERE order_id = ? AND what = ?')
-          .get(orderId, what);
-        const now = kept?.value ?? null;
-        if (now !== was && now !== value) {
-          return reply.code(400).send({ error: 'newer_since' } satisfies ApiError);
+      const { was, wasLink } = request.body;
+      const now = (of: string) =>
+        db.prepare('SELECT value FROM order_fact WHERE order_id = ? AND what = ?').get(orderId, of)
+          ?.value ?? null;
+      const say = (of: string, to: typeof value) =>
+        db
+          .prepare(
+            // Adding only the address leaves who said the name.
+            `INSERT INTO order_fact (order_id, what, value, set_at, set_by) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT DO UPDATE SET value = excluded.value,
+               set_by = CASE WHEN what = 'supplier' AND value IS excluded.value THEN set_by
+                 ELSE excluded.set_by END,
+               set_at = max(set_at, excluded.set_at) WHERE set_at <= ?`,
+          )
+          .run(orderId, of, to, at.toISOString(), person.id, orJustAfter(at)).changes > 0;
+      const stands = transaction(db, () => {
+        if (was !== undefined) {
+          const moved = now(what) !== was || (wasLink !== undefined && now('link') !== wasLink);
+          const back = now(what) === value && (what !== 'supplier' || now('link') === link);
+          if (moved && !back) return true;
         }
-      }
-      db.prepare(
-        `INSERT INTO order_fact (order_id, what, value, set_at, set_by) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT DO UPDATE SET value = excluded.value, set_by = excluded.set_by,
-           set_at = max(set_at, excluded.set_at) WHERE set_at <= ?`,
-      ).run(orderId, what, value, at.toISOString(), person.id, orJustAfter(at));
+        if (say(what, value) && what === 'supplier') say('link', link);
+        return false;
+      });
+      if (stands) return reply.code(400).send({ error: 'newer_since' } satisfies ApiError);
       return answer(request, reply, true);
     },
   );

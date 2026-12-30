@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import { addDays, type Clock, dayName, daysFrom } from '../../shared/src/dates.ts';
 import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
@@ -11,6 +11,7 @@ import {
   routineStanding,
 } from '../../shared/src/routines.ts';
 import { type Advice, duration, LONGEST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
+import { shopFor, supplierFact } from '../../shared/src/shops.ts';
 import { oneOffBy, standing, usually } from '../../shared/src/supply.ts';
 import { type Type, typeOf } from '../../shared/src/types.ts';
 import { type Asked, Asks } from './Asks.tsx';
@@ -22,10 +23,10 @@ import { useMayChange } from './mayChange.ts';
 import { Note } from './Note.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
 import { ByAsk } from './OneOff.tsx';
-import { factAsks } from './OrderFacts.tsx';
+import { FromAsk, factAsks, type Known, PriceAsk } from './OrderFacts.tsx';
 import { DUE_LABEL, LASTS, LEFT_LABEL, leadQuestion, leftChoices } from './questions.ts';
 import { Cue } from './Types.tsx';
-import { Way } from './Way.tsx';
+import { Way, WayOut } from './Way.tsx';
 
 /** `low` is null if nobody has noticed, and this is only an estimate. */
 export type NeedingItem = Item & { advice: Advice };
@@ -89,12 +90,15 @@ function Card({
   id,
   questions,
   actions,
+  last,
   setUp = false,
   ...props
 }: CardProps & {
   id: string;
   questions: ReactNode;
   actions: ReactNode;
+  /** Apart from the rest, at the end. */
+  last?: ReactNode;
   /** All it asks when opened is how it is set up, so there is nothing there for some people. */
   setUp?: boolean;
 }) {
@@ -160,6 +164,7 @@ function Card({
           </button>
         )}
       </div>
+      {last}
     </section>
   );
 }
@@ -200,6 +205,7 @@ export function NeedingCard({
   const service = item.kind === 'service';
   const counts = !service && Boolean(item.uses?.length);
   const [ordered, gotIt] = service ? ['Booked', 'Done'] : ['Ordered', 'Got it'];
+  const shop = shopFor(item);
   return (
     <Card
       id={item.id}
@@ -243,6 +249,11 @@ export function NeedingCard({
           )}
           {mayChange && (open || item.leadDays === null) && (
             <Choices {...leadQuestion(item.kind)} chosen={item.leadDays} onChoose={onLead} />
+          )}
+          {shop && (
+            <WayOut to={shop.link} hint={shop.name === shop.site ? undefined : shop.site}>
+              {service ? 'Book with' : local ? 'Buy from' : 'Order from'} {shop.name}
+            </WayOut>
           )}
         </>
       }
@@ -407,9 +418,32 @@ interface ComingProps extends Common {
   onExpected: (day: string) => void;
   onArrived: (daysAgo: number | null) => void;
   onNotOrdered: () => void;
-  /** Where things have come from before, likeliest first. */
-  suppliers: string[];
+  known: Known;
   onFact: (fact: SaidFact) => void;
+  /** Whether it was ordered today and is the one to ask about, and only just, so it is shown. */
+  fresh: boolean;
+  justNow: boolean;
+  /** Questions put aside, so they aren't asked again. */
+  skipped: string[];
+  onSkip: (question: string) => void;
+  onEmail: () => void;
+}
+
+/**
+ * What to ask about an order without its card being opened, the first only. How long it takes and the
+ * day of a booking matter whenever they are missing. The rest is asked once, while it is fresh.
+ */
+export function toAsk(
+  { order, kind, leadDays }: ComingItem,
+  { fresh, mayChange, skipped }: { fresh: boolean; mayChange: boolean; skipped: string[] },
+): string | undefined {
+  const service = kind === 'service';
+  return [
+    service && !order.expectedOn && 'day',
+    fresh && !order.supplier && 'from',
+    fresh && typeof order.price !== 'number' && 'cost',
+    mayChange && !service && leadDays === null && !order.expectedOn && 'lead',
+  ].find((one): one is string => Boolean(one) && !skipped.includes(`${order.id} ${one}`));
 }
 
 export function ComingCard({
@@ -419,8 +453,13 @@ export function ComingCard({
   onExpected,
   onArrived,
   onNotOrdered,
-  suppliers,
+  known,
   onFact,
+  fresh,
+  justNow,
+  skipped,
+  onSkip,
+  onEmail,
   ...common
 }: ComingProps) {
   const mayChange = useMayChange();
@@ -432,12 +471,10 @@ export function ComingCard({
   const arrived = service ? 'Done' : 'Arrived';
   const { expectedOn } = item.order;
   const lead = leadQuestion(item.kind);
-  const { supplier } = item.order;
   const day: Asked = {
     id: 'day',
-    label: expectedOn
-      ? `${service ? 'Booked for' : 'Due'} ${dayName(expectedOn, today)}`
-      : 'Which day',
+    fact: service ? 'Booked for' : 'Due',
+    known: expectedOn ? dayName(expectedOn, today) : undefined,
     ask: (folded) => (
       <DayAsk
         label={service ? 'When is it booked for?' : 'Have they said which day?'}
@@ -452,7 +489,8 @@ export function ComingCard({
   };
   const takes: Asked = {
     id: 'lead',
-    label: item.leadDays === null ? 'How long it takes' : `Takes ${duration(item.leadDays)}`,
+    fact: 'Usually takes',
+    known: item.leadDays === null ? undefined : duration(item.leadDays),
     ask: (folded) => (
       <Choices
         label={lead.label}
@@ -465,17 +503,54 @@ export function ComingCard({
       />
     ),
   };
-  const [from, cost] = factAsks(item.order, item.kind, suppliers, onFact);
-  const asks = [day, ...(service || !mayChange ? [] : [takes]), from, cost];
-  /** Worth asking without being opened: at most one thing. */
-  function likeliest(): Asked | undefined {
-    if (asking) return undefined;
-    if (service && !expectedOn) return day;
-    if (mayChange && !service && item.leadDays === null && !expectedOn) return takes;
-    // While it is fresh.
-    return item.order.orderedOn === today && !supplier ? from : undefined;
-  }
-  const question = likeliest();
+  const asks = [
+    day,
+    ...factAsks(item.order, item.kind, known, onFact, onEmail),
+    ...(service || !mayChange ? [] : [takes]),
+  ];
+  const question = open || asking ? undefined : toAsk(item, { fresh, mayChange, skipped });
+  const nothing = () => {};
+  const when = (
+    <Choices
+      label={service ? 'When was it done?' : 'When did it arrive?'}
+      options={arrivalChoices(item.order, today)}
+      onChoose={onArrived}
+    />
+  );
+  const questions: Record<string, () => ReactNode> = {
+    day: () => day.ask(nothing),
+    from: () => (
+      <FromAsk
+        service={service}
+        known={known}
+        onEmail={onEmail}
+        onChoose={(value) => {
+          const said = supplierFact(item.order, value);
+          if (said) onFact(said);
+        }}
+      />
+    ),
+    cost: () => (
+      <PriceAsk
+        onChoose={(value) => onFact({ what: 'price', value })}
+        onSame={() => onSkip('cost')}
+      />
+    ),
+    lead: () => takes.ask(nothing),
+  };
+
+  // The button just used has gone, so carry on from the next question. Only in the card it was in, or the
+  // one it made: several can change at once.
+  const place = useRef<HTMLDivElement>(null);
+  const was = useRef(justNow ? undefined : question);
+  const here = place.current ? place.current.contains(document.activeElement) : justNow;
+  useEffect(() => {
+    if (here && was.current !== question && document.activeElement === document.body) {
+      place.current?.focus({ preventScroll: true });
+    }
+    was.current = question;
+  }, [question, here]);
+
   return (
     <Card
       id={item.id}
@@ -486,27 +561,44 @@ export function ComingCard({
       note={service ? item.note : null}
       noted={Boolean(item.note)}
       {...common}
+      onToggle={() => {
+        setAsking(false);
+        common.onToggle();
+      }}
       photo={service && common.photo}
-      asking={asking && late}
+      asking={asking || (justNow && question !== undefined)}
       questions={
         <>
-          {(open || (asking && late)) && (
-            <Choices
-              label={service ? 'When was it done?' : 'When did it arrive?'}
-              options={arrivalChoices(item.order, today)}
-              onChoose={onArrived}
-            />
-          )}
-          {!open && question?.ask(() => {})}
-          {open && (
-            <Asks all={asks}>
-              {/* It may be someone else's. Their own is in what has happened. */}
-              {mayChange && (
-                <button className="quiet" type="button" onClick={onNotOrdered}>
-                  {service ? 'Not booked after all' : 'Not ordered after all'}
+          {open && late && when}
+          <div ref={place} tabIndex={-1} className="next">
+            {question && (
+              <Fragment key={question}>
+                {questions[question]?.()}
+                <button
+                  className="quiet"
+                  type="button"
+                  aria-label={`Skip: ${item.name}`}
+                  onClick={() => onSkip(question)}
+                >
+                  Skip
                 </button>
-              )}
-            </Asks>
+              </Fragment>
+            )}
+          </div>
+          {open && <Asks all={asks} />}
+        </>
+      }
+      last={
+        <>
+          {/* Below, so the button that asks it stays where it is. */}
+          {asking && !(open && late) && when}
+          {/* It may be someone else's. Their own is in what has happened. */}
+          {open && mayChange && (
+            <div className="row apart">
+              <button className="quiet" type="button" onClick={onNotOrdered}>
+                {service ? 'Not booked after all' : 'Not ordered after all'}
+              </button>
+            </div>
           )}
         </>
       }
@@ -516,8 +608,9 @@ export function ComingCard({
             className="primary"
             type="button"
             aria-label={`${arrived}: ${item.name}`}
-            aria-expanded={late ? asking : undefined}
-            onClick={() => (late ? setAsking(!asking) : onArrived(0))}
+            aria-expanded={late || open ? asking : undefined}
+            // Opened, there is time to say which day. Otherwise it is today, in one tap.
+            onClick={() => (late || open ? setAsking(!asking) : onArrived(0))}
           >
             {arrived}
           </button>
