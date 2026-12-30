@@ -388,13 +388,14 @@ function sayFromOthers(
   const replaced = db.prepare(
     `SELECT 1 FROM reminder JOIN reminder_device ON reminder_id = reminder.id
      WHERE person_id = ? AND device_id = ? AND routine_id = ? AND on_date = ?
-       AND sent_at IS NOT NULL AND ('did ' || told_done = ? OR gone_at IS NULL)`,
+       AND sent_at IS NOT NULL AND (gone_at IS NULL OR EXISTS (
+         SELECT 1 FROM routine_done WHERE routine_done.id = told_done AND undone_at IS NULL))`,
   );
   // That is enough to know it is theirs, even if it is only now being sent.
   const reminded = db.prepare(
     `SELECT 1 FROM reminder JOIN reminder_device ON reminder_id = reminder.id
      WHERE person_id = ? AND device_id = ? AND coalesce(item_id, routine_id) = ? AND due_at > ?
-       AND about_person IS NULL AND (sent_at IS NULL OR gone_at IS NOT sent_at)`,
+       AND about_person IS NULL AND due_at <= ? AND (sent_at IS NULL OR gone_at IS NOT sent_at)`,
   );
   const [person, device] = [home.viewer, String(row.device_id)];
   return fromOthers(
@@ -405,10 +406,9 @@ function sayFromOthers(
     all,
     home,
     now,
-    ({ routineId, on, key }) =>
-      Boolean(routineId && replaced.get(person, device, routineId, on, key)),
+    ({ routineId, on }) => Boolean(routineId && replaced.get(person, device, routineId, on)),
     ({ itemId, routineId }, since) =>
-      reminded.get(person, device, itemId ?? routineId, since) !== undefined,
+      reminded.get(person, device, itemId ?? routineId, since, now.toISOString()) !== undefined,
   );
 }
 

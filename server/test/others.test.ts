@@ -622,3 +622,83 @@ test('a nudge isn’t held on to once it has been dealt with', async () => {
   await got(id);
   expect(await alexHears('2026-03-10', '09:10', 5)).toEqual([]);
 });
+
+test('more done to it within the two minutes is one thing to tell', async () => {
+  const kim = await joins('Kim');
+  const [tea, routine] = [await lowBySam('Tea'), await bins(null)];
+  await assign(routine, ids.alex);
+  await at(DAY, '09:00');
+  const orderId = await order(tea);
+  await did(routine, '2026-03-05');
+  await at(DAY, '09:01');
+  clock = new Date(clock.getTime() + 20_000);
+  await ok('PUT', `/orders/${orderId}/arrived`, sam, { daysAgo: 0, ago: 0 });
+  await did(routine, '2026-03-05', kim);
+  expect(await alexHears(DAY, '09:02', 9)).toEqual(['alex: Kim did Bins', 'alex: Sam got Tea']);
+});
+
+test('a phone that says who did it isn’t told that someone else did too', async () => {
+  const kim = await joins('Kim');
+  const id = await bins();
+  await at('2026-03-04', '19:00');
+  await did(id, '2026-03-05');
+  expect(await by('2026-03-04', '19:01', 0)).toContain('alex: Bins: done by Sam');
+  await did(id, '2026-03-05', kim);
+  expect(await alexHears('2026-03-04', '19:02', 8)).toEqual([]);
+});
+
+test('what only shares an Item with something of yours is given', async () => {
+  const item = await tracked('Cat litter');
+  const [one, two, three] = [
+    await bins(null, 'Litter day'),
+    await bins(null, 'Compost'),
+    await bins(null, 'Recycling'),
+  ];
+  for (const id of [one, two, three]) {
+    const portion = { version: uuid(), name: null, itemId: item, halves: 2, ago: 0 };
+    await ok('PUT', `/routines/${id}/portions/${uuid()}`, alex, portion);
+  }
+  await assign(one, ids.alex);
+  await at(DAY, '09:00');
+  await assign(two, ids.alex, sam);
+  await assign(three, ids.alex, sam);
+  expect(await alexHears(DAY, '09:01', 5)).toEqual(['alex: Sam gave you Compost and Recycling']);
+});
+
+test('one put off for later doesn’t hide that it was given', async () => {
+  const id = await bins();
+  await at('2026-03-04', '19:00');
+  const push = sent.find(({ to }) => to === 'alex')?.push;
+  await call('POST', `/api/reminders/${push?.reminderId}/later`, alex);
+  clock = sydney('2026-03-04', '19:05');
+  await assign(id, ids.alex, sam);
+  expect(await alexHears('2026-03-04', '19:06', 5)).toEqual(['alex: Sam gave you Bins']);
+});
+
+test('given something as soon as they join, they are told', async () => {
+  const kim = await joins('Kim');
+  const { people = [] } = await everything();
+  const kimsId = people.find(({ name }) => name === 'Kim')?.id ?? '';
+  const push = { endpoint: 'https://fcm.googleapis.com/fcm/send/kim', ...keys };
+  await call('PUT', '/api/push', kim, push);
+  const id = await tracked('Tea');
+  clock = new Date(clock.getTime() + 5000);
+  await assignItem(id, kimsId, sam);
+  expect(await by(DAY, '07:01', 5)).toEqual(['kim: Sam gave you Tea']);
+});
+
+test('if you take back that you did it too, you hear who did', async () => {
+  const [tea, routine] = [await lowBySam('Tea'), await bins(null)];
+  await assign(routine, ids.alex);
+  await at(DAY, '09:00');
+  await order(tea);
+  await at(DAY, '09:01');
+  const [mine, done] = [await order(tea, alex), await did(routine, '2026-03-05', alex)];
+  await at(DAY, '09:02');
+  clock = new Date(clock.getTime() + 20_000);
+  await did(routine, '2026-03-05');
+  expect(await alexHears(DAY, '09:03', 5)).toEqual([]);
+  await ok('DELETE', `/orders/${mine}`, alex, { everyone: false, ago: 0 });
+  await ok('DELETE', `/routine-done/${done}`, alex, { ago: 0 });
+  expect(await alexHears(DAY, '09:10', 5)).toEqual(['alex: Sam ordered Tea and did Bins']);
+});

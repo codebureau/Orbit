@@ -11,9 +11,9 @@ import {
   routineMatters,
   SETTLE_MS,
 } from '../../shared/src/others.ts';
-import { linked } from '../../shared/src/pairs.ts';
 import type { Message } from '../../shared/src/reminders.ts';
 import { turnNow } from '../../shared/src/routines.ts';
+import { sharing } from '../../shared/src/topics.ts';
 import { type Db, transaction } from './db.ts';
 import { type Home, SEEN } from './seen.ts';
 
@@ -93,11 +93,16 @@ export function lately(db: Db, householdId: string, now: Date): Done[] {
 /** What someone else did about it that this Person would want to know, if that is the last that happened. */
 function newsOf(thing: Thing, acts: Done[], personId: string): Done | undefined {
   const about = acts.filter((act) => same(act) === same(thing));
-  // A Routine they did as well is no news to them.
-  if (thing.routineId && about.some(({ by }) => by === personId)) return undefined;
+  if (didToo(thing, about, personId)) return undefined;
   const last = about.at(-1);
-  return last?.by === personId || last?.too.includes(personId) ? undefined : last;
+  return last?.by === personId ? undefined : last;
 }
+
+/** Whether they said that they did the same, which is no news to them unless they take that back. */
+const didToo = ({ routineId }: Thing, about: Done[], personId: string) =>
+  routineId
+    ? about.some(({ by }) => by === personId)
+    : (about.at(-1)?.too.includes(personId) ?? false);
 
 /** What is this Person's now because it was said to be, and who said so. */
 function giftsOf(db: Db, all: Everything, personId: string, home: Home, now: Date): Act[] {
@@ -290,11 +295,11 @@ export function watchOthers(
 
     const given = kept('given');
     const isTheirs = (id: string) => given.get(`${id} `)?.ended_at === null;
-    /** What is linked is theirs with it, so it was theirs already. */
-    const hadLinked = ({ itemId, routineId }: Thing) => {
+    /** A linked one is Assigned with it, so it was theirs already. */
+    const hadIt = ({ itemId, routineId }: Thing) => {
       const thing = [...all.items, ...all.routines].find(({ id }) => id === (itemId ?? routineId));
       return (
-        thing !== undefined && linked(thing, all).some(({ id }) => id !== thing.id && isTheirs(id))
+        thing !== undefined && sharing(thing, all).some(({ id }) => id !== thing.id && isTheirs(id))
       );
     };
     for (const gift of gifts) {
@@ -302,7 +307,7 @@ export function watchOthers(
       const was = notedIn(row);
       const theirs = was?.endedAt === null;
       // If it was theirs already, saying so again is no news, but may change what is yet to be told.
-      const fresh = theirs ? was.act !== null : !was?.known[gift.key] && !hadLinked(gift);
+      const fresh = theirs ? was.act !== null : !was?.known[gift.key] && !hadIt(gift);
       const news = fresh && gift.by !== personId && gift.at > since && !isOld(gift.at);
       note('given', gift, row, {
         ends: false,
@@ -322,12 +327,16 @@ export function watchOthers(
       const row = dealt.get(key);
       const was = notedIn(row);
       const act = newsOf(thing, acts, personId);
-      const mattered = was && (was.endedAt === null || (act && act.at <= was.endedAt));
+      // More may be done to it before they are told.
+      const mattered =
+        was && (was.endedAt === null || was.act !== null || (act && act.at <= was.endedAt));
       const news = act && mattered && !was.known[act.key] ? act : undefined;
-      const ends = !matters.has(key);
+      const about = actsOn(thing);
+      const too = was !== undefined && didToo(thing, about, personId);
+      const ends = !matters.has(key) && !too;
       note('dealt', thing, row, {
         ends,
-        ...(news ? { news, known: [] } : { known: actsOn(thing) }),
+        ...(news ? { news, known: [] } : { known: too ? [] : about }),
       });
     }
 
@@ -346,7 +355,7 @@ export function watchOthers(
         if (age(theirs.at(-1)) < SETTLE_MS && age(theirs[0]) < MOST_WAIT_MS) continue;
         const ready = theirs.filter((row) => age(row) >= SETTLE_MS);
         const about = ready.map((row) => ({ ...thingOf(row), key: String(row.act) }));
-        const known = (thing: Thing) =>
+        const known = (thing: Thing): Act[] =>
           kind === 'dealt' ? actsOn(thing) : gifts.filter((gift) => same(gift) === same(thing));
         const at = about
           .flatMap((one) => known(one).filter(({ key }) => key === one.key))
@@ -400,7 +409,7 @@ export function fromOthers(
       ({ thing }, at) =>
         !things
           .slice(0, at)
-          .some((other) => linked(thing, all).some(({ id }) => id === other.thing.id)),
+          .some((other) => sharing(thing, all).some(({ id }) => id === other.thing.id)),
     );
     return givenTo(
       String(name),

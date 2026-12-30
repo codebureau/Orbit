@@ -122,8 +122,9 @@ export function acceptInvitation(
       );
     }
     db.prepare(
-      'INSERT INTO household_person (household_id, person_id, can_change) VALUES (?, ?, ?)',
-    ).run(householdId, personId, Number(invitation.can_change));
+      `INSERT INTO household_person (household_id, person_id, can_change, watching_since)
+       VALUES (?, ?, ?, ?)`,
+    ).run(householdId, personId, Number(invitation.can_change), now.toISOString());
     db.prepare('UPDATE invitation SET person_id = ?, back = ? WHERE id = ?').run(
       personId,
       back ? 1 : 0,
