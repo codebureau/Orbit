@@ -1,0 +1,146 @@
+// How to use Orbit, in the app so that it is there without a connection. See "Help" in docs/design.md.
+// A name between stars is on the screen exactly as written, which web/test/help.test.ts checks.
+
+/** Who is reading. */
+export interface Reader {
+  /** They can add, edit and remove things, not only use them. */
+  mayChange: boolean;
+  /** Someone else is here too. */
+  others: boolean;
+}
+
+type For = (reader: Reader) => boolean;
+interface Page {
+  title: string;
+  for?: For;
+  /** A sentence or two each. One with `for` is only for some of those who see the page. */
+  says: (string | { for: For; say: string })[];
+}
+
+const changes: For = ({ mayChange }) => mayChange;
+const onlyUses: For = ({ mayChange }) => !mayChange;
+const together: For = ({ others }) => others;
+
+const PAGES: Page[] = [
+  {
+    title: 'Say what’s running low',
+    says: [
+      'Tap *Running low* at the bottom, then what it is. Orbit works out when to order it.',
+      { for: changes, say: 'If it isn’t there, type its name. That is all Orbit needs.' },
+      'If this time is different, tap *Change* on its card and say how long it will last.',
+      'Tap *Ordered* once it is on its way, then *Arrived* when it comes. If you already have it, *Got it* does both.',
+      'For example, cat litter lasts another week and takes three days to come. Orbit says to order it within four days.',
+    ],
+  },
+  {
+    title: 'Add something new',
+    for: changes,
+    says: [
+      'Tap *Add* at the bottom and give it a name. Then say what it is:',
+      '*Something I buy*, such as tea.',
+      '*Something to do now and then*, such as a window clean every 12 weeks.',
+      '*Something to do once*, such as fixing the gate latch.',
+      '*Something done on set days*, such as putting the bins out.',
+      'You can skip every question after that, and answer it another day.',
+    ],
+  },
+  {
+    title: 'Set up what repeats',
+    for: changes,
+    says: [
+      'Tap *Add*, name it, then choose *Something done on set days*. Say how often, and when it is next.',
+      'If it isn’t the same every time, choose *Parts take turns*. Each part then has its own days, such as general waste every week and recycling every two.',
+      'Doing it late doesn’t move the next one.',
+    ],
+  },
+  {
+    title: 'Link two things together',
+    for: changes,
+    says: [
+      'Some things are bought for something you do, such as tablets for a monthly cat treatment. Link the two, and Orbit counts down what is left and says when to order.',
+      'Start with either. Orbit asks about the other as you set it up.',
+      'To link them later, tap the pencil on what you do, open *What it uses*, and pick what you buy.',
+    ],
+  },
+  {
+    title: 'Change or correct things',
+    says: [
+      'Just tapped the wrong thing? *Undo* shows at the bottom for a few seconds.',
+      {
+        for: changes,
+        say: 'The pencil on a card opens everything about it, with *Remove* at the end. For what isn’t on the home screen, open *Everything* and tap it.',
+      },
+      {
+        for: onlyUses,
+        say: 'You can use what is here, but not add to it or change how it is set up. Someone who can invite people can change that.',
+      },
+      'To put right a day or a cost, or say that something didn’t happen, open *Everything*, tap the thing, then *What has happened*.',
+    ],
+  },
+  {
+    title: 'Find things and use Topics',
+    says: [
+      '*Everything* has all of it, including what needs nothing now. Type part of a name, or of a Note.',
+      '*To buy*, *Service*, *Once* and *Repeats* each hide or show that kind of thing.',
+      {
+        for: changes,
+        say: 'A Topic is what something is to do with, such as Pets. Tap the pencil, open *About it*, and choose one or type your own. You can then see just that Topic.',
+      },
+    ],
+  },
+  {
+    title: 'Get reminders',
+    says: [
+      'Tap your name, then *Turn on* under *Notifications on this device*. Each phone has its own.',
+      'There is one summary at 8am, only if something needs you, and a nudge at 6pm on the last day to act.',
+      {
+        for: changes,
+        say: 'Something that repeats can have its own time instead. Tap its pencil and open *Reminders*.',
+      },
+      {
+        for: together,
+        say: 'What you hear about other people is in *Settings*.',
+      },
+    ],
+  },
+  {
+    title: 'Share out who does what',
+    for: (reader) => changes(reader) && together(reader),
+    says: [
+      'Tap the pencil, open *Who does it*, and pick someone: *Every time*, or *Just this once*.',
+      'Only they are reminded, though everyone is told on the last day to order or book something, unless you choose otherwise.',
+      'Anything nobody has taken on reminds everyone, until one of you deals with it.',
+    ],
+  },
+  {
+    title: 'Keep something to yourself',
+    for: (reader) => changes(reader) && together(reader),
+    says: [
+      'Choose *Just me* as you add it. Nobody else sees it in Orbit, though whoever runs the server could still read it there.',
+      'For something already here, tap the pencil and open *Who does it*, then *Who sees it* or *Seen by*. It can’t be done once someone else has recorded something about it.',
+    ],
+  },
+  {
+    title: 'Invite someone',
+    for: changes,
+    says: [
+      'Tap your name, then the line for the people in your home. *Invite someone* is at the end, if you can invite people.',
+      'Say what they see and what they can do. You can change both later.',
+      'Their phone needs to be on your VPN first, such as Tailscale. Then they scan the code, or type it.',
+    ],
+  },
+  {
+    title: 'Use it without a connection',
+    says: [
+      'Orbit still opens, and shows what this phone last knew. Carry on as usual: what you do is kept here, and sent when it can be.',
+      'Only *What has happened* needs a connection.',
+    ],
+  },
+];
+
+/** What there is to read, without what they can't do. */
+export const helpFor = (reader: Reader): { title: string; says: string[] }[] =>
+  PAGES.filter((page) => page.for?.(reader) ?? true).map(({ title, says }) => ({
+    title,
+    says: says.flatMap((one) => (typeof one === 'string' ? one : one.for(reader) ? one.say : [])),
+  }));

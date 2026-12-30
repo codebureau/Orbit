@@ -318,6 +318,8 @@ a task.
   thing to do. Add is for anything else to keep track of.
 - **Movement explains.** A card visibly moves to On its way when ordered. Respect reduced-motion
   settings, and offer undo rather than "are you sure?".
+- **How to use it is in the app,** from behind someone's name: short pages for what someone wants to do, without
+  what they can't. It needs no connection.
 - Phone first, light and dark, readable at large text sizes. Light or dark follows the device, unless
   someone chooses one for that device in Settings.
 
