@@ -70,6 +70,13 @@ function monthsBefore(today: DateOnly, count: number): string {
   return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`;
 }
 
+/** The first one looked at. Undefined if there is nothing at all. */
+export const firstMonth = (span: Span, today: DateOnly, oldest: DateOnly | undefined) =>
+  span ? monthsBefore(today, span - 1) : oldest?.slice(0, 7);
+/** How far along a day is, from 0 to 1. */
+export const placed = (day: DateOnly, from: DateOnly, today: DateOnly) =>
+  Math.min(1, Math.max(0, daysFrom(from, day) / Math.max(1, daysFrom(from, today))));
+
 const MONTH = new Intl.DateTimeFormat('en-AU', { month: 'long', timeZone: 'UTC' });
 /** "October", with the year if it isn't this one. */
 function monthName(month: string, today: DateOnly): string {
@@ -100,7 +107,7 @@ export function spent(
   },
 ): Spent {
   const newest = [...all].sort((a, b) => b.day.localeCompare(a.day));
-  const first = span ? monthsBefore(today, span - 1) : newest.at(-1)?.day.slice(0, 7);
+  const first = firstMonth(span, today, newest.at(-1)?.day);
   const counted = newest.filter(({ day }) => first && day.slice(0, 7) >= first);
 
   const groups: { key: string; name: string; unknown?: boolean; those: Bought[] }[] = [];
@@ -164,7 +171,6 @@ export function spentWords({ total, priced, unpriced, since }: Spent): string {
 
 /** Each time by itself, or what each month came to where there are several things. */
 function marksOf(those: Bought[], from: DateOnly, today: DateOnly, by: SpentBy): Mark[] {
-  const all = Math.max(1, daysFrom(from, today));
   const sums = new Map<string, Bought[]>();
   for (const one of those) {
     const when = by === 'thing' ? one.day : `${one.day.slice(0, 7)}-01`;
@@ -174,7 +180,7 @@ function marksOf(those: Bought[], from: DateOnly, today: DateOnly, by: SpentBy):
   const most = Math.max(1, ...each.map(({ total }) => total));
   return each
     .map(({ when, total, priced }) => ({
-      at: Math.min(1, daysFrom(from, when) / all),
+      at: placed(when, from, today),
       high: priced > 0 ? total / most : null,
     }))
     .sort((a, b) => a.at - b.at);

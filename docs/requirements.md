@@ -196,6 +196,9 @@ built around that moment.
   are left out.
 - One thing says how often it had run out before the next one came, out of the times anyone said how that went,
   and if it hasn't the last three times. Nothing is said if it never has.
+- Routines come after things, each with how many times it was Done and how many are Not confirmed, and whether
+  more or fewer have been confirmed lately. It never says one was missed, or who did it. Tapping one opens what
+  has happened to it, where a day can be put right.
 - How often one came after the day it was expected isn't said: that day can be moved, and the first isn't kept.
 - It is only what someone said. How many have no cost given is always said, and none is guessed. A One-off
   without a cost is left out, as most jobs cost nothing.

@@ -175,6 +175,23 @@ await send('PUT', `${home}/routines/${bins}/note`, { value: 'Lids shut, handles 
 const done = { id: randomUUID(), on: inDays(-6), ago: 7 * DAY };
 await send('POST', `${home}/routines/${bins}/done`, done);
 
+/** Monthly for most of a year, so there is something to look back at. Not every time was confirmed. */
+const kettle = randomUUID();
+await send('POST', `${home}/routines`, { id: kettle, name: 'Descale the kettle', ago: 0 });
+await send('PUT', `${home}/routines/${kettle}/parts/${randomUUID()}`, {
+  version: randomUUID(),
+  name: null,
+  every: 4,
+  unit: 'week',
+  startsOn: inDays(-28 * 8 - 8),
+  ago: 0,
+});
+for (const turn of [0, 2, 5, 6, 7, 8]) {
+  const back = 28 * (8 - turn) + 8;
+  const one = { id: randomUUID(), on: inDays(-back), ago: back * DAY };
+  await send('POST', `${home}/routines/${kettle}/done`, one);
+}
+
 /** Monthly, in three days, for two cats. There is enough for that one but not the next. */
 const [treatment, tablets] = [randomUUID(), randomUUID()];
 await send('POST', `${home}/routines`, { id: treatment, name: 'Cat treatment', ago: 0 });

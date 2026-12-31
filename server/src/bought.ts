@@ -4,9 +4,9 @@ import { type Bought, lastedEach } from '../../shared/src/lookingBack.ts';
 import { hasTiming } from '../../shared/src/past.ts';
 import { acting, type Seen } from './auth.ts';
 import type { Db } from './db.ts';
-import { subjects } from './history.ts';
+import { cameRoundIn, subjects } from './history.ts';
 
-/** What has been bought or done and what it cost, for the phone to add up. It changes nothing. */
+/** What has been bought or done and what it cost, and when Routines came round, for the phone to add up. It changes nothing. */
 export function registerBought(
   app: FastifyInstance,
   { db, now }: { db: Db; now: () => Date },
@@ -14,6 +14,10 @@ export function registerBought(
   app.get('/api/households/:householdId/bought', (request, reply) =>
     reply.send(boughtIn(db, acting(request).household, now())),
   );
+  app.get('/api/households/:householdId/came-round', (request, reply) => {
+    const { person, household } = acting(request);
+    return reply.send(cameRoundIn(db, person.id, household, now()));
+  });
 }
 
 function boughtIn(db: Db, household: Seen, now: Date): Bought[] {

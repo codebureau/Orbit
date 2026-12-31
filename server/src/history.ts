@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { ApiError, Household } from '../../shared/src/api.ts';
+import type { CameRound } from '../../shared/src/cameRound.ts';
 import { addDays, clockIn, type DateOnly, todayIn } from '../../shared/src/dates.ts';
 import {
   type Happened,
@@ -255,6 +256,19 @@ export function historyOf(
     happened: found.slice(0, most).map(({ at, ...one }) => one),
     more: found.length > most,
   };
+}
+
+/** Every day each Routine came round, and whether anyone said it was done. */
+export function cameRoundIn(db: Db, personId: string, household: Seen, now: Date): CameRound[] {
+  return [...subjects(db, household, now).values()]
+    .filter(({ kind }) => kind === 'routine')
+    .map((of) => ({
+      of: { id: of.id, name: of.name },
+      days: routineDays(db, personId, household, now, of, true)
+        .flatMap((one) => (one.kind === 'day' ? [one] : []))
+        .map(({ day, doneBy }) => ({ day, done: doneBy.length > 0 }))
+        .sort((a, b) => b.day.localeCompare(a.day)),
+    }));
 }
 
 /** Each day it was Done and, if `all`, each it came round and nobody said. */

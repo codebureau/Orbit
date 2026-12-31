@@ -160,3 +160,45 @@ test('a Supplier says how long it takes to deliver, and each order how long it t
   expect(await sheet(page).evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);
   await page.screenshot({ path: info.outputPath('deliveries.png'), animations: 'disabled' });
 });
+
+test('a Routine says how regularly it is done, and leads to where that can be put right', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/');
+  const { households } = await (await page.request.get('/api/session')).json();
+  const home = `/api/households/${households[0].id}`;
+  const send = async (method: string, path: string, data: object) =>
+    expect((await page.request.fetch(`${home}${path}`, { method, data })).ok()).toBe(true);
+  const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+  const id = randomUUID();
+  await send('POST', '/routines', { id, name: 'Wipe the shelves', ago: 0 });
+  await send('PUT', `/routines/${id}/parts/${randomUUID()}`, {
+    version: randomUUID(),
+    name: null,
+    every: 10,
+    unit: 'day',
+    startsOn: day(35),
+    ago: 0,
+  });
+  for (const back of [35, 15]) {
+    const ago = back * 24 * 60 * 60;
+    await send('POST', `/routines/${id}/done`, { id: randomUUID(), on: day(back), ago });
+  }
+  await page.reload();
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await pick(page, 'Looking back');
+  const shelves = sheet(page).getByRole('button', { name: /^Wipe the shelves/ });
+  await expect(shelves).toContainText('Done twice, 2 not confirmed.');
+  await shelves.scrollIntoViewIfNeeded();
+  expect(await sheet(page).evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);
+  await page.screenshot({ path: info.outputPath('routines.png'), animations: 'disabled' });
+  await shelves.click();
+  await page.waitForTimeout(450);
+  await expect(sheet(page)).toContainText('Wipe the shelves so far');
+  await expect(sheet(page)).toContainText('Not confirmed');
+  await pick(page, 'Close');
+  // They have no Supplier or cost, so they are only among things.
+  await pick(page, 'Supplier');
+  await expect(sheet(page).getByRole('heading', { name: 'Routines' })).toHaveCount(0);
+});
