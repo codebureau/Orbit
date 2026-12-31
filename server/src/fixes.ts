@@ -357,8 +357,22 @@ export function registerFixes(
     }
   }
 
+  /** Whether that check is why it now says it has run out, or was until someone else took it back. */
+  function isNone(check: Row, householdId: string): boolean {
+    if (Number(check.halves ?? check.days) !== 0) return false;
+    if (check.undone_at !== null) return true;
+    const ranOut = ranOutOf(db, householdId);
+    const now = ranOut.before(String(check.item_id));
+    return now !== undefined && ranOut.saidWith(now.id).includes(String(check.id));
+  }
+
   /** Whether they recorded what this corrects themselves, which needs no permission. */
-  function isTheirs(personId: string, about: string, fix: Fix): boolean {
+  function isTheirs(
+    { person, household: { id: householdId } }: ReturnType<typeof acting>,
+    about: string,
+    fix: Fix,
+  ): boolean {
+    const personId = person.id;
     switch (fix.kind) {
       case 'dates': {
         const order = get('item_order', about);
@@ -369,10 +383,11 @@ export function registerFixes(
         );
       }
       case 'notSo': {
-        // Anyone who can say how much is left can say that there is some.
-        if (fix.what === 'ranOut') return true;
+        const what = fix.what === 'ranOut' ? 'left' : fix.what;
         const row = get(RECORDS[fix.what], about);
-        return row !== undefined && yoursOf(db, personId, fix.what, row).includes('it');
+        // Anyone who can say how much is left can say that there is some, while it says there is none.
+        if (fix.what === 'ranOut' && row && isNone(row, householdId)) return true;
+        return row !== undefined && yoursOf(db, personId, what, row).includes('it');
       }
       case 'notDone':
         return !db
@@ -493,7 +508,7 @@ export function registerFixes(
                 )),
           );
           if (settled) return true;
-          if (!household.canChange && !isTheirs(person.id, about, fix)) {
+          if (!household.canChange && !isTheirs(acting(request), about, fix)) {
             throw new Refusal('cannot_change');
           }
           const edits = apply(request, about, fix, at);

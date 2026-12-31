@@ -86,10 +86,13 @@ built around that moment.
 - When the order arrives it has answered "did it come in time?", so that isn't asked. The answer can still
   be changed. An order that came before that day is what ran out, so it isn't late. One that came nobody is
   sure when is counted as after it.
+- If it ran out while Held up, or before that day, it is never a reason to suggest different timing. Once it could
+  be ordered again, it is.
 - It ends once the Item is got, or when someone says how long what is left will last. A day it is Needed by
   doesn't end it.
 - Nothing new is sent. The Daily summary says it has run out, each day for a week, unless it is dealt with. One
   that is Held up waits until that day instead. There is no Last-day nudge, as that day has gone.
+  With a day it is Needed by, that day decides when it is mentioned, as someone chose it.
 - Anyone who can use an Item can say it, or say that it hasn't, whoever said so.
 
 ### Better timing

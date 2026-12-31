@@ -503,3 +503,56 @@ test('what was said before this still tells whether there was any left', () => {
   expect(ranOut.before('none')?.on).toBe('2026-01-10');
   old.close();
 });
+
+test('only that there is none now can be taken back by anyone, not what else was said', async () => {
+  const refused = async (about: string) => {
+    const url = `/api/households/${home}/fixes/${randomUUID()}`;
+    const payload = { about, fix: { kind: 'notSo', what: 'ranOut' }, ago: 0 };
+    const reply = await app.inject({ method: 'PUT', url, payload, headers: { cookie: sam } });
+    return reply.statusCode;
+  };
+  const [some, count, old] = [randomUUID(), randomUUID(), randomUUID()];
+  await send('POST', `/items/${tea}/supply`, { id: some, days: 15, ago: 0 });
+  expect(await refused(some)).toBe(403);
+  await send('POST', `/items/${tea}/count`, { id: count, halves: 4, ago: 0 });
+  expect(await refused(count)).toBe(403);
+  await send('POST', `/items/${tea}/supply`, { id: old, days: 0, ago: 0 });
+  days(1);
+  await send('POST', `/items/${tea}/got`, {
+    id: randomUUID(),
+    since: today(),
+    orders: 0,
+    knew: [],
+    ago: 0,
+  });
+  // It was so then.
+  expect(await refused(old)).toBe(403);
+});
+
+test('how long it will last, heard twice, doesn’t undo what someone else has said since', async () => {
+  await report();
+  days(1);
+  const say = (seconds: number) =>
+    send('PUT', `/running-low/${low}/lasts`, { days: 14, ago: seconds });
+  await say(0);
+  clock = new Date(clock.getTime() + 5000);
+  await send('POST', `/items/${tea}/supply`, { id: randomUUID(), days: 0, ago: 0 }, sam);
+  clock = new Date(clock.getTime() + 7000);
+  expect((await say(12))[0].ranOut).toBeDefined();
+  // Their own, in between, makes it something new.
+  await send('POST', `/items/${tea}/supply`, { id: randomUUID(), days: 0, ago: 0 });
+  expect((await say(0))[0].ranOut).toBeUndefined();
+});
+
+test('some being left, heard after a newer day it is needed by, still ends it', async () => {
+  await report();
+  days(1);
+  await runOut();
+  days(2);
+  const on = addDays(today(), 15);
+  await send('PUT', `/running-low/${low}/lasts`, { on, ago: 0 }, sam);
+  days(1);
+  const [item] = await send('PUT', `/running-low/${low}/lasts`, { days: 14, ago: 2 * 86_400 });
+  expect(item.ranOut).toBeUndefined();
+  expect(item.low.neededOn).toBe(on);
+});
