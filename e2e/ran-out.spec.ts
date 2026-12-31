@@ -68,10 +68,12 @@ test('said with no connection it is kept, of something already on its way', asyn
   await press(page, 'Lamp cord', /^It has run out/);
   await expect(own).toContainText('It ran out today.');
   await page.reload();
+  await unfold(own);
   await expect(own).toContainText('It ran out today.');
   await page.unroute('**/api/**');
   await page.reload();
   await page.waitForLoadState('networkidle');
   await page.reload();
+  await unfold(own);
   await expect(own).toContainText('It ran out today.');
 });
