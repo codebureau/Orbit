@@ -66,13 +66,28 @@ export const MOST_SOON_DAYS = 60;
 export const PACK_LENGTH = 40;
 export const UNIT_LENGTH = 20;
 
-/** "2026-03-01 35": each that has come since that day really lasted about so long. Undefined if it isn't one. */
-export function readLasted(value: unknown): { from: string; days: number } | undefined {
-  const [from = '', count = '', ...more] = typeof value === 'string' ? value.split(' ') : [];
-  if (!isDate(from) || !/^[1-9]\d{0,2}$/.test(count) || more.length > 0) return undefined;
-  const days = Number(count);
-  return days <= LONGEST_ORDER_DAYS ? { from, days } : undefined;
+/** Those that came from one day to another really lasted no longer than so many days. */
+export interface Lasted {
+  from: string;
+  to: string;
+  days: number;
 }
+/** As many times as that can be said of one thing. */
+export const MOST_LASTED = 9;
+
+/** "2026-03-01 2026-06-30 35", with a comma between if it was said more than once. Undefined if it isn't that. */
+export function readLasted(value: unknown): Lasted[] | undefined {
+  if (typeof value !== 'string') return undefined;
+  const all = value.split(',').map((one) => {
+    const [from = '', to = '', count = '', ...more] = one.split(' ');
+    const fits = isDate(from) && isDate(to) && from <= to && /^[1-9]\d{0,2}$/.test(count);
+    return { from, to, days: fits && more.length === 0 ? Number(count) : 0 };
+  });
+  const isOne = all.every(({ days }) => days > 0 && days <= LONGEST_ORDER_DAYS);
+  return isOne && all.length <= MOST_LASTED ? all : undefined;
+}
+export const lastedValue = (all: Lasted[]) =>
+  all.map(({ from, to, days }) => `${from} ${to} ${days}`).join(',');
 
 const whole = (value: unknown, most: number) =>
   Number.isInteger(value) && Number(value) >= 1 && Number(value) <= most;

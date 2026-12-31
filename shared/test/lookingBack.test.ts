@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { readLasted } from '../src/answers.ts';
 import {
   type Bought,
   goBy,
@@ -319,23 +320,71 @@ test('how long one usually lasts takes a few, the latest, of what is bought now'
   expect(usuallyLasts(those([75], [75], [75]))).toBe(75);
   expect(usuallyLasts(those([35], [35], [70, true], [70, true]))).toBeUndefined();
   expect(usuallyLasts(those([35], [35], [35], [35], [35], [35], [60]))).toBe(35);
-  expect(usuallyLasts(those([0.4], [0.4], [0.4]))).toBe(1);
+  expect(usuallyLasts(those([0.4], [0.4], [0.4]), 1)).toBe(1);
 });
 
 test('a holiday, or one that couldn’t be ordered, is not how long one lasts', () => {
-  expect(usuallyLasts(those([210], [35], [35]))).toBeUndefined();
-  expect(usuallyLasts(those([210], [35], [36], [34]))).toBe(35);
+  expect(usuallyLasts(those([210], [35], [36], [34]))).toBeUndefined();
+  expect(usuallyLasts(those([35], [36], [34], [210], [35]))).toBe(35);
+});
+
+test('buying several close together is not using it faster', () => {
+  expect(usuallyLasts(those([67], [3], [67], [3], [67], [3]), 35)).toBeUndefined();
+  expect(usuallyLasts(those([85], [5], [5], [5]), 25)).toBeUndefined();
+  // Before even one was meant to run out, or in no time at all if nobody has said.
+  expect(usuallyLasts(those([5], [5], [5], [25], [25], [25]), 25)).toBeUndefined();
+  expect(usuallyLasts(those([5], [5], [5]))).toBeUndefined();
+  expect(usuallyLasts(those([9], [9], [9]), 25)).toBe(9);
+  // Three got on one day only say it once.
+  const once = those([10], [10], [10]).map((one) => ({ ...one, day: '2026-01-01' }));
+  expect(usuallyLasts(once, 30)).toBeUndefined();
+});
+
+test('once it lasts longer or less than it did, only the latest count', () => {
+  expect(usuallyLasts(those([50], [50], [50], [20], [20], [20]), 50)).toBe(50);
+  expect(usuallyLasts(those([20], [20], [20], [50], [50], [50]), 50)).toBe(20);
 });
 
 test('going by less says that is how it was all along, and going by more doesn’t', () => {
   const all = those([35], [35], [35], [50, true]);
   const now = { orderLasts: 49, lastedFrom: null };
-  expect(goBy(all, 35, now)).toEqual({ orderLasts: 35, lastedFrom: '2026-09-30 35' });
-  expect(goBy(all, 60, now)).toEqual({ orderLasts: 60, lastedFrom: null });
-  expect(goBy(all, 35, { ...now, orderLasts: null }).lastedFrom).toBeNull();
+  expect(goBy(all, 35, now, today)).toEqual({
+    orderLasts: 35,
+    lastedFrom: '2026-10-01 2027-01-01 35',
+  });
+  expect(goBy(all, 60, now, today)).toEqual({ orderLasts: 60, lastedFrom: null });
+  expect(goBy(all, 35, { ...now, orderLasts: null }, today).lastedFrom).toBeNull();
   // What was said before still holds for those.
-  const said = { orderLasts: 35, lastedFrom: '2026-01-01 35' };
-  expect(goBy(all, 42, said).lastedFrom).toBe('2026-01-01 35');
+  const said = { orderLasts: 60, lastedFrom: '2026-01-01 2026-02-01 35' };
+  expect(goBy(all, 70, said, today).lastedFrom).toBe(said.lastedFrom);
+  expect(goBy(all, 42, said, today).lastedFrom).toBe(
+    '2026-01-01 2026-02-01 35,2026-10-01 2027-01-01 42',
+  );
+  // As often as anyone likes, in what can be kept.
+  let often = said;
+  for (let days = 59; days > 40; days -= 1) {
+    often = { orderLasts: 60, lastedFrom: goBy(all, days, often, today).lastedFrom ?? '' };
+  }
+  expect(readLasted(often.lastedFrom)).toHaveLength(9);
+});
+
+test('how long some lasted is only read as it is written', () => {
+  const one = '2026-01-01 2026-02-01 35';
+  expect(readLasted(one)).toEqual([{ from: '2026-01-01', to: '2026-02-01', days: 35 }]);
+  for (const wrong of [
+    '',
+    35,
+    `${one},`,
+    `${one} 1`,
+    '2026-01-01 35',
+    '2026-02-01 2026-01-01 35',
+    '2026-02-30 2026-03-01 35',
+    '2026-01-01 2026-02-01 0',
+    '2026-01-01 2026-02-01 999',
+    Array(10).fill(one).join(','),
+  ]) {
+    expect(readLasted(wrong)).toBeUndefined();
+  }
 });
 
 test('it is only said to be off when that is worth minding', () => {

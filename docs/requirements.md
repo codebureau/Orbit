@@ -183,11 +183,11 @@ built around that moment.
 - How long each order lasted is worked out from when someone said it would run out, or else from when the next one
   came. What was left of one is used first, and those that came together share the time. What was said soon after
   one came isn't used, as that is a guess from how long it usually lasts. It is never exact, so it says "about".
-- From three times on, going by the latest six of what is bought now, that is put next to how long one is set to
-  last. A time over twice the usual, such as a holiday, isn't counted. If they are clearly different, it can be
-  changed there with one tap, and undone. Orbit never changes it by itself, and never asks anywhere else. A
+- Once the latest three or more of what is bought now agree, the average of up to six is put next to how long one
+  is set to last. After a holiday, or several bought close together, nothing is said until they agree again. If
+  the two are clearly different, it can be changed there with one tap, and undone. Orbit never changes it by itself, and never asks anywhere else. A
   Service, and what a Routine uses, is left out.
-- Going by less than was said also goes for those that have already come, as what seemed to be left over never was.
+- Going by less than was said also lowers it for those that have already come, as what seemed to be left over never was.
 - Things can be put together by Topic, Supplier or month, with what they came to, over 3 or 12 calendar months or
   all of it.
 - It is only what someone said. How many have no cost given is always said, and none is guessed. A One-off

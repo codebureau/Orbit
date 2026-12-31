@@ -63,6 +63,15 @@ export function registerSetup(
       if (question.startsWith('assigned') && value && !isHere(db, household.id, String(value))) {
         return answer(request, reply, true);
       }
+      // It goes with how long one lasts, which someone has changed since.
+      const late =
+        question === 'lastedFrom' &&
+        db
+          .prepare(
+            "SELECT 1 FROM item_answer WHERE item_id = ? AND question = 'orderLasts' AND set_at > ?",
+          )
+          .get(itemId, orJustAfter(at));
+      if (late) return answer(request, reply, true);
       transaction(db, () => {
         const kept = db
           .prepare(

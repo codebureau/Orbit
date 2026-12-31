@@ -80,7 +80,7 @@ export function itemsOf(
     const own = takers.get(id) ?? [];
     const supply = supplyFrom(
       events.get(id) ?? [],
-      (at) => answersAt(answered.get(id), at),
+      (at) => reallyAt(answered.get(id), at, household.timeZone),
       (at) => own.map((taker) => asOf(taker, at)),
     );
     if (!supply?.count) return supply;
@@ -424,18 +424,18 @@ function answersAt(
   const then = Object.fromEntries(
     past.filter(({ setAt }) => setAt <= at).map(({ question, value }) => [question, value]),
   );
-  // Unlike the rest, said about what came before it: what seemed to be left over never was.
+  return { orderLasts: null, kind: null, packs: null, holds: null, ...then };
+}
+
+/** The same, but no longer than one was later said to have really lasted: what seemed to be left over never was. */
+function reallyAt(past: PastAnswers = [], at: string, timeZone: string) {
+  const then = answersAt(past, at);
   const really = past.findLast(({ question }) => question === 'lastedFrom');
   const lasted = readLasted(really?.value);
-  const known = really && lasted && at < really.setAt && at.slice(0, 10) >= lasted.from;
-  return {
-    orderLasts: null,
-    kind: null,
-    packs: null,
-    holds: null,
-    ...then,
-    ...(known && { orderLasts: lasted.days }),
-  };
+  if (!really || !lasted || then.orderLasts === null || at >= really.setAt) return then;
+  const day = todayIn(timeZone, new Date(at));
+  const days = lasted.filter(({ from, to }) => from <= day && day <= to).map((one) => one.days);
+  return { ...then, orderLasts: Math.min(then.orderLasts, ...days) };
 }
 
 /** Everything recorded that says how much of each Item there was. */

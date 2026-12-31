@@ -140,7 +140,7 @@ export function LookingBackSheet({
             {all.groups.map((group) => {
               const set = by === 'thing' ? setTo(group.key) : undefined;
               const those = (set && each.get(group.key)) || [];
-              const lasts = { days: usuallyLasts(those), set: set?.orderLasts };
+              const lasts = { days: usuallyLasts(those, set?.orderLasts), set: set?.orderLasts };
               const { amount, detail } = partWords(group, by, lasts);
               const isOpen = open === group.key;
               return (
@@ -177,7 +177,7 @@ export function LookingBackSheet({
                         looking.set.to.lastedFrom === set.lastedFrom
                       }
                       onGo={(days) => {
-                        const to = goBy(those, days, set);
+                        const to = goBy(those, days, set, today);
                         onLook({ ...looking, set: { id: group.key, to, was: set } });
                         onSet(group.key, to);
                       }}

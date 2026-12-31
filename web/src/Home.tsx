@@ -1600,7 +1600,10 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           }}
           onSet={(itemId, to) => {
             const answer = { kind: 'answer' as const, itemId };
-            store.do({ ...answer, question: 'lastedFrom', value: to.lastedFrom });
+            const was = items?.find(({ id }) => id === itemId)?.lastedFrom ?? null;
+            if (to.lastedFrom !== was) {
+              store.do({ ...answer, question: 'lastedFrom', value: to.lastedFrom });
+            }
             store.do({ ...answer, question: 'orderLasts', value: to.orderLasts });
           }}
           version={items}

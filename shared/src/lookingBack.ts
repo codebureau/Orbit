@@ -1,4 +1,4 @@
-import { LONGEST_ORDER_DAYS } from './answers.ts';
+import { LONGEST_ORDER_DAYS, lastedValue, MOST_LASTED, readLasted } from './answers.ts';
 import { addDays, type DateOnly, daysFrom } from './dates.ts';
 import { sameName } from './names.ts';
 import { priceName } from './past.ts';
@@ -289,36 +289,48 @@ export function lastedEach(
 const ENOUGH = 3;
 /** Longer ago says less about now. */
 const LATEST = 6;
-/** So many times the middle one, something else happened: a holiday, or it couldn't be ordered. */
-const ODD = 2;
+/** So many times the shortest at most, or they don't agree about how long one lasts. */
+const ALIKE = 1.5;
+/** Where nobody has said how long one lasts, less time than this may only be stocking up. */
+const A_WHILE = 28;
 
-/** How many days one lasts, on average. Undefined until there is enough to go by. */
-export function usuallyLasts(those: Bought[]): number | undefined {
+/**
+ * How many days one lasts, on average, if the latest few agree. A holiday, or buying several close together,
+ * can't be told from using it faster or slower, so nothing is said until they agree again.
+ */
+export function usuallyLasts(those: Bought[], set?: number | null): number | undefined {
   const known = [...those]
     .sort((a, b) => b.day.localeCompare(a.day))
-    .flatMap(({ lasted, before }) => (lasted === undefined || before ? [] : [lasted]))
-    .slice(0, LATEST)
-    .sort((a, b) => a - b);
-  const middle = known[Math.floor((known.length - 1) / 2)] ?? 0;
-  const usual = known.filter((days) => days <= middle * ODD);
-  if (usual.length < ENOUGH) return undefined;
+    .flatMap(({ day, lasted, before }) =>
+      lasted === undefined || before ? [] : [{ day, days: lasted }],
+    );
+  const alike: typeof known = [];
+  for (const one of known) {
+    const all = [...alike, one].map(({ days }) => days);
+    if (Math.max(...all) > Math.min(...all) * ALIKE) break;
+    alike.push(one);
+  }
+  // Those got on one day say it only once.
+  if (new Set(alike.map(({ day }) => day)).size < ENOUGH) return undefined;
+  const total = (some: typeof known) => some.reduce((all, { days }) => all + days, 0);
+  // All got before even one was meant to run out.
+  if (total(alike) < (set ?? A_WHILE)) return undefined;
+  const latest = alike.slice(0, LATEST);
   // Never rounded up, as each time a little would seem to be left that isn't.
-  const mean = usual.reduce((all, days) => all + days, 0) / usual.length;
+  const mean = total(latest) / latest.length;
   return Math.min(LONGEST_ORDER_DAYS, Math.max(1, Math.floor(mean)));
 }
 
 /** What to record to go by that. If it is less than was said, what seemed to be left over never was. */
-export function goBy(those: Bought[], days: number, now: GoingBy): GoingBy {
+export function goBy(those: Bought[], days: number, now: GoingBy, today: DateOnly): GoingBy {
   const first = those
     .filter(({ before }) => !before)
     .map(({ day }) => day)
     .sort()[0];
-  const less = first && now.orderLasts !== null && days < now.orderLasts;
-  return {
-    orderLasts: days,
-    // A day early, as days here begin before or after the server's.
-    lastedFrom: less ? `${addDays(first, -1)} ${days}` : now.lastedFrom,
-  };
+  const less = first && first <= today && now.orderLasts !== null && days < now.orderLasts;
+  if (!less) return { orderLasts: days, lastedFrom: now.lastedFrom };
+  const said = [...(readLasted(now.lastedFrom) ?? []), { from: first, to: today, days }];
+  return { orderLasts: days, lastedFrom: lastedValue(said.slice(-MOST_LASTED)) };
 }
 export interface GoingBy {
   orderLasts: number | null;

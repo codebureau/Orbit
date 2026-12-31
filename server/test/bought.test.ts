@@ -47,7 +47,11 @@ async function send(
   return reply.json();
 }
 const bought = (cookie = alex): Promise<Bought[]> => send('GET', '/bought', undefined, cookie);
-async function item(name: string, answers: Record<string, string | number> = {}, cookie = alex) {
+async function item(
+  name: string,
+  answers: Record<string, string | number | null> = {},
+  cookie = alex,
+) {
   const id = randomUUID();
   await send('POST', '/tracked', { id, name, ago: 0 }, cookie);
   for (const [question, value] of Object.entries({ kind: 'buy', ...answers })) {
@@ -221,7 +225,7 @@ test('going by how long one really lasts moves when to order the next, and undoi
   const those = await bought();
   const days = usuallyLasts(those) ?? 0;
   expect(days).toBe(35);
-  const to = goBy(those, days, { orderLasts: 49, lastedFrom: null });
+  const to = goBy(those, days, { orderLasts: 49, lastedFrom: null }, todayIn(zone, clock));
   await say(tea, 'lastedFrom', to.lastedFrom);
   await say(tea, 'orderLasts', to.orderLasts);
   expect(await runsOut(tea)).toMatchObject({ days: 35, it: { lastedFrom: to.lastedFrom } });
@@ -238,6 +242,66 @@ test('going by how long one really lasts moves when to order the next, and undoi
   // By then 25 days of the last one are left.
   await came(tea, [175]);
   expect((await runsOut(tea))?.days).toBe(85);
+});
+
+const goFor = async (id: string, days?: number) => {
+  const it = (await runsOut(id))?.it;
+  const now = { orderLasts: it?.orderLasts ?? null, lastedFrom: it?.lastedFrom ?? null };
+  const those = await bought();
+  const usual = days ?? usuallyLasts(those, now.orderLasts) ?? 0;
+  const to = goBy(those, usual, now, todayIn(zone, clock));
+  const set = async (what: typeof now) => {
+    await say(id, 'lastedFrom', what.lastedFrom);
+    await say(id, 'orderLasts', what.orderLasts);
+  };
+  await set(to);
+  return { usual, undo: () => set(now) };
+};
+const upTo = (first: number, count: number, apart: number) =>
+  Array.from({ length: count }, (_, n) => first + n * apart);
+
+test.each([20, null])(
+  'going by less never makes one that was set to %s last longer',
+  async (first) => {
+    const tea = await item('Tea', { orderLasts: first });
+    await came(tea, upTo(0, 10, 20));
+    clock = new Date(clock.getTime() + DAY * 1000);
+    await say(tea, 'orderLasts', 49);
+    await came(tea, upTo(200, 7, 35));
+    const before = (await runsOut(tea))?.days ?? 0;
+    const { usual, undo } = await goFor(tea);
+    expect(usual).toBe(35);
+    expect((await runsOut(tea))?.days).toBeLessThan(60);
+    await undo();
+    expect((await runsOut(tea))?.days).toBe(before);
+  },
+);
+
+test('undoing puts back exactly what was there, and what was said before still holds', async () => {
+  const tea = await item('Tea', { orderLasts: 49 });
+  await came(tea, [0, 35, 70, 105]);
+  await goFor(tea, 35);
+  clock = new Date(clock.getTime() + DAY * 1000);
+  await say(tea, 'orderLasts', 60);
+  await came(tea, [140, 180, 220]);
+  const before = (await runsOut(tea))?.days;
+  expect(before).toBe(125);
+  const { undo } = await goFor(tea, 40);
+  // The one before was used in 35, so five days of it are left.
+  expect((await runsOut(tea))?.days).toBe(45);
+  await undo();
+  expect((await runsOut(tea))?.days).toBe(before);
+});
+
+test('going by it is dropped if someone has said how long since', async () => {
+  const tea = await item('Tea', { orderLasts: 49 });
+  await came(tea, [0, 35, 70, 105]);
+  clock = new Date(clock.getTime() + DAY * 1000);
+  await say(tea, 'orderLasts', 42);
+  const before = await runsOut(tea);
+  const value = '2026-03-10 2026-06-23 35';
+  await send('PUT', `/items/${tea}/answers/lastedFrom`, { value, ago: 3600 });
+  expect(await runsOut(tea)).toEqual(before);
 });
 
 test('a pack changed and put straight back is the same, and one that differs starts again', async () => {
