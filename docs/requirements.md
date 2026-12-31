@@ -190,6 +190,11 @@ built around that moment.
 - Going by less than was said also lowers it for those that have already come, as what seemed to be left over never was.
 - Things can be put together by Topic, Supplier or month, with what they came to, over 3 or 12 calendar months or
   all of it.
+- A Supplier says how long it usually takes to deliver, how many deliveries that goes by, and the longest if it was
+  much longer. Usual is the middle one, and things ordered and arriving on the same days are one delivery. One
+  thing says if it has been slower or quicker to arrive lately, from six deliveries on. Days nobody was sure of
+  are left out.
+- How often one came after the day it was expected isn't said: that day can be moved, and the first isn't kept.
 - It is only what someone said. How many have no cost given is always said, and none is guessed. A One-off
   without a cost is left out, as most jobs cost nothing.
 - An order counts from the day it was Ordered, on its way or not. A service counts once it is done.

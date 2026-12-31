@@ -126,7 +126,7 @@ export const PAGES: Page[] = [
       'Open *Everything*, then *Looking back* at the end. Each thing says how often you get it, and whether that or its cost is changing.',
       'In the small picture, each mark is a time you got it, and its height is what it cost. A hollow one has no cost given.',
       'Where something really lasts longer or less than it is set to, it says so. Tap it to go by that instead, so Orbit asks at a better time.',
-      'Choose *Topic* or *Supplier* to see things together, a mark for each month, or *Month* to compare what each came to.',
+      'Choose *Topic* or *Supplier* to see things together, a mark for each month, or *Month* to compare what each came to. A Supplier also says how long it usually takes to deliver.',
       'Orbit only counts what someone has said, and says how many have no cost given. Tap a line, then one of those in it, to say what it cost.',
     ],
   },

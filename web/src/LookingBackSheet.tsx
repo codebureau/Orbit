@@ -16,6 +16,7 @@ import {
 } from '../../shared/src/lookingBack.ts';
 import { priceName, supplierName } from '../../shared/src/past.ts';
 import { duration, sentence } from '../../shared/src/runningLow.ts';
+import { within } from '../../shared/src/suggest.ts';
 import { type Asking, explain, getBought } from './api.ts';
 import { Choices } from './Choices.tsx';
 import { Sheet } from './Sheet.tsx';
@@ -188,7 +189,7 @@ export function LookingBackSheet({
                     />
                   )}
                   {isOpen &&
-                    group.those.map(({ id, of, day, price, supplier, lasted }) => (
+                    group.those.map(({ id, of, day, price, supplier, took, lasted }) => (
                       <button
                         className="fact under"
                         type="button"
@@ -203,6 +204,9 @@ export function LookingBackSheet({
                           {[
                             by !== 'thing' && sentence(dayName(day, today)),
                             by !== 'supplier' && supplier && supplierName(supplier),
+                            (by === 'thing' || by === 'supplier') &&
+                              took !== undefined &&
+                              `took ${within(took)}`,
                             by === 'thing' &&
                               lasted !== undefined &&
                               `lasted about ${roughly(lasted)}`,

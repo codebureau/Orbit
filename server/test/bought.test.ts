@@ -83,6 +83,7 @@ test('an order counts from the day it was ordered there, with only what was said
     day: '2026-03-05',
     price: 4250,
     supplier: 'Example Pets',
+    took: 4,
   });
   expect(all).toContainEqual({ id: next, of, day: '2026-03-10', price: null, supplier: null });
 
@@ -321,4 +322,27 @@ test('how much is left, said once the next has come, is about that one', async (
   clock = new Date(clock.getTime() + 3_600_000);
   await send('POST', `/items/${tea}/supply`, { id: randomUUID(), days: 14, ago: 0 });
   expect(usuallyLasts(await bought())).toBe(14);
+});
+
+test('how long one took to arrive is only known where both days are', async () => {
+  const tea = await item('Tea');
+  const took = async (arrived: object, ago = 5 * DAY) => {
+    clock = new Date(clock.getTime() + 10 * DAY * 1000);
+    const id = await ordered(tea, undefined, 'Example Teas', ago);
+    await send('PUT', `/orders/${id}/arrived`, { ago: 0, ...arrived });
+    return (await bought()).find((one) => one.id === id)?.took;
+  };
+  expect(await took({ daysAgo: 1 })).toBe(4);
+  expect(await took({ daysAgo: 0 }, 0)).toBe(0);
+  expect(await took({ daysAgo: null })).toBeUndefined();
+  const waiting = await ordered(tea);
+  const windows = await item('Window clean', { kind: 'service' });
+  const clean = await ordered(windows, 9000, undefined, 5 * DAY);
+  await send('PUT', `/orders/${clean}/arrived`, { daysAgo: 0, ago: 0 });
+  const foil = await item('Foil');
+  const got = { id: randomUUID(), since: todayIn(zone, clock), orders: 0, ago: 0 };
+  await send('POST', `/items/${foil}/got`, got);
+  const rest = (await bought()).filter(({ took }) => took === undefined);
+  expect(rest.map(({ id }) => id)).toEqual(expect.arrayContaining([waiting, clean, got.id]));
+  expect(rest).toHaveLength(4);
 });
