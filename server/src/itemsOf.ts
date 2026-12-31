@@ -1,3 +1,4 @@
+import { readLasted } from '../../shared/src/answers.ts';
 import type { Everything, Item, Person } from '../../shared/src/api.ts';
 import {
   changesFrom,
@@ -79,7 +80,7 @@ export function itemsOf(
     const own = takers.get(id) ?? [];
     const supply = supplyFrom(
       events.get(id) ?? [],
-      (at) => answersAt(answered.get(id), at),
+      (at) => reallyAt(answered.get(id), at, household.timeZone),
       (at) => own.map((taker) => asOf(taker, at)),
     );
     if (!supply?.count) return supply;
@@ -132,6 +133,7 @@ export function itemsOf(
       const {
         kind = null,
         orderLasts = null,
+        lastedFrom,
         pack = null,
         packs = null,
         unit = null,
@@ -183,6 +185,7 @@ export function itemsOf(
         ...(soon && { soon }),
         ...(soonAsked && { soonAsked }),
         ...(leadKept && { leadKept }),
+        ...(lastedFrom && { lastedFrom }),
         ...(regular && { regular }),
         ...(oneOff && { oneOff }),
         ...(by && { by }),
@@ -403,7 +406,7 @@ function pastAnswers(db: Db, householdId: string): Map<string, PastAnswers> {
   for (const { item_id, question, value, set_at } of db
     .prepare(
       `SELECT past_answer.* FROM past_answer JOIN item ON item.id = item_id
-       WHERE household_id = ? AND removed_at IS NULL AND question IN ('orderLasts', 'kind', 'packs', 'holds')
+       WHERE household_id = ? AND removed_at IS NULL AND question IN ('orderLasts', 'lastedFrom', 'kind', 'packs', 'holds')
        ORDER BY set_at`,
     )
     .all(householdId)) {
@@ -418,14 +421,21 @@ function answersAt(
   past: PastAnswers = [],
   at: string,
 ): Pick<Item, 'orderLasts' | 'kind' | 'packs' | 'holds'> {
-  const then = past.filter(({ setAt }) => setAt <= at);
-  return {
-    orderLasts: null,
-    kind: null,
-    packs: null,
-    holds: null,
-    ...Object.fromEntries(then.map(({ question, value }) => [question, value])),
-  };
+  const then = Object.fromEntries(
+    past.filter(({ setAt }) => setAt <= at).map(({ question, value }) => [question, value]),
+  );
+  return { orderLasts: null, kind: null, packs: null, holds: null, ...then };
+}
+
+/** The same, but no longer than one was later said to have really lasted: what seemed to be left over never was. */
+function reallyAt(past: PastAnswers = [], at: string, timeZone: string) {
+  const then = answersAt(past, at);
+  const really = past.findLast(({ question }) => question === 'lastedFrom');
+  const lasted = readLasted(really?.value);
+  if (!really || !lasted || then.orderLasts === null || at >= really.setAt) return then;
+  const day = todayIn(timeZone, new Date(at));
+  const days = lasted.filter(({ from, to }) => from <= day && day <= to).map((one) => one.days);
+  return { ...then, orderLasts: Math.min(then.orderLasts, ...days) };
 }
 
 /** Everything recorded that says how much of each Item there was. */

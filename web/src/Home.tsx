@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import type { BackupState, Household, Item, Person } from '../../shared/src/api.ts';
 import { isShared, justOnce, sayTurn, someoneElse, usuallyFor } from '../../shared/src/assigned.ts';
 import type { Change, SaidOrder } from '../../shared/src/changes.ts';
+import { inUse } from '../../shared/src/counting.ts';
 import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { verb } from '../../shared/src/heldUp.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
@@ -1590,6 +1591,22 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             return (item ? topicOf(item, all) : of.topic) ?? undefined;
           }}
           onPick={(of) => setHistory({ of })}
+          setTo={(id) => {
+            const item = items?.find((one) => one.id === id);
+            // What a Routine uses is counted, and a service comes round when it is wanted.
+            const says = item && item.kind !== 'service' && !inUse(item.uses ?? []);
+            if (!says || !mayChangeIt(mayChange, item)) return undefined;
+            return { orderLasts: item.orderLasts, lastedFrom: item.lastedFrom ?? null };
+          }}
+          onSet={(itemId, to) => {
+            const answer = { kind: 'answer' as const, itemId };
+            const was = items?.find(({ id }) => id === itemId)?.lastedFrom ?? null;
+            if (to.lastedFrom !== was) {
+              store.do({ ...answer, question: 'lastedFrom', value: to.lastedFrom });
+            }
+            store.do({ ...answer, question: 'orderLasts', value: to.orderLasts });
+          }}
+          version={items}
           onSync={() => store.sync()}
           onClose={closeAbout}
         />

@@ -180,6 +180,14 @@ built around that moment.
   is here, and there is no target.
 - One thing says how often it is got, whether that is changing, and its last cost next to its first. Each time is
   a mark, as high as what it cost. A change in how often is only said from five times on, and when it is clear.
+- How long each order lasted is worked out from when someone said it would run out, or else from when the next one
+  came. What was left of one is used first, and those that came together share the time. What was said soon after
+  one came isn't used, as that is a guess from how long it usually lasts. It is never exact, so it says "about".
+- Once the latest three or more of what is bought now agree, the average of up to six is put next to how long one
+  is set to last. After a holiday, or several bought close together, nothing is said until they agree again. If
+  the two are clearly different, it can be changed there with one tap, and undone. Orbit never changes it by itself, and never asks anywhere else. A
+  Service, and what a Routine uses, is left out.
+- Going by less than was said also lowers it for those that have already come, as what seemed to be left over never was.
 - Things can be put together by Topic, Supplier or month, with what they came to, over 3 or 12 calendar months or
   all of it.
 - It is only what someone said. How many have no cost given is always said, and none is guessed. A One-off
