@@ -10,7 +10,7 @@ import { soonDays } from './supply.ts';
 /** Fewer than this is chance. */
 const ENOUGH_ORDERS = 3;
 /** Closer than this isn't worth anyone's attention. */
-const WORTH_DAYS = 2;
+export const WORTH_DAYS = 2;
 export const SOON_CHOICES = [3, 7, 14, 21, 30];
 
 export type Suggestion = { id: string; name: string } & (
@@ -24,7 +24,7 @@ const took = ({ orderedOn, arrivedOn, got, booked }: Past) =>
 const known = (past: Past[]) => past.map(took).filter((days) => days !== undefined);
 
 /** The middle one, so a single very late order doesn't count for more. Of two, the longer. */
-function usual(days: number[]): number {
+export function usual(days: number[]): number {
   return [...days].sort((a, b) => a - b)[Math.floor(days.length / 2)] ?? 0;
 }
 
@@ -156,5 +156,6 @@ export function deliveryWords({ past = [], kind }: Pick<Item, 'past' | 'kind'>):
     : `Last time it took ${within(usual(all))} to arrive.`;
 }
 
-const within = (days: number) => (days === 0 ? 'less than a day' : duration(days));
+/** How long something took to come. */
+export const within = (days: number) => (days === 0 ? 'less than a day' : duration(days));
 const roughly = (days: number) => `${days === 0 ? '' : 'about '}${within(days)}`;

@@ -402,3 +402,59 @@ test('it is only said to be off when that is worth minding', () => {
   expect(words(35, null)).toBe('Once.');
   expect(words(undefined, 35)).toBe('Once.');
 });
+
+/** Latest first, a month apart: how long each took to arrive. */
+const arrived = (took: (number | undefined)[], extra: Partial<Bought> = {}) =>
+  took.map((days, n) =>
+    bought('Tea', `2026-${String(12 - n).padStart(2, '0')}-01`, null, {
+      supplier: 'Example Teas',
+      ...(days !== undefined && { took: days }),
+      ...extra,
+    }),
+  );
+const told = (all: Bought[], by: SpentBy) => {
+  const [group] = look(all, by, null).groups;
+  return group && partWords(group, by).detail;
+};
+
+test('a Supplier says how long it takes, and how much that goes by', () => {
+  const says = (...took: (number | undefined)[]) =>
+    told(arrived(took), 'supplier')?.replace(/^.*?1 thing\. ?/, '');
+  expect(says(undefined)).toBe('');
+  expect(says(3, undefined)).toBe('Took 3 days to arrive, the one time that is known.');
+  expect(says(3, 3)).toBe('Takes about 3 days to arrive, going by 2 deliveries.');
+  expect(says(0, 0, 0)).toBe('Takes less than a day to arrive, going by 3 deliveries.');
+  // One very slow one isn't usual, but is worth knowing.
+  expect(says(3, 21, 3, 4)).toBe(
+    'Takes about 4 days to arrive, going by 4 deliveries. The longest took three weeks.',
+  );
+  expect(says(3, 4, 3)).not.toContain('longest');
+});
+
+test('things sent together came once, and without a Supplier nothing is said of one', () => {
+  const both = [
+    ...arrived([3, 9]),
+    ...arrived([3], { of: { id: 'Foil', name: 'Foil', service: false, topic: null } }),
+  ];
+  expect(told(both, 'supplier')).toContain('going by 2 deliveries');
+  expect(told(arrived([3, 3], { supplier: null }), 'supplier')).toBe('Twice, 1 thing.');
+  expect(told(arrived([3, 3]), 'topic')).toBe('Twice, 1 thing.');
+});
+
+test('one thing only says how long it takes to arrive once that has clearly changed', () => {
+  const says = (...took: number[]) => told(arrived(took), 'thing') ?? '';
+  expect(says(9, 9, 9, 3, 3, 3)).toContain(
+    'Slower to arrive lately, about 9 days instead of 3 days.',
+  );
+  expect(says(2, 1, 2, 6, 7, 6)).toContain(
+    'Quicker to arrive lately, about 2 days instead of 6 days.',
+  );
+  for (const same of [
+    [9, 9, 9, 3, 3],
+    [9, 3, 3, 3, 3, 3],
+    [4, 4, 4, 3, 3, 3],
+    [22, 22, 22, 20, 20, 20],
+  ]) {
+    expect(says(...same)).not.toContain('arrive');
+  }
+});

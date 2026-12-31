@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { todayIn } from '../../shared/src/dates.ts';
+import { daysFrom, todayIn } from '../../shared/src/dates.ts';
 import { type Bought, lastedEach } from '../../shared/src/lookingBack.ts';
 import { acting, type Seen } from './auth.ts';
 import type { Db } from './db.ts';
@@ -50,6 +50,9 @@ function boughtIn(db: Db, household: Seen, now: Date): Bought[] {
         day,
         price,
         supplier: said(row.supplier),
+        ...(!service &&
+          row.got !== 1 &&
+          row.arrived_on !== null && { took: daysFrom(day, String(row.arrived_on)) }),
         ...(!service && lasted.has(String(row.id)) && { lasted: lasted.get(String(row.id)) }),
         ...(row.arrived_at !== null &&
           isBefore(of.id, String(row.arrived_at)) && { before: true as const }),

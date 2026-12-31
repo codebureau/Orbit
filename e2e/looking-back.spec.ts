@@ -119,3 +119,37 @@ test('one that doesn’t last as long as was said can be put right there, and un
   await expect(rollers).not.toContainText('Lasts');
   await expect(sheet(page).getByRole('button', { name: 'Go by five weeks' })).toBeVisible();
 });
+
+test('a Supplier says how long it takes to deliver, and each order how long it took', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/');
+  const { households } = await (await page.request.get('/api/session')).json();
+  const home = `/api/households/${households[0].id}`;
+  const send = async (method: string, path: string, data: object) =>
+    expect((await page.request.fetch(`${home}${path}`, { method, data })).ok()).toBe(true);
+  const id = randomUUID();
+  const DAY = 24 * 60 * 60;
+  await send('POST', '/tracked', { id, name: 'Picture hooks', ago: 0 });
+  await send('PUT', `/items/${id}/answers/kind`, { value: 'buy', ago: 0 });
+  for (const [at, took] of [3, 14, 3].entries()) {
+    const [order, came] = [randomUUID(), (60 - at * 20) * DAY];
+    await send('POST', `/items/${id}/orders`, { id: order, ago: came + took * DAY });
+    await send('PUT', `/orders/${order}/arrived`, { daysAgo: 0, ago: came });
+    await send('PUT', `/orders/${order}/facts/supplier`, { value: 'Example Hooks', ago: 0 });
+  }
+  await page.reload();
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await pick(page, 'Looking back');
+  await pick(page, 'Supplier');
+  const hooks = sheet(page).getByRole('button', { name: /^Example Hooks/ });
+  await expect(hooks).toContainText(
+    'Takes about 3 days to arrive, going by 3 deliveries. The longest took two weeks.',
+  );
+  await hooks.click();
+  await page.waitForTimeout(450);
+  await expect(sheet(page).locator('.under').nth(1)).toContainText('took two weeks');
+  expect(await sheet(page).evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);
+  await page.screenshot({ path: info.outputPath('deliveries.png'), animations: 'disabled' });
+});

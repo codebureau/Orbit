@@ -3,6 +3,7 @@ import { addDays, type DateOnly, daysFrom } from './dates.ts';
 import { sameName } from './names.ts';
 import { priceName } from './past.ts';
 import { duration } from './runningLow.ts';
+import { usual, WORTH_DAYS, within } from './suggest.ts';
 
 // How often things are bought or done, what they cost, and whether either is changing. Only what someone said
 // is counted, and what nobody said is never guessed.
@@ -22,6 +23,8 @@ export interface Bought {
   /** In hundredths. Null if nobody has said. */
   price: number | null;
   supplier: string | null;
+  /** How many days it took to arrive, if both days are known. Never for one bought there and then, or a service. */
+  took?: number;
   /** About how many days it lasted, once that is known. Never for a service. */
   lasted?: number;
   /** It came before what is bought was changed, such as to a bigger pack. */
@@ -214,6 +217,41 @@ function lastsWords({ days, set }: Lasts): string {
   return `Lasts about ${roughly(days)}, but is set to ${duration(set)}.`;
 }
 
+/** How long each delivery took, latest first. Several things that were sent together came once. */
+function deliveries(those: Bought[]): number[] {
+  const all = new Map<string, { day: DateOnly; took: number }>();
+  for (const { day, took } of those) {
+    if (took !== undefined) all.set(`${day} ${took}`, { day, took });
+  }
+  return [...all.values()].sort((a, b) => b.day.localeCompare(a.day)).map(({ took }) => took);
+}
+const about = (days: number) => `${days === 0 ? '' : 'about '}${within(days)}`;
+
+/** How long a Supplier takes, and how many times that goes by. */
+function takesWords(those: Bought[]): string {
+  const all = deliveries(those);
+  if (all.length === 0) return '';
+  if (all.length === 1) return `Took ${within(usual(all))} to arrive, the one time that is known.`;
+  const longest = Math.max(...all);
+  const often = `Takes ${about(usual(all))} to arrive, going by ${all.length} deliveries.`;
+  // Of two, the longer is what is said already.
+  return longest - usual(all) < WORTH_DAYS
+    ? often
+    : `${often} The longest took ${within(longest)}.`;
+}
+
+/** As many on each side, or one slow delivery would look like a change. */
+const LATELY = 3;
+/** Only said of one thing: a Supplier may just have been asked for something slower. */
+function slowerWords(those: Bought[]): string {
+  const all = deliveries(those);
+  if (all.length < LATELY * 2) return '';
+  const [now, before] = [usual(all.slice(0, LATELY)), usual(all.slice(LATELY))];
+  const [most, least] = [Math.max(now, before), Math.min(now, before)];
+  if (most - least < WORTH_DAYS || most < least * CHANGED) return '';
+  return `${now > before ? 'Slower' : 'Quicker'} to arrive lately, ${about(now)} instead of ${within(before)}.`;
+}
+
 /** What one cost last, next to the first time in all this. */
 function costWords(those: Bought[]): string {
   const priced = those.filter((one): one is Bought & { price: number } => one.price !== null);
@@ -365,6 +403,8 @@ export function partWords(
       `${often}.`,
       by === 'thing' && lastsWords(lasts),
       by === 'thing' && costWords(those),
+      by === 'thing' && slowerWords(those),
+      by === 'supplier' && those[0]?.supplier && takesWords(those),
       gap,
     ]
       .filter(Boolean)
