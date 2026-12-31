@@ -60,15 +60,21 @@ test('what can wait is a line, which unfolds where it is', async ({ page }, info
   await expect(line(page, 'Tile grout')).toBeFocused();
 });
 
-test('a group stays closed, but not what asks something', async ({ page }, info) => {
+test('a group closes, says if anything in it asks something, and stays closed', async ({
+  page,
+}, info) => {
   await page.goto('/');
   await group(page, /^On its way/).click();
-  await expect(group(page, /^On its way · \d+$/)).toHaveAttribute('aria-expanded', 'false');
+  await expect(group(page, /^On its way · \d+ · \d+ questions?$/)).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
   await expect(card(page, 'Tile grout')).toHaveCount(0);
-  await expect(card(page, 'Door wedge')).toBeVisible();
+  await expect(card(page, 'Door wedge')).toHaveCount(0);
   await expect(card(page, 'Cork mats')).toBeVisible();
   await page.reload();
-  await expect(card(page, 'Door wedge')).toBeVisible();
+  await expect(card(page, 'Cork mats')).toBeVisible();
+  await expect(card(page, 'Door wedge')).toHaveCount(0);
   await expect(card(page, 'Tile grout')).toHaveCount(0);
   await page.screenshot({
     path: info.outputPath('closed.png'),
@@ -141,6 +147,12 @@ test('Compact, chosen in Settings, makes a line of what needs someone too', asyn
     await expect(card(page, 'Bay leaves').getByText(question)).toHaveCount(0);
   }
   await expect(card(page, 'Bay leaves')).toHaveClass('card waits');
+  // Closing the group closes that too.
+  await pause(page);
+  await group(page, /^On its way/).click();
+  await pause(page);
+  await group(page, /^On its way/).click();
+  await expect(card(page, 'Bay leaves')).toHaveCount(0);
   await page.reload();
   await expect(group(page, /^On its way/)).toBeVisible();
   await expect(card(page, 'Bay leaves')).toHaveCount(0);

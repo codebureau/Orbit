@@ -881,7 +881,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     />
   );
 
-  /** Asking something on its card, so it is seen even while its group is closed. */
+  /** Asking something on its card, which its group says while it is closed. */
   function asks(thing: Item | Routine): boolean {
     if ('parts' in thing) return false;
     const may = mayChangeIt(mayChange, thing);
@@ -893,9 +893,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     );
   }
 
-  /** The one just dealt with here stays in view until something else is. */
-  const stays = (thing: Item | Routine) =>
-    asks(thing) || thing.id === orderedLast || thing.id === heldUpLast;
+  /** The one just dealt with here, which is in view even if it has moved to a closed group. */
+  const stays = ({ id }: Item | Routine) => id === orderedLast || id === heldUpLast;
 
   function standing<T extends Item | Routine>(key: string, title: string, things: T[]) {
     const isClosed = closed.includes(key);
@@ -903,6 +902,9 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       const next = isClosed ? closed.filter((one) => one !== key) : [...closed, key];
       save('closed', next);
       setClosed(next);
+      // Closing it closes all of it.
+      setOrderedLast(undefined);
+      setHeldUpLast(undefined);
     };
     return { title, things, asks, stays, compact, closed: isClosed, onClose };
   }
@@ -1320,10 +1322,12 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           <Standing things={mine} asks={asks} compact={compact}>
             {(some) => cardsOf(some, 'mine')}
           </Standing>
+          {/* Below what is On its way, where the card of what came was. Closed, it would look like part of it. */}
+          {closed.includes('coming') && oneAsk(items)}
           <Standing {...standing('coming', 'On its way', bought)}>
             {(some) => some.map(comingCard)}
           </Standing>
-          {oneAsk(items)}
+          {!closed.includes('coming') && oneAsk(items)}
           <Standing
             {...standing('others', oneOther ? `${oneOther} is doing` : 'Others are doing', others)}
           >

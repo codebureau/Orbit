@@ -318,7 +318,7 @@ a task.
 - **What can wait is a line until it is tapped:** its symbol, its name and where it stands. What needs someone is
   a whole card, and so is what asks something.
 - **Each Standing but what needs you can be closed** by tapping its heading, which then says how many there are.
-  It stays that way on that device. What asks something still shows, and there is no setting for it.
+  It stays that way on that device. The heading also says if anything in it asks something, and there is no setting for it.
 - **Roomy, or Compact for going through many.** Home, Everything and What has happened can each take less space,
   one choice for all of them, in Settings too, remembered on that device. On home, what needs you is then also a
   line, and keeps its main button. Compact is still plain sentences, never a grid. In

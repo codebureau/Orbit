@@ -70,8 +70,8 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 - **A line that can wait has no button.** In Compact, what needs someone is a line of its own, raised, with its main
   button. So is an order that is late, with Arrived.
 - What asks something stays a whole card, unless Compact is on. What was only just asked stays whole even then.
-- **A heading closes its group.** What needs this Person has no such heading. It says how many when closed, and
-  what asks something still shows. The parts are in `web/src/Standing.tsx`.
+- **A heading closes its group.** What needs this Person has no such heading. Closed, nothing of it
+  shows, or it looks broken: the heading says how many there are, and how many ask something. The parts are in `web/src/Standing.tsx`.
 
 ## How much it needs someone
 

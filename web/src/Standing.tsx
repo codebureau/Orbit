@@ -31,12 +31,14 @@ export function useFold(
   return { folded: !whole, onFold: () => folds.onFold(id, !whole) };
 }
 
+const questions = (count: number) => (count === 1 ? '1 question' : `${count} questions`);
+
 interface Props<T> {
   /** Missing for what needs this Person, which is never closed. */
   title?: string;
   things: T[];
   asks: (thing: T) => boolean;
-  /** Those shown even while it is closed. */
+  /** Those shown even while it is closed. None, if missing. */
   stays?: (thing: T) => boolean;
   compact: boolean;
   closed?: boolean;
@@ -45,12 +47,12 @@ interface Props<T> {
   children: (some: T[]) => ReactNode;
 }
 
-/** Everything of one Standing. Closed, it is a heading that says how many, and only what asks something. */
+/** Everything of one Standing. Closed, it is a heading that says how many there are, and how many ask something. */
 export function Standing<T extends { id: string }>({
   title,
   things,
   asks,
-  stays = asks,
+  stays = () => false,
   compact,
   closed = false,
   onClose,
@@ -58,6 +60,7 @@ export function Standing<T extends { id: string }>({
 }: Props<T>) {
   /** Here, so moving to another Standing makes it a line again. */
   const [whole, setWhole] = useState<Record<string, boolean>>({});
+  const asking = things.filter(asks);
   return (
     <>
       {title && things.length > 0 && (
@@ -65,6 +68,7 @@ export function Standing<T extends { id: string }>({
           <button className="closes" type="button" aria-expanded={!closed} onClick={onClose}>
             {title}
             {closed && ` · ${things.length}`}
+            {closed && asking.length > 0 && ` · ${questions(asking.length)}`}
             <Glyph of="open" />
           </button>
         </h2>
@@ -73,7 +77,7 @@ export function Standing<T extends { id: string }>({
         value={{
           lines: compact || title !== undefined,
           compact,
-          asking: new Set(things.filter(asks).map(({ id }) => id)),
+          asking: new Set(asking.map(({ id }) => id)),
           whole,
           onFold: (id, next) => setWhole({ ...whole, [id]: next }),
         }}
