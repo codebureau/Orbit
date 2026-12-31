@@ -467,9 +467,13 @@ button {
 }
 
 .line > h3 {
-  flex: 1 1 8rem;
+  flex: 1 1 6rem;
   min-width: 0;
   font-size: 1rem;
+}
+
+.line > .primary {
+  padding-inline: 1rem;
 }
 
 .line .fold {

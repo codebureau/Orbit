@@ -96,8 +96,14 @@ test('Compact, chosen in Settings, makes a line of what needs someone too', asyn
   await expect(page.locator('.card.line').filter({ hasText: 'Bay leaves' })).toHaveCount(1);
   await page.reload();
   await expect(card(page, 'Bay leaves')).toHaveClass('card line');
-  // Its button is beside it, even on a narrow phone.
-  expect((await card(page, 'Bay leaves').boundingBox())?.height).toBeLessThan(75);
+  // Its button is beside it, even on a narrow phone with a wide font.
+  await page.addStyleTag({ content: 'body, button { font-family: Verdana, "DejaVu Sans" }' });
+  const says = await card(page, 'Bay leaves').getByRole('heading').boundingBox();
+  const button = await card(page, 'Bay leaves')
+    .getByRole('button', { name: /^Ordered/ })
+    .boundingBox();
+  expect(button?.y).toBeLessThan((says?.y ?? 0) + (says?.height ?? 0) / 2);
+  await page.screenshot({ path: info.outputPath('wide-font.png'), animations: 'disabled' });
   // The same choice in Everything.
   await page.getByRole('button', { name: /^Everything/ }).click();
   await expect(sheet.getByRole('button', { name: 'Compact' })).toHaveAttribute(
