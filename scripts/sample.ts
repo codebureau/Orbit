@@ -134,6 +134,7 @@ async function regular(
     await fact(orderId, 'timing', timing);
     if (price) await fact(orderId, 'price', price);
   }
+  return id;
 }
 // Always slower than its Lead time.
 await regular('Water filter', [
@@ -142,11 +143,14 @@ await regular('Water filter', [
   [9, 'Example Kitchens', 'ranOut'],
 ]);
 // Quick enough, but ordered too late.
-await regular('Hand soap', [
+const soap = await regular('Hand soap', [
   [3, 'Example Homewares', 'ranOut', 620],
   [2, 'Example Homewares', 'inTime', 620],
   [3, 'Example Homewares', 'ranOut', 580],
+  [3, 'Example Homewares', 'inTime', 580],
 ]);
+// It has really lasted about two months each time.
+await send('PUT', `${home}/items/${soap}/answers/orderLasts`, { value: 90, ago: 0 });
 
 /** Whatever day it is, collected tomorrow and for the last two weeks. */
 const bins = randomUUID();

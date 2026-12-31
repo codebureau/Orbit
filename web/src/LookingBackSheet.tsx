@@ -2,15 +2,18 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import { dayName } from '../../shared/src/dates.ts';
 import {
   type Bought,
+  isOff,
   type Mark,
   partWords,
+  roughly,
   type Span,
   type SpentBy,
   spent,
   spentWords,
+  usuallyLasts,
 } from '../../shared/src/lookingBack.ts';
 import { priceName, supplierName } from '../../shared/src/past.ts';
-import { sentence } from '../../shared/src/runningLow.ts';
+import { duration, sentence } from '../../shared/src/runningLow.ts';
 import { type Asking, explain, getBought } from './api.ts';
 import { Choices } from './Choices.tsx';
 import { Sheet } from './Sheet.tsx';
@@ -45,6 +48,11 @@ interface Props {
   topicFor: (of: Bought['of']) => string | undefined;
   /** To what has happened to it, where a cost can be said or put right. */
   onPick: (of: Bought['of']) => void;
+  /** How long one is set to last. Undefined where nobody says that, or it can't be changed here. */
+  setTo: (id: string) => number | null | undefined;
+  onSet: (id: string, days: number | null) => void;
+  /** Changes when what is recorded may have, so this is looked up again. */
+  version: unknown;
   onSync: () => Promise<void>;
   onClose: () => void;
 }
@@ -57,6 +65,9 @@ export function LookingBackSheet({
   onLook,
   topicFor,
   onPick,
+  setTo,
+  onSet,
+  version,
   onSync,
   onClose,
 }: Props) {
@@ -70,9 +81,12 @@ export function LookingBackSheet({
       setProblem(explain(error));
     }
   }, [personId, householdId]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: looked up again when something has changed
   useEffect(() => {
     look();
-  }, [look]);
+  }, [look, version]);
+  /** What was just set here, and what it was. */
+  const [was, setWas] = useState<{ id: string; days: number | null }>();
 
   const stay = useStay();
   const { by, span, open } = looking;
@@ -112,7 +126,14 @@ export function LookingBackSheet({
           </p>
           <div className="things">
             {all.groups.map((group) => {
-              const { amount, detail } = partWords(group, by);
+              const lasts =
+                by === 'thing'
+                  ? {
+                      days: usuallyLasts(bought.filter(({ of }) => of.id === group.key)),
+                      set: setTo(group.key),
+                    }
+                  : {};
+              const { amount, detail } = partWords(group, by, lasts);
               const isOpen = open === group.key;
               return (
                 <Fragment key={group.key}>
@@ -139,8 +160,18 @@ export function LookingBackSheet({
                     )}
                     <span className="stands">{detail}</span>
                   </button>
+                  {isOpen && by === 'thing' && (
+                    <GoBy
+                      {...lasts}
+                      was={was?.id === group.key ? was : undefined}
+                      onSet={(days, before) => {
+                        setWas(before === undefined ? undefined : { id: group.key, days: before });
+                        onSet(group.key, days);
+                      }}
+                    />
+                  )}
                   {isOpen &&
-                    group.those.map(({ id, of, day, price, supplier }) => (
+                    group.those.map(({ id, of, day, price, supplier, lasted }) => (
                       <button
                         className="fact under"
                         type="button"
@@ -155,6 +186,7 @@ export function LookingBackSheet({
                           {[
                             by !== 'thing' && sentence(dayName(day, today)),
                             by !== 'supplier' && supplier && supplierName(supplier),
+                            by === 'thing' && lasted && `lasted about ${roughly(lasted)}`,
                           ]
                             .filter(Boolean)
                             .join(', ')}
@@ -168,6 +200,44 @@ export function LookingBackSheet({
         </>
       )}
     </Sheet>
+  );
+}
+
+/** Offers to go by how long one really lasts, where that isn't what Orbit goes by. */
+function GoBy({
+  days,
+  set,
+  was,
+  onSet,
+}: {
+  days?: number;
+  set?: number | null;
+  was?: { days: number | null };
+  /** With what it was, unless it is going back to that. */
+  onSet: (days: number | null, was?: number | null) => void;
+}) {
+  if (was && set) {
+    return (
+      <div className="asked" role="status">
+        <p>Orbit now goes by {duration(set)}.</p>
+        <button className="chip" type="button" onClick={() => onSet(was.days)}>
+          Undo
+        </button>
+      </div>
+    );
+  }
+  if (set === undefined || !days || !isOff(days, set)) return null;
+  return (
+    <div className="asked">
+      <p>
+        {set
+          ? 'Use how long it really lasts to work out when to order?'
+          : `One lasts about ${duration(days)}. Use that to work out when to order?`}
+      </p>
+      <button className="chip" type="button" onClick={() => onSet(days, set)}>
+        Go by {duration(days)}
+      </button>
+    </div>
   );
 }
 

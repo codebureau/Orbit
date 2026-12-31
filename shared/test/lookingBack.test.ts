@@ -1,11 +1,14 @@
 import { expect, test } from 'vitest';
 import {
   type Bought,
+  isOff,
+  lastedEach,
   partWords,
   type Span,
   type SpentBy,
   spent,
   spentWords,
+  usuallyLasts,
 } from '../src/lookingBack.ts';
 
 const today = '2027-01-01';
@@ -137,16 +140,16 @@ test('a thing says how often it is got, no closer than it is known', () => {
   expect(often(0)).toBe('Twice.');
   expect(often(5)).toBe('Twice, 5 days apart.');
   expect(often(1, 1)).toBe('3 times, about every day.');
-  expect(often(60, 66)).toBe('3 times, about every 9 weeks.');
-  expect(often(120, 125)).toBe('3 times, about every 4 months.');
+  expect(often(60, 66)).toBe('3 times, about every nine weeks.');
+  expect(often(120, 125)).toBe('3 times, about every four months.');
 });
 
 test('getting it more or less often is only said once it is clear', () => {
-  expect(often(60, 60, 20)).toBe('4 times, about every 7 weeks.');
-  expect(often(60, 60, 30, 30)).toBe('5 times, about every 6 weeks, and more often lately.');
-  expect(often(30, 30, 60, 60)).toBe('5 times, about every 6 weeks, and less often lately.');
-  expect(often(30, 30, 35, 33)).toBe('5 times, about every 5 weeks.');
-  expect(often(35, 33, 30, 28)).toBe('5 times, about every 5 weeks.');
+  expect(often(60, 60, 20)).toBe('4 times, about every seven weeks.');
+  expect(often(60, 60, 30, 30)).toBe('5 times, about every six weeks, and more often lately.');
+  expect(often(30, 30, 60, 60)).toBe('5 times, about every six weeks, and less often lately.');
+  expect(often(30, 30, 35, 33)).toBe('5 times, about every five weeks.');
+  expect(often(35, 33, 30, 28)).toBe('5 times, about every five weeks.');
 });
 
 test('its last cost is next to its first, and one nobody gave is said', () => {
@@ -158,7 +161,7 @@ test('its last cost is next to its first, and one nobody gave is said', () => {
     ]),
   ).toEqual({
     amount: '35.50',
-    detail: 'Twice, 3 months apart. Last cost 18.50, up from 17.00 at first.',
+    detail: 'Twice, three months apart. Last cost 18.50, up from 17.00 at first.',
   });
   expect(
     said([
@@ -180,7 +183,7 @@ test('its last cost is next to its first, and one nobody gave is said', () => {
     ]),
   ).toEqual({
     amount: '9.00',
-    detail: '3 times, about every 9 weeks. 2 with no cost given.',
+    detail: '3 times, about every nine weeks. 2 with no cost given.',
   });
   expect(said([[march, null]])).toEqual({ amount: 'No cost given', detail: 'Once.' });
 });
@@ -214,4 +217,93 @@ test('marks are where each time falls, as high as its cost, or a month where the
     [91, null],
     [100, 1],
   ]);
+});
+
+const lasted = (got: (string | null)[], said: [day: string, days: number][] = []) => {
+  const all = lastedEach(
+    got.map((day, at) => ({ id: String(at), day })),
+    said.map(([day, days]) => ({ day, days })),
+  );
+  return got.map((_, at) => all.get(String(at)));
+};
+
+test('one lasts until it was used up, or until the next came if nobody said', () => {
+  expect(lasted(['2026-01-01', '2026-02-05', '2026-03-12'])).toEqual([35, 35, undefined]);
+  // Said to have a week left on the 25th, so it lasted until the 1st.
+  expect(lasted(['2026-01-01', '2026-02-10'], [['2026-01-25', 7]])).toEqual([31, undefined]);
+  // The latest thing said counts, and one that hasn't been replaced yet is known too.
+  expect(
+    lasted(
+      ['2026-01-01'],
+      [
+        ['2026-01-25', 7],
+        ['2026-01-30', 7],
+      ],
+    ),
+  ).toEqual([36]);
+});
+
+test('what was left of one is used before the next, across a change of clocks and a leap day', () => {
+  // Two at once: the first lasts until the 31st, and the second from then.
+  expect(lasted(['2028-01-01', '2028-01-24', '2028-03-01'], [['2028-01-24', 7]])).toEqual([
+    30,
+    30,
+    undefined,
+  ]);
+  expect(lasted(['2026-01-01', '2026-01-01', '2026-03-02'])).toEqual([0, 60, undefined]);
+});
+
+test('the latest anyone said replaces what was thought before', () => {
+  // A month left turned out to be five days, so the third began when it came.
+  expect(
+    lasted(
+      ['2026-01-01', '2026-01-25', '2026-02-10', '2026-04-11'],
+      [
+        ['2026-01-20', 30],
+        ['2026-01-30', 5],
+      ],
+    )[2],
+  ).toBe(60);
+});
+
+test('a guess far ahead, or a day nobody was sure of, is not what it lasted', () => {
+  expect(lasted(['2026-01-01', '2026-03-02'], [['2026-01-02', 35]])).toEqual([60, undefined]);
+  // It may have been about the one that came some day nobody was sure of.
+  expect(lasted(['2026-01-01', null], [['2026-02-01', 7]])).toEqual([undefined, undefined]);
+  // Said on the day it came is about what came.
+  expect(lasted(['2026-01-01', '2026-03-02'], [['2026-01-01', 7]])).toEqual([60, undefined]);
+  expect(lasted(['2026-01-01', null, '2026-03-02', '2026-04-01'])).toEqual([
+    undefined,
+    undefined,
+    30,
+    undefined,
+  ]);
+});
+
+test('how long one usually lasts takes a few, the latest, of what is bought now', () => {
+  const those = (...all: [days: number | undefined, before?: true][]) =>
+    all.map(([days, before], at) =>
+      bought('Tea', `2026-${String(12 - at).padStart(2, '0')}-01`, null, { lasted: days, before }),
+    );
+  expect(usuallyLasts(those([undefined], [35], [36]))).toBeUndefined();
+  expect(usuallyLasts(those([33], [38], [36]))).toBe(35);
+  expect(usuallyLasts(those([9], [10], [10]))).toBe(10);
+  expect(usuallyLasts(those([85], [95], [88]))).toBe(90);
+  expect(usuallyLasts(those([35], [35], [70, true], [70, true]))).toBeUndefined();
+  expect(usuallyLasts(those([35], [35], [35], [35], [35], [35], [200]))).toBe(35);
+  expect(usuallyLasts(those([0], [0], [0]))).toBe(1);
+});
+
+test('it is only said to be off when that is worth minding', () => {
+  expect(isOff(35, 42)).toBe(false);
+  expect(isOff(35, 49)).toBe(true);
+  expect(isOff(5, 6)).toBe(false);
+  expect(isOff(35, null)).toBe(true);
+  const [group] = look([bought('Tea', '2026-12-01', null)]).groups;
+  const words = (days?: number, set?: number | null) =>
+    group && partWords(group, 'thing', { days, set }).detail;
+  expect(words(35, 49)).toBe('Once. Lasts about five weeks, but is set to seven weeks.');
+  expect(words(28, 30)).toBe('Once. Lasts about the month it is set to.');
+  expect(words(35, null)).toBe('Once.');
+  expect(words(undefined, 35)).toBe('Once.');
 });

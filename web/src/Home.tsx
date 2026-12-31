@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import type { BackupState, Household, Item, Person } from '../../shared/src/api.ts';
 import { isShared, justOnce, sayTurn, someoneElse, usuallyFor } from '../../shared/src/assigned.ts';
 import type { Change, SaidOrder } from '../../shared/src/changes.ts';
+import { inUse } from '../../shared/src/counting.ts';
 import { clockIn, dayName } from '../../shared/src/dates.ts';
 import { verb } from '../../shared/src/heldUp.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
@@ -1590,6 +1591,16 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             return (item ? topicOf(item, all) : of.topic) ?? undefined;
           }}
           onPick={(of) => setHistory({ of })}
+          setTo={(id) => {
+            const item = items?.find((one) => one.id === id);
+            // What a Routine uses is counted, and a service comes round when it is wanted.
+            const says = item && item.kind !== 'service' && !inUse(item.uses ?? []);
+            return says && mayChangeIt(mayChange, item) ? item.orderLasts : undefined;
+          }}
+          onSet={(itemId, value) =>
+            store.do({ kind: 'answer', itemId, question: 'orderLasts', value })
+          }
+          version={items}
           onSync={() => store.sync()}
           onClose={closeAbout}
         />

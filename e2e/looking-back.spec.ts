@@ -10,7 +10,14 @@ const pick = async (page: Page, name: string | RegExp) => {
 };
 
 /** Ordered now, and what each cost. */
-async function bought(page: Page, name: string, topic: string, prices: (number | null)[]) {
+async function bought(
+  page: Page,
+  name: string,
+  topic: string,
+  prices: (number | null)[],
+  /** How many days before the next each came. */
+  apart = 0,
+) {
   const { households } = await (await page.request.get('/api/session')).json();
   const home = `/api/households/${households[0].id}`;
   const send = async (method: string, path: string, data: object) =>
@@ -19,10 +26,11 @@ async function bought(page: Page, name: string, topic: string, prices: (number |
   await send('POST', '/tracked', { id, name, ago: 0 });
   await send('PUT', `/items/${id}/answers/kind`, { value: 'buy', ago: 0 });
   await send('PUT', `/items/${id}/answers/topic`, { value: topic, ago: 0 });
-  for (const price of prices) {
+  for (const [at, price] of prices.entries()) {
     const order = randomUUID();
-    await send('POST', `/items/${id}/orders`, { id: order, ago: 0 });
-    await send('PUT', `/orders/${order}/arrived`, { daysAgo: 0, ago: 0 });
+    const ago = (prices.length - 1 - at) * apart * 24 * 60 * 60;
+    await send('POST', `/items/${id}/orders`, { id: order, ago });
+    await send('PUT', `/orders/${order}/arrived`, { daysAgo: 0, ago });
     if (price !== null) await send('PUT', `/orders/${order}/facts/price`, { value: price, ago: 0 });
   }
 }
@@ -87,4 +95,27 @@ test('without a connection it says so, and can be tried again', async ({ page })
   await page.unroute('**/bought');
   await pick(page, 'Try again');
   await expect(sheet(page)).toContainText('By what?');
+});
+
+test('one that doesn’t last as long as was said can be put right there, and undone', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/');
+  await bought(page, 'Lint rollers', 'Laundry', [400, 400, 400, 400], 35);
+  await page.reload();
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await pick(page, 'Looking back');
+  const rollers = sheet(page).getByRole('button', { name: /^Lint rollers/ });
+  await expect(rollers).not.toContainText('Lasts');
+  await rollers.click();
+  await page.waitForTimeout(450);
+  await expect(sheet(page).locator('.under').nth(1)).toContainText('lasted about five weeks');
+  await page.screenshot({ path: info.outputPath('lasts.png'), animations: 'disabled' });
+  await pick(page, 'Go by five weeks');
+  await expect(sheet(page)).toContainText('Orbit now goes by five weeks.');
+  await expect(rollers).toContainText('Lasts about the five weeks it is set to.');
+  await pick(page, 'Undo');
+  await expect(rollers).not.toContainText('Lasts');
+  await expect(sheet(page).getByRole('button', { name: 'Go by five weeks' })).toBeVisible();
 });

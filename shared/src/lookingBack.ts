@@ -1,6 +1,8 @@
-import { type DateOnly, daysFrom } from './dates.ts';
+import { LONGEST_ORDER_DAYS } from './answers.ts';
+import { addDays, type DateOnly, daysFrom } from './dates.ts';
 import { sameName } from './names.ts';
 import { priceName } from './past.ts';
+import { duration } from './runningLow.ts';
 
 // How often things are bought or done, what they cost, and whether either is changing. Only what someone said
 // is counted, and what nobody said is never guessed.
@@ -20,6 +22,10 @@ export interface Bought {
   /** In hundredths. Null if nobody has said. */
   price: number | null;
   supplier: string | null;
+  /** About how many days it lasted, once that is known. Never for a service. */
+  lasted?: number;
+  /** It came before what is bought was changed, such as to a bigger pack. */
+  before?: true;
 }
 
 export type SpentBy = 'thing' | 'topic' | 'supplier' | 'month';
@@ -169,13 +175,13 @@ function marksOf(those: Bought[], from: DateOnly, today: DateOnly, by: SpentBy):
     .sort((a, b) => a.at - b.at);
 }
 
-/** "10 days", "7 weeks", "4 months": no closer than anyone would say it. */
-function roughly(days: number): string {
-  const say = (count: number, what: string) => `${count} ${what}${count === 1 ? '' : 's'}`;
-  if (days < 14) return say(Math.max(1, Math.round(days)), 'day');
-  if (days < 70) return say(Math.round(days / 7), 'week');
-  return say(Math.round(days / 30.4), 'month');
+/** In days, but no closer than anyone would say it: whole weeks from two, and whole months from ten weeks. */
+function rounded(days: number): number {
+  const size = days < 14 ? 1 : days < 70 ? 7 : 30;
+  return Math.max(1, Math.round(days / size) * size);
 }
+/** "10 days", "nine weeks", "four months". */
+export const roughly = (days: number) => duration(rounded(days));
 
 /** How much the time between has to change before it is worth saying. */
 const CHANGED = 1.3;
@@ -189,7 +195,7 @@ function oftenWords(those: Bought[]): string {
     daysFrom(some[0] ?? '', some.at(-1) ?? '') / Math.max(1, some.length - 1);
   if (days.length < 2) return times;
   if (days.length === 2) return `${times}, ${roughly(mean(days))} apart`;
-  const often = `${times}, about every ${roughly(mean(days)).replace(/^1 /, '')}`;
+  const often = `${times}, about every ${roughly(mean(days)).replace(/^a /, '')}`;
   // At least two gaps on each side, or one late order would look like a change.
   if (days.length < 5) return often;
   const half = Math.floor(days.length / 2);
@@ -197,6 +203,13 @@ function oftenWords(those: Bought[]): string {
   if (before > lately * CHANGED) return `${often}, and more often lately`;
   if (lately > before * CHANGED) return `${often}, and less often lately`;
   return often;
+}
+
+/** How long one really lasts, next to what it is set to. Without that, how often says as much. */
+function lastsWords({ days, set }: Lasts): string {
+  if (!set || !days) return '';
+  if (!isOff(days, set)) return `Lasts about the ${duration(set).replace(/^a /, '')} it is set to.`;
+  return `Lasts about ${duration(days)}, but is set to ${duration(set)}.`;
 }
 
 /** What one cost last, next to the first time in all this. */
@@ -211,10 +224,68 @@ function costWords(those: Bought[]): string {
   return `${now}, ${last.price > first.price ? 'up' : 'down'} from ${priceName(first.price)} at first.`;
 }
 
+/** Someone saying how long there was left, sooner than this before it ran out, knew it was near. */
+const NEAR_DAYS = 30;
+
+/**
+ * How long each lasted, going by when it was used up: when someone said it would be, or else when the next
+ * one came. What was left of one is used before the next, so buying early doesn't make it look shorter.
+ */
+export function lastedEach(
+  /** In the order they came. No day if nobody was sure. */
+  got: { id: string; day: DateOnly | null }[],
+  said: { day: DateOnly; days: number }[],
+): Map<string, number> {
+  const lasted = new Map<string, number>();
+  const near = said
+    .filter(({ days }) => days <= NEAR_DAYS)
+    .sort((a, b) => a.day.localeCompare(b.day));
+  let usedUp: DateOnly = '';
+  got.forEach(({ id, day }, at) => {
+    const next = got[at + 1];
+    if (!day || next?.day === null) return;
+    const last = near.findLast((one) => one.day > day && (!next?.day || one.day <= next.day));
+    const until = last ? addDays(last.day, last.days) : next?.day;
+    if (!until) return;
+    const from = usedUp > day ? usedUp : day;
+    lasted.set(id, Math.max(0, daysFrom(from, until)));
+    // The latest word on it, even if that is sooner than was thought before.
+    usedUp = until;
+  });
+  return lasted;
+}
+
+/** Fewer than this is chance. */
+const ENOUGH = 3;
+/** Longer ago says less about now. */
+const LATEST = 6;
+
+/** About how long one lasts, as it could be set to. Undefined until there is enough to go by. */
+export function usuallyLasts(those: Bought[]): number | undefined {
+  const known = [...those]
+    .sort((a, b) => b.day.localeCompare(a.day))
+    .flatMap(({ lasted, before }) => (lasted === undefined || before ? [] : [lasted]))
+    .slice(0, LATEST);
+  if (known.length < ENOUGH) return undefined;
+  const mean = known.reduce((all, days) => all + days, 0) / known.length;
+  return Math.min(LONGEST_ORDER_DAYS, rounded(mean));
+}
+
+/** Whether that is far enough from what it is set to for anyone to mind. */
+export const isOff = (days: number, set: number | null) =>
+  set === null || Math.abs(days - set) >= Math.max(2, set / 5);
+
+/** How long one lasts by `usuallyLasts`, and how long it is set to, where that is something someone says. */
+interface Lasts {
+  days?: number;
+  set?: number | null;
+}
+
 /** What is said of one part of it: of one thing, how that is changing. */
 export function partWords(
   { total, priced, unpriced, those }: SpentGroup,
   by: SpentBy,
+  lasts: Lasts = {},
 ): { amount: string; detail: string } {
   const things = new Set(those.map(({ of }) => of.id)).size;
   const often =
@@ -224,6 +295,13 @@ export function partWords(
   const gap = priced > 0 && unpriced > 0 && `${unpriced} with no cost given.`;
   return {
     amount: priced > 0 ? priceName(total) : 'No cost given',
-    detail: [`${often}.`, by === 'thing' && costWords(those), gap].filter(Boolean).join(' '),
+    detail: [
+      `${often}.`,
+      by === 'thing' && lastsWords(lasts),
+      by === 'thing' && costWords(those),
+      gap,
+    ]
+      .filter(Boolean)
+      .join(' '),
   };
 }

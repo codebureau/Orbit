@@ -119,3 +119,76 @@ test('nobody is shown what others keep to themselves, or what isn’t shared wit
   ).run(home);
   expect(await prices(sam)).toEqual([300, 700]);
 });
+
+test('how long each lasted comes from when it ran low, and starts again with a bigger pack', async () => {
+  // Midday, as the clocks change on the way.
+  const start = new Date('2026-03-10T12:00:00+11:00');
+  clock = start;
+  const later = (days: number) => {
+    clock = new Date(start.getTime() + days * DAY * 1000);
+  };
+  const litter = await item('Cat litter', { pack: '10 kg bag', orderLasts: 49 });
+  const comes = async () => {
+    const id = await ordered(litter);
+    await send('PUT', `/orders/${id}/arrived`, { daysAgo: 0, ago: 0 });
+    return id;
+  };
+  const low = async (days: number) => {
+    const id = randomUUID();
+    await send('POST', `/items/${litter}/running-low`, { id, ago: 0 });
+    await send('PUT', `/running-low/${id}/lasts`, { days, ago: 0 });
+    return id;
+  };
+  const first = await comes();
+  later(30);
+  await low(5);
+  later(33);
+  const second = await comes();
+  const each = async () =>
+    new Map((await bought()).map(({ id, lasted, before }) => [id, [lasted, before]]));
+  expect([...(await each())]).toEqual(
+    expect.arrayContaining([
+      [first, [35, undefined]],
+      [second, [undefined, undefined]],
+    ]),
+  );
+  later(68);
+  // What it is set to says nothing about how long they lasted, nor does first saying how many.
+  await send('PUT', `/items/${litter}/answers/packs`, { value: 1, ago: 0 });
+  await send('PUT', `/items/${litter}/answers/orderLasts`, { value: 35, ago: 0 });
+  const lowId = await low(2);
+  expect((await each()).get(second)).toEqual([35, undefined]);
+  // The day it is Needed by isn't when it runs out.
+  await send('PUT', `/running-low/${lowId}/lasts`, { on: '2026-05-30', ago: 0 });
+  expect((await each()).get(second)).toEqual([undefined, undefined]);
+  await send('PUT', `/running-low/${lowId}/lasts`, { days: 2, ago: 0 });
+  // One that hasn't come yet isn't the next.
+  const taken = await ordered(litter);
+  expect((await each()).get(second)).toEqual([35, undefined]);
+  await send('DELETE', `/orders/${taken}`, { everyone: false, ago: 0 });
+  later(69);
+  await send('PUT', `/items/${litter}/answers/pack`, { value: '15 kg bag', ago: 0 });
+  const third = await comes();
+  expect((await each()).get(second)).toEqual([35, true]);
+  expect((await each()).get(third)).toEqual([undefined, undefined]);
+});
+
+test('one that never came says nothing about how long the last one lasted', async () => {
+  const tea = await item('Tea');
+  const start = clock;
+  const ids: string[] = [];
+  for (const days of [0, 20]) {
+    clock = new Date(start.getTime() + days * DAY * 1000);
+    const id = await ordered(tea);
+    await send('PUT', `/orders/${id}/arrived`, { daysAgo: 0, ago: 0 });
+    ids.push(id);
+  }
+  const first = async () => (await bought()).find(({ id }) => id === ids[0])?.lasted;
+  expect(await first()).toBe(20);
+  await send('PUT', `/fixes/${randomUUID()}`, {
+    about: ids[1],
+    fix: { kind: 'notSo', what: 'order' },
+    ago: 0,
+  });
+  expect(await first()).toBeUndefined();
+});
