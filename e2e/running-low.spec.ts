@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { unfold } from './facts.ts';
 
 // These share one Household on one server, so they run in order.
 test.describe.configure({ mode: 'serial' });
@@ -57,6 +58,7 @@ test('something new needs only a name, then one answer to say when to order', as
 test('it says plainly when it is too late to arrive in time', async ({ page }, info) => {
   await page.goto('/');
   const litter = card(page, 'Cat litter');
+  await unfold(litter);
   await litter.getByRole('button', { name: 'Change' }).click();
   await litter.getByRole('button', { name: /^Usually takes/ }).click();
   await litter

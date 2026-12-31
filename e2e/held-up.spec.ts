@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
+import { unfold } from './facts.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block', viewport: { width: 320, height: 720 } });
@@ -71,9 +72,11 @@ test('said with no connection it is kept, and it can be ordered after all', asyn
   await expect(own).toContainText('Waiting for the new season.');
   await page.unroute('**/api/households/**');
   await page.reload();
+  await unfold(own);
   await expect(own).toContainText('Waiting for the new season.');
   await page.waitForLoadState('networkidle');
   await page.reload();
+  await unfold(own);
   await expect(own).toContainText('Waiting for the new season.');
   await press(page, 'Rose tea', /^Change/);
   await press(page, 'Rose tea', /^Can’t order it yet/);

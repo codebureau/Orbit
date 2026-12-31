@@ -40,6 +40,34 @@ _Avoid_: Comment, description, memo
 What an Item or Routine is to do with, such as Pets or the Car, in the Household's own words. Each has at most one, a linked Item and Routine share it, and Orbit may suggest one but never records it.
 _Avoid_: Category, tag, group, label, area
 
+**Type**:
+What someone does about an Item or Routine: To buy, Service, Once or Repeats. It comes from what the thing is, and each has its own symbol.
+_Avoid_: Category, class
+
+**Standing**:
+Whose move it is with an Item or Routine: Needs you, On its way, Booked, someone else is doing it, Coming up, or When you have time. Something has one at a time, and it can differ for each Person. What needs nothing has none.
+_Avoid_: Status, state, stage, priority
+
+**Needs you**:
+The Standing of what this Person could act on now: an Item from its Time to order, or a Routine from when it is brought up, unless someone else is doing it.
+_Avoid_: To-do, outstanding, action required
+
+**Coming up**:
+The Standing of an Item that will need someone before long, or is Held up. There is nothing to do about it yet.
+_Avoid_: Upcoming, future, scheduled
+
+**When you have time**:
+The Standing of a One-off with no day it is Needed by. It never becomes more Pressing.
+_Avoid_: Backlog, someday, low priority
+
+**Pressing**:
+How urgently something needs someone: soon, now, or overdue once its day to act has passed. It decides the order things are in and the colour of each symbol, and is separate from Standing.
+_Avoid_: Priority, urgency, severity
+
+**Compact**:
+A choice on each device to give everything less room, as lines instead of cards. The other is Roomy.
+_Avoid_: Dense, list view, advanced
+
 **Photo**:
 A small picture of an Item, to recognise it by. An Item has at most one, and Orbit never reads anything from it.
 _Avoid_: Image, attachment, picture

@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /** A line about something in its panel, having opened the group it is in as someone would. */
 export async function line(page: Page, name: RegExp) {
@@ -10,6 +10,16 @@ export async function line(page: Page, name: RegExp) {
     await open(sheet.getByRole('button', { name: title, exact: true }));
   }
   return found;
+}
+
+/** On Cards what can wait is a line until it is tapped. Does nothing to one that is already whole. */
+export async function unfold(card: Locator) {
+  await expect(card).toBeVisible();
+  const line = card.locator('.fold[aria-expanded="false"]');
+  if ((await line.count()) === 0) return;
+  await line.click();
+  await expect(line).toHaveCount(0);
+  await card.page().waitForTimeout(450);
 }
 
 /** Has its question showing, which it may be already. */

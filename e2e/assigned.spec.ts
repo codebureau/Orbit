@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type Browser, devices, expect, type Page, type TestInfo, test } from '@playwright/test';
-import { ask, line } from './facts.ts';
+import { ask, line, unfold } from './facts.ts';
 
 // They invite the same Person to the same Household.
 test.describe.configure({ mode: 'default', timeout: 30_000 });
@@ -154,6 +154,7 @@ test('given to someone, it waits with theirs and stops counting', async ({
   // Anyone can still deal with what someone else is doing.
   await assign(page, 'Rolling pin', 'Sam');
   await pause(page);
+  await unfold(card(page, 'Rolling pin'));
   await card(page, 'Rolling pin').getByRole('button', { name: 'Got it: Rolling pin' }).click();
   await expect(card(page, 'Rolling pin')).toHaveCount(0);
   await expect(page.getByText('Got Rolling pin')).toBeVisible();
@@ -245,6 +246,7 @@ test('a Routine is given with what it uses, and Done is still there for anyone',
   await pause(page);
   await sheet(page).getByRole('button', { name: 'Close', exact: true }).click();
   await pause(page);
+  await unfold(card(page, 'Fern feeding'));
   await card(page, 'Fern feeding').getByRole('button', { name: 'Done: Fern feeding' }).click();
   await expect(card(page, 'Fern feeding')).toHaveCount(0);
   await phone.context().close();
@@ -305,6 +307,7 @@ test('just this once is only for now, and everyone can be told if a Routine isnâ
   await expect(card(page, 'Rolling pin').locator('.whose')).toHaveText('Sam');
   // Back to usual, from the same line.
   await pause(page);
+  await unfold(card(page, 'Rolling pin'));
   await card(page, 'Rolling pin').getByRole('button', { name: 'Change: Rolling pin' }).click();
   await pause(page);
   await card(page, 'Rolling pin')

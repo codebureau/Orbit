@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
-import { ask } from './facts.ts';
+import { ask, unfold } from './facts.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
@@ -100,6 +100,7 @@ test('the keyboard keeps its place after saving a cost that has not changed', as
   await send('PUT', `/orders/${order}/facts/price`, { value: 900 });
   await send('PUT', `/orders/${order}/facts/supplier`, { value: 'Example Teas' });
   await page.goto('/');
+  await unfold(card(page, 'Tea'));
   await card(page, 'Tea')
     .getByRole('button', { name: /^Change/ })
     .press('Enter');

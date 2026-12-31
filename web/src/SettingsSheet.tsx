@@ -3,6 +3,7 @@ import type { BackupState, Household } from '../../shared/src/api.ts';
 import { explain, setHears } from './api.ts';
 import { Backup } from './Backup.tsx';
 import { Choices } from './Choices.tsx';
+import { useCompact } from './Compact.tsx';
 import { Sheet } from './Sheet.tsx';
 import { load, save } from './saved.ts';
 
@@ -10,6 +11,10 @@ const THEMES = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
   { value: 'device', label: 'Same as this device' },
+] as const;
+const ROOM = [
+  { value: 'roomy', label: 'Roomy' },
+  { value: 'compact', label: 'Compact' },
 ] as const;
 type Theme = (typeof THEMES)[number]['value'];
 
@@ -34,6 +39,7 @@ interface Props {
 /** How Orbit is, rather than who is signed in: see "Settings" in docs/design.md. */
 export function SettingsSheet({ personId, household, onChanged, backup, version, onClose }: Props) {
   const [problem, setProblem] = useState('');
+  const { compact, onCompact } = useCompact();
   const [theme, setTheme] = useState<Theme>(
     () => THEMES.find(({ value }) => value === load('theme'))?.value ?? 'device',
   );
@@ -63,6 +69,12 @@ export function SettingsSheet({ personId, household, onChanged, backup, version,
         options={THEMES}
         chosen={theme}
         onChoose={choose}
+      />
+      <Choices
+        label="How much to fit in, on this device"
+        options={ROOM}
+        chosen={compact ? 'compact' : 'roomy'}
+        onChoose={(room) => onCompact(room === 'compact')}
       />
       {/* Missing if nobody else is here. */}
       {household?.hearsOthers !== undefined && (

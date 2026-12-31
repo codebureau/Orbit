@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
+import { unfold } from './facts.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block', viewport: { width: 320, height: 720 } });
@@ -56,7 +57,7 @@ test('ordering asks one thing at a time, and any of it can be skipped for good',
   await expect(own.locator('.next')).toBeHidden();
   await page.waitForLoadState('networkidle');
   await page.reload();
-  await expect(own).toBeVisible();
+  await unfold(own);
   await expect(own.locator('.next')).toBeHidden();
 
   // It can still be said, and what is known is all there is to read.
@@ -213,6 +214,7 @@ test('an address given first keeps its place once it has a name, until it is fro
   await expect(own).toContainText('from Example Ovens');
   await page.waitForLoadState('networkidle');
   await page.reload();
+  await unfold(own);
   await press(page, 'Pie dish', /^Change/);
   await expect(line('Web address (add)')).toBeVisible();
   await expect(line('Cost 14.00')).toBeVisible();

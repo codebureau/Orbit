@@ -62,6 +62,17 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 - Someone who can only use things sees the same cards without what they can't do: no pencil, no Add, and no
   Change where all it holds is how something is set up. What is Just me has all of it, for whoever marked it.
 
+## Lines and groups
+
+- On Cards, each Standing is a group under its heading. Those that can wait are lines in one outlined box.
+- **A line is one card, folded:** symbol, name, and where it stands in the same words. Tapping it unfolds the
+  whole card in the same place, and the arrow in its corner folds it. Orbit and panels only have whole cards.
+- **A line that can wait has no button.** In Compact, what needs someone is a line of its own, raised, with its main
+  button. So is an order that is late, with Arrived.
+- What asks something stays a whole card, unless Compact is on. What was only just asked stays whole even then.
+- **A heading closes its group.** What needs this Person has no such heading. It says how many when closed, and
+  what asks something still shows. The parts are in `web/src/Standing.tsx`.
+
 ## How much it needs someone
 
 Two things say it, on a card and in Orbit, so what matters can be picked out at a glance.

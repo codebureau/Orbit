@@ -33,6 +33,7 @@ test('someone who can only use things is not told how to do what they can’t', 
   expect(titles(useOnly)).toEqual([
     'Say what’s running low',
     'Read the colours and order',
+    'Fit more on the screen',
     'Change or correct things',
     'Find things and use Topics',
     'Get reminders',

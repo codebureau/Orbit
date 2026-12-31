@@ -41,6 +41,7 @@ import {
   toAsk,
 } from './Cards.tsx';
 import { Choices } from './Choices.tsx';
+import { useCompact } from './Compact.tsx';
 import { GotAsk, gotAsks } from './GotAsk.tsx';
 import { HistorySheet } from './HistorySheet.tsx';
 import { ItemSheet } from './ItemSheet.tsx';
@@ -57,6 +58,7 @@ import { fetchAhead, keepPhoto, photoAt } from './photos.ts';
 import { ReportSheet } from './ReportSheet.tsx';
 import { RoutineSheet, type Start } from './RoutineSheet.tsx';
 import { ScanSheet } from './Scan.tsx';
+import { Standing } from './Standing.tsx';
 import { load, save } from './saved.ts';
 import { takeShared } from './shared.ts';
 import { Store, type View } from './store.ts';
@@ -135,7 +137,12 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   /** What a barcode is being scanned for. */
   const [scanning, setScanning] = useState<'low' | 'add' | 'addJustMe'>();
   const [listing, setListing] = useState(false);
-  const [compact, setCompact] = useState(() => load('compact') === true);
+  const { compact, onCompact } = useCompact();
+  /** The groups someone has closed. Kept, as that is how they like it. */
+  const [closed, setClosed] = useState(() => {
+    const kept = load<string[]>('closed');
+    return Array.isArray(kept) ? kept : [];
+  });
   /** What was opened from Everything, when closing it goes back there. */
   const [place, setPlace] = useState<{ id?: string }>();
   const [view, setView] = useState<'cards' | 'orbit'>(() =>
@@ -874,15 +881,44 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     />
   );
 
+  /** Asking something on its card, so it is seen even while its group is closed. */
+  function asks(thing: Item | Routine): boolean {
+    if ('parts' in thing) return false;
+    const may = mayChangeIt(mayChange, thing);
+    const comes = coming.find(({ id }) => id === thing.id);
+    if (!comes) return may && thing.leadDays === null && !isOneOff(thing);
+    const { late } = comes.waiting;
+    return (
+      late || toAsk(comes, { fresh: comes.id === askedOf, mayChange: may, skipped }).length > 0
+    );
+  }
+
+  /** The one just dealt with here stays in view until something else is. */
+  const stays = (thing: Item | Routine) =>
+    asks(thing) || thing.id === orderedLast || thing.id === heldUpLast;
+
+  function standing<T extends Item | Routine>(key: string, title: string, things: T[]) {
+    const isClosed = closed.includes(key);
+    const onClose = () => {
+      const next = isClosed ? closed.filter((one) => one !== key) : [...closed, key];
+      save('closed', next);
+      setClosed(next);
+    };
+    return { title, things, asks, stays, compact, closed: isClosed, onClose };
+  }
+
   /** Those with no day are at hand, but a few are enough. */
-  const whenThereIsTime = whenever.length > 0 && (
-    <>
-      <h2>When you have time</h2>
-      {whenever.slice(0, MOST_WHENEVER).map((item) => oneOffCard(item, undefined, true))}
-      {whenever.length > MOST_WHENEVER && (
-        <p>And {whenever.length - MOST_WHENEVER} more in Everything.</p>
+  const whenThereIsTime = (
+    <Standing {...standing('whenever', 'When you have time', whenever)}>
+      {(some) => (
+        <>
+          {some.slice(0, MOST_WHENEVER).map((item) => oneOffCard(item, undefined, true))}
+          {some.length > MOST_WHENEVER && (
+            <p>And {some.length - MOST_WHENEVER} more in Everything.</p>
+          )}
+        </>
       )}
-    </>
+    </Standing>
   );
 
   const card = (item: NeedingItem) =>
@@ -959,11 +995,6 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
         {at >= 0 && some.slice(at).map(either)}
       </>
     );
-  }
-
-  function changeCompact(next: boolean) {
-    save('compact', next);
-    setCompact(next);
   }
 
   /** Going through many of them, each leads back to the list. */
@@ -1276,7 +1307,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           <p>Nothing needs you right now.</p>
           {connection}
           {askingGot ?? oneAsk(items)}
-          {whenThereIsTime && <div className="cards">{whenThereIsTime}</div>}
+          {whenever.length > 0 && <div className="cards">{whenThereIsTime}</div>}
           {allItems}
         </div>
       )}
@@ -1286,16 +1317,24 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             {needsYou(needed)}
           </h1>
           {connection}
-          {cardsOf(mine, 'mine')}
-          {bought.length > 0 && <h2>On its way</h2>}
-          {bought.map(comingCard)}
+          <Standing things={mine} asks={asks} compact={compact}>
+            {(some) => cardsOf(some, 'mine')}
+          </Standing>
+          <Standing {...standing('coming', 'On its way', bought)}>
+            {(some) => some.map(comingCard)}
+          </Standing>
           {oneAsk(items)}
-          {doing.length > 0 && <h2>{oneOther ? `${oneOther} is doing` : 'Others are doing'}</h2>}
-          {cardsOf(others, 'others')}
-          {booked.length > 0 && <h2>Booked</h2>}
-          {booked.map(comingCard)}
-          {later.length > 0 && <h2>Coming up</h2>}
-          {cardsOf(later, 'later')}
+          <Standing
+            {...standing('others', oneOther ? `${oneOther} is doing` : 'Others are doing', others)}
+          >
+            {(some) => cardsOf(some, 'others')}
+          </Standing>
+          <Standing {...standing('booked', 'Booked', booked)}>
+            {(some) => some.map(comingCard)}
+          </Standing>
+          <Standing {...standing('later', 'Coming up', later)}>
+            {(some) => cardsOf(some, 'later')}
+          </Standing>
           {whenThereIsTime}
           {allItems}
         </div>
@@ -1349,7 +1388,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           words={words}
           onWords={setWords}
           compact={compact}
-          onCompact={changeCompact}
+          onCompact={onCompact}
           onHistory={() => {
             leaveList();
             setHistory({});
@@ -1544,7 +1583,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           onDo={(change) => store.do(change)}
           onSync={() => store.sync()}
           compact={compact}
-          onCompact={changeCompact}
+          onCompact={onCompact}
           onClose={closeAbout}
         />
       )}

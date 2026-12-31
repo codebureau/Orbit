@@ -56,6 +56,15 @@ const PAGES: Page[] = [
     ],
   },
   {
+    title: 'Fit more on the screen',
+    says: [
+      'What can wait is a line. Tap it to see all of it, and tap the arrow to make it a line again.',
+      'Tap a heading, such as *On its way*, to close that group, and again to open it. Orbit remembers on this device.',
+      'What asks a question still shows in a closed group, such as whether an order has arrived.',
+      'If you have a lot, choose *Compact* in *Settings*. What needs you is then a line too, with its main button beside it.',
+    ],
+  },
+  {
     title: 'Set up what repeats',
     for: changes,
     says: [
