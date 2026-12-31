@@ -54,6 +54,18 @@ jobs:
           path: test-results/*/*/
           retention-days: 7
 
+  # Made on every pull request, so a picture that can't be taken stops that and not a release.
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/help-site
+      - uses: actions/upload-artifact@v7
+        with:
+          name: help-site
+          path: dist-site/
+          retention-days: 7
+
   # One answer for all the parts, so what has to pass before merging needn't know how many there are.
   browser:
     if: always()
