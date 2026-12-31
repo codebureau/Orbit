@@ -13,7 +13,7 @@ const PARTS = [
   ['timing', 'compact', 'notes', 'panels', 'one-offs', 'needed-by', 'pairs'],
   ['order-emails', 'types', 'find', 'topics', 'sort'],
   ['storable', 'people', 'assigned', 'just-me', 'shared'],
-  ['notifications', 'photos', 'ordering', 'held-up', 'got-it', 'help'],
+  ['notifications', 'photos', 'ordering', 'held-up', 'got-it', 'help', 'pressing'],
 ];
 /** Not next to 8462, where a pull request is tried out. */
 const FIRST_PORT = Number(process.env.ORBIT_E2E_PORT ?? 8481);

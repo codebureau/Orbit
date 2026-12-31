@@ -1,8 +1,9 @@
 import type { Item } from '../../shared/src/api.ts';
 import type { Clock } from '../../shared/src/dates.ts';
 import { type Planet, RINGS, type Ring, SKY, type Thing } from '../../shared/src/orbit.ts';
-import { dueNow, type Routine, routineStanding } from '../../shared/src/routines.ts';
-import { attention, standing } from '../../shared/src/supply.ts';
+import { howPressing } from '../../shared/src/pressing.ts';
+import { type Routine, routineStanding } from '../../shared/src/routines.ts';
+import { standing } from '../../shared/src/supply.ts';
 import { TYPE_NAMES, typeOf } from '../../shared/src/types.ts';
 import { Glyph } from './Glyph.tsx';
 
@@ -95,7 +96,6 @@ const says = ({ item, routine }: Thing, clock: Clock) =>
     : `${routine.name}: ${routineStanding(routine, clock)}, ${TYPE_NAMES.repeats.toLowerCase()}`;
 
 function look({ item, routine }: Thing, clock: Clock): string {
-  if (routine) return dueNow(routine, clock) ? 'needing' : 'resting';
-  if (item.order) return 'coming';
-  return attention(item, clock.today)?.soon ? 'needing' : 'resting';
+  if (item?.order) return 'coming';
+  return howPressing(item ?? routine, clock) ?? 'resting';
 }

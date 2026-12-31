@@ -3,10 +3,19 @@ import { TYPE_NAMES, TYPES, type Type } from '../../shared/src/types.ts';
 import { Glyph } from './Glyph.tsx';
 
 /** What a thing is, and who has taken it on, in the same few words and symbols everywhere. */
-export function Cue({ type, whose }: { type: Type; whose?: string }) {
+export function Cue({
+  type,
+  whose,
+  marked = false,
+}: {
+  type: Type;
+  whose?: string;
+  /** Its symbol is already beside it. */
+  marked?: boolean;
+}) {
   return (
     <span className="cue">
-      <Glyph of={type} />
+      {!marked && <Glyph of={type} />}
       <span className="cue-name">{TYPE_NAMES[type]}</span>
       {whose && <span className="whose">{whose}</span>}
     </span>
