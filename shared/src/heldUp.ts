@@ -1,23 +1,29 @@
 import type { Item } from './api.ts';
 import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
 import { stop } from './past.ts';
-import { type Advice, about, duration, sentence, willRunOut } from './runningLow.ts';
+import { type Advice, about, duration, ranOutWords, sentence, willRunOut } from './runningLow.ts';
 
 // An Item that needs ordering, but can't be yet. When it is Needed by doesn't change.
 
 /** Nobody knows when, so it is asked again after this long. */
 export const ASK_AGAIN_DAYS = 7;
 /** With no report to end with, it matters for this long after that day. Later is another time. */
-export const OVER_AFTER_DAYS = 7;
+const OVER_AFTER_DAYS = 7;
 export const LONGEST_HELD_UP_DAYS = 365;
 export const WHY_LENGTH = 60;
 
 type HeldUp = NonNullable<Item['heldUp']>;
-type Kept = Pick<Item, 'kind' | 'leadDays' | 'low'>;
+type Kept = Pick<Item, 'kind' | 'leadDays' | 'low' | 'ranOut'>;
 
-/** Whether it is still about what is needed now. */
-export const stillMatters = ({ until, lowId }: Pick<HeldUp, 'until' | 'lowId'>, on: DateOnly) =>
-  lowId !== undefined || daysFrom(until, on) <= OVER_AFTER_DAYS;
+/** Whether it is still about what is needed now, which it is for as long as what ran out by then is. */
+export const stillMatters = (
+  { until, lowId }: Pick<HeldUp, 'until' | 'lowId'>,
+  on: DateOnly,
+  ranOut: Item['ranOut'],
+) =>
+  lowId !== undefined ||
+  daysFrom(until, on) <= OVER_AFTER_DAYS ||
+  (ranOut !== undefined && ranOut.on <= until);
 
 /** "order", "buy", "book" or "do". */
 export const verb = ({ kind, leadDays }: Pick<Item, 'kind' | 'leadDays'>) =>
@@ -69,7 +75,7 @@ export function adviseHeldUp(
 /** That it may run out, or be late, and for about how long. Only ever what is likely. */
 function whatFollows(item: Kept & { heldUp: HeldUp }, neededBy: DateOnly, today: DateOnly): string {
   const { until, unsure } = item.heldUp;
-  const { kind, leadDays, low } = item;
+  const { kind, leadDays, low, ranOut } = item;
   const ready = addDays(until, leadDays ?? 0);
   const past = neededBy < today;
   const short = daysFrom(neededBy, ready);
@@ -86,8 +92,9 @@ function whatFollows(item: Kept & { heldUp: HeldUp }, neededBy: DateOnly, today:
     if (short <= 0) return `${due}.`;
     return `${due}, so it may be ${vague ? '' : `about ${duration(short)} `}late.`;
   }
+  const without = vague ? '' : ` You may be without it until ${about(ready, today)}.`;
+  if (ranOut) return `${sentence(ranOutWords(ranOut.on, today))}.${without}`;
   if (past) {
-    const without = vague ? '' : ` You may be without it until ${about(ready, today)}.`;
     // Nobody has noticed, so it is only what Orbit worked out.
     const gone = low
       ? 'Probably run out.'

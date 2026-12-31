@@ -203,6 +203,34 @@ export function registerItems(
       ),
   );
 
+  /**
+   * That there was some left then, which stands even if something newer is known about how long it lasts.
+   * Sent again, it is no later than it was, or it would come after what someone else has said since.
+   */
+  function sayLeft(
+    low: Record<string, unknown>,
+    { days: length, by, at }: { days: number | undefined; by: string; at: Date },
+  ) {
+    const last = low.some_left_at === null ? undefined : String(low.some_left_at);
+    const again =
+      last !== undefined &&
+      low.lasts_days === length &&
+      low.lasts_set_by === by &&
+      Math.abs(Date.parse(last) - at.getTime()) <= SLOWEST_REQUEST_MS &&
+      // Their own phone sends in order, so after this it would be something new.
+      !db
+        .prepare(
+          `SELECT 1 FROM supply_check
+           WHERE item_id = ? AND said_by = ? AND undone_at IS NULL AND said_at > ?`,
+        )
+        .get(String(low.item_id), by, last);
+    if (again) return;
+    const since = afterLast(db, String(low.item_id), at);
+    db.prepare(
+      "UPDATE running_low SET some_left_at = max(coalesce(some_left_at, ''), ?) WHERE id = ?",
+    ).run(since, String(low.id));
+  }
+
   /** About how long it will last, which is then usual, or the day it is Needed by, this time only. */
   app.put<{ Params: { lowId: string }; Body: { days?: number; on?: string; ago: number } }>(
     `${base}/running-low/:lowId/lasts`,
@@ -223,6 +251,8 @@ export function registerItems(
       }
       const own = [meaning(request, request.params.lowId), household.id];
       const current = `${OWN_LOW} AND undone_at IS NULL AND got_at IS NULL`;
+      const low = db.prepare(`SELECT * FROM running_low WHERE ${current}`).get(...own);
+      if (low && on === undefined) sayLeft(low, { days: length, by: person.id, at });
       db.prepare(
         `UPDATE running_low SET lasts_days = coalesce(?, lasts_days), needed_on = ?,
            lasts_set_by = ?,
@@ -236,8 +266,7 @@ export function registerItems(
         ...own,
         orJustAfter(at),
       );
-      const found = db.prepare(`SELECT 1 FROM running_low WHERE ${current}`).get(...own);
-      return answer(request, reply, found !== undefined);
+      return answer(request, reply, low !== undefined);
     },
   );
 

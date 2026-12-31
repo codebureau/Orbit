@@ -70,6 +70,10 @@ export const hasTiming = (
   kind: string | null,
 ) => !got && !booked && kind !== 'service';
 
+/** Whether what someone said had run out was before this came, which answers how its timing went. */
+export const ranOutFirst = (ranOut: Item['ranOut'], arrivedOn: DateOnly | null) =>
+  ranOut !== undefined && (arrivedOn === null || ranOut.on <= arrivedOn);
+
 /** What has just arrived without anyone saying how its timing went, until the day after. Latest first. */
 export function justArrived(items: Item[], today: DateOnly): { item: Item; one: Past }[] {
   const yesterday = addDays(today, -1);

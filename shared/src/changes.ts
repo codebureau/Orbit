@@ -6,7 +6,7 @@ import { stillMatters } from './heldUp.ts';
 import { cleanName, sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
 import { clashes, clashesAgain, linked, named } from './pairs.ts';
-import { type Facts, latest, type Past, type SaidFact } from './past.ts';
+import { type Facts, latest, type Past, ranOutFirst, type SaidFact } from './past.ts';
 import { newRoutine, type Once, type Part, type Remind, type Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
 import { olderShop } from './shops.ts';
@@ -24,15 +24,18 @@ interface Kept {
 export type Change = ItemChange | RoutineChange | FixChange | SeenChange;
 
 /** Puts right something recorded wrongly. `about` is the id of what was recorded. */
-export type FixChange = Kept & { fixId: string; about: string } & (
-    | { kind: 'fix'; fix: Fix }
-    | { kind: 'undoFix' }
+export type FixChange = Kept & {
+  fixId: string;
+  about: string;
+} /** `back`: what there was before someone said there was none, to show that at once. */ & (
+    | { kind: 'fix'; fix: Fix; back?: Pick<Item, 'supply' | 'ranOut'> }
+    | { kind: 'undoFix'; back?: Pick<Item, 'supply' | 'ranOut'> & { itemId: string } }
   );
 export type Fix =
   /** An order's: only those that were wrong. `arrivedOn` null: nobody is sure. */
   | { kind: 'dates'; orderedOn?: DateOnly; arrivedOn?: DateOnly | null }
   /** It never happened. `left` is anything said about how much there was. */
-  | { kind: 'notSo'; what: 'low' | 'order' | 'left' }
+  | { kind: 'notSo'; what: 'low' | 'order' | 'left' | 'ranOut' }
   /** A Routine was not done that day, whoever said so. */
   | { kind: 'notDone'; on: DateOnly }
   /** An Item or a Routine. */
@@ -108,6 +111,7 @@ export type ItemChange = Kept & { itemId: string } & (
         low: NonNullable<Item['low']>;
         supply?: Item['supply'];
         heldUp?: Item['heldUp'];
+        ranOut?: Item['ranOut'];
         assignedOnce?: Item['assignedOnce'];
       }
     | { kind: 'undoReport'; lowId: string; addedItem: boolean }
@@ -137,6 +141,7 @@ export type ItemChange = Kept & { itemId: string } & (
         low: Item['low'];
         supply?: Item['supply'];
         heldUp?: Item['heldUp'];
+        ranOut?: Item['ranOut'];
         assignedOnce?: Item['assignedOnce'];
         /** As it was, if that Done took away a One-off. */
         item?: Item;
@@ -151,6 +156,7 @@ export type ItemChange = Kept & { itemId: string } & (
         orderId: string;
         supply: Item['supply'];
         heldUp?: Item['heldUp'];
+        ranOut?: Item['ranOut'];
         assignedOnce?: Item['assignedOnce'];
         item?: Item;
       }
@@ -172,7 +178,15 @@ export type ItemChange = Kept & { itemId: string } & (
 
 /** Everything as it should look once `change` is sent. */
 export function applyTo(all: Everything, change: Change, timeZone: string): Everything {
-  if ('fixId' in change) return change.kind === 'fix' ? applyFix(all, change) : all;
+  if ('fixId' in change) {
+    if (change.kind === 'fix') return applyFix(all, change);
+    if (!change.back) return all;
+    const { itemId, ...back } = change.back;
+    return {
+      ...all,
+      items: all.items.map((item) => (item.id === itemId ? { ...item, ...back } : item)),
+    };
+  }
   if (change.kind === 'justMe' || change.kind === 'share') return seenBy(all, change);
   if ('itemId' in change) {
     const items = applyChange(all.items, change, timeZone);
@@ -227,7 +241,7 @@ function redated(item: Item, about: string, fix: Fix): Item {
 /** What the phone can tell by itself. The rest, such as an older order, shows once it is sent. */
 function applyFix(
   { items, routines, ...rest }: Everything,
-  { about, fix }: FixChange & { kind: 'fix' },
+  { about, fix, back }: FixChange & { kind: 'fix' },
 ) {
   const renamed = <T extends Item | Routine>(all: T[]) => {
     const name = fix.kind === 'rename' && cleanName(fix.name);
@@ -242,7 +256,9 @@ function applyFix(
     ...rest,
     items: renamed(items).map((all): Item => {
       const item = fix.kind === 'notSo' ? withoutPast(all, about) : redated(all, about, fix);
-      const { low, order } = item;
+      const { low, order, ranOut } = item;
+      if (ranOut?.id === about && fix.kind === 'notSo')
+        return { ...item, ranOut: undefined, ...back };
       if (order?.id === about) {
         if (fix.kind === 'dates') {
           return { ...item, order: { ...order, orderedOn: fix.orderedOn ?? order.orderedOn } };
@@ -267,7 +283,7 @@ function withPast({ past = [], shop }: Item, one: Past): Pick<Item, 'past' | 'sh
 const pastOf = (
   { id, orderedOn, supplier, link, price }: NonNullable<Item['order']>,
   arrivedOn: string | null,
-  { kind, heldUp }: Pick<Item, 'kind' | 'heldUp'>,
+  { kind, heldUp, ranOut }: Pick<Item, 'kind' | 'heldUp' | 'ranOut'>,
 ): Past => ({
   id,
   orderedOn,
@@ -276,7 +292,8 @@ const pastOf = (
   ...(supplier && { supplier }),
   ...(link && { link }),
   ...(typeof price === 'number' && { price }),
-  ...(heldUp && stillMatters(heldUp, orderedOn) && { heldUp: true as const }),
+  ...(heldUp && stillMatters(heldUp, orderedOn, ranOut) && { heldUp: true as const }),
+  ...(ranOutFirst(ranOut, arrivedOn) && { timing: 'ranOut' as const }),
 });
 /** Something got there and then. */
 const gotOn = (id: string, day: DateOnly, { kind }: Item): Past => ({
@@ -401,6 +418,12 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
       lastsDays: item.usualDays,
     };
 
+  /** After saying how much there is. None, said again, is still from the first time. A service is due, not used up. */
+  const said = (item: Item, id: string, none: boolean, supply: Item['supply']): Item => {
+    if (!none || item.kind === 'service') return { ...item, supply, ranOut: undefined };
+    return item.ranOut ? item : { ...item, supply, ranOut: { id, on: day } };
+  };
+
   /** Once done, a One-off is no longer kept track of. */
   const goes = items.some((item) => item.id === change.itemId && isOneOff(item));
   const without = () => items.filter((item) => item.id !== change.itemId);
@@ -445,7 +468,8 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
           ? {
               ...item,
               // A day given once says nothing about how long it usually lasts.
-              ...(!change.on && { usualDays: change.days }),
+              ...(!change.on && { usualDays: change.days, ranOut: undefined }),
+              ...(!change.on && item.ranOut && { supply: null }),
               low: {
                 id: item.low.id,
                 noticedOn: item.low.noticedOn,
@@ -484,6 +508,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
               ...item,
               low: null,
               heldUp: undefined,
+              ranOut: undefined,
               assignedOnce: undefined,
               supply: afterGetting(item, day),
               ...(change.orderId && withPast(item, gotOn(change.orderId, day, item))),
@@ -499,6 +524,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
               low: change.low,
               supply: change.supply ?? null,
               heldUp: change.heldUp,
+              ranOut: change.ranOut,
               assignedOnce: change.assignedOnce,
             },
       );
@@ -566,15 +592,23 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
           arrivedOn,
           day,
           item.leadDays,
-          dealtWith ? item.low?.noticedOn : undefined,
+          [dealtWith && item.low?.noticedOn, item.ranOut?.on]
+            .filter((on) => typeof on === 'string')
+            .sort()
+            .at(-1),
         );
+        // One that came before it ran out is what ran out.
+        const gone = item.ranOut && !ranOutFirst(item.ranOut, arrivedOn);
         return {
           ...item,
           order: null,
           heldUp: undefined,
+          ranOut: gone ? item.ranOut : undefined,
           assignedOnce: undefined,
           low: dealtWith ? null : item.low,
-          supply: afterGetting(dealtWith ? item : { ...item, low: null }, arrived),
+          supply: gone
+            ? item.supply
+            : afterGetting(dealtWith ? item : { ...item, low: null }, arrived),
           ...withPast(item, pastOf(item.order, arrivedOn, item)),
         };
       });
@@ -584,6 +618,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         ...item,
         low: null,
         heldUp: undefined,
+        ranOut: undefined,
         assignedOnce: undefined,
         supply: afterGetting(item, day),
         ...withPast(item, gotOn(change.orderId, day, item)),
@@ -594,6 +629,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         ...withoutPast(item, change.orderId),
         supply: change.supply,
         heldUp: change.heldUp,
+        ranOut: change.ranOut,
         assignedOnce: change.assignedOnce,
       }));
     case 'undoArrived':
@@ -607,6 +643,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
               low: item.low ?? change.low,
               supply: change.supply ?? null,
               heldUp: change.heldUp,
+              ranOut: change.ranOut,
               assignedOnce: change.assignedOnce,
             },
       );
@@ -621,12 +658,15 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
           : { ...item, photo: change.photoId },
       );
     case 'left':
-      return edit((item) => ({ ...item, supply: afterSaying(change.days, item.uses ?? [], day) }));
+      return edit((item) => {
+        const supply = afterSaying(change.days, item.uses ?? [], day);
+        return said(item, change.checkId, change.days === 0, supply);
+      });
     case 'count':
-      return edit((item) => ({
-        ...item,
-        supply: afterCounting(change.halves, item.uses ?? [], day),
-      }));
+      return edit((item) => {
+        const supply = afterCounting(change.halves, item.uses ?? [], day);
+        return said(item, change.checkId, change.halves === 0, supply);
+      });
     case 'remove':
       return without();
     case 'undoRemove':

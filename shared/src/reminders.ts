@@ -111,7 +111,10 @@ export function summary(
       const until = !isOneOff(item) && item.heldUp?.until;
       const back = until && until <= today && until > act;
       const day = back ? until : act;
-      const left = daysFrom(today, day);
+      // It is still wanted, and not everyone may know yet. After a week they do.
+      const gone = !back && item.ranOut && !item.low?.neededOn ? item.ranOut : undefined;
+      const lately = gone && daysFrom(gone.on, today) < DAILY_DAYS;
+      const left = lately ? 0 : daysFrom(today, day);
       if (!advice.soon || left < earliest) return [];
       // Asked for again, it is wanted whatever the day.
       if (!askedFor && until !== today && !mentioned(left, soonDays(item))) return [];
@@ -144,14 +147,15 @@ export function nudge(item: Item, today: DateOnly, askedFor = false): Message | 
   const left = daysFrom(today, advice.actBy);
   // The summary that morning says so.
   if (item.heldUp?.until === today && left < 0) return undefined;
-  if (askedFor && left < 0) {
+  // Nobody needs telling it is the last day once it has run out, unless they asked to be.
+  if (askedFor && (left < 0 || item.ranOut)) {
     return {
       title: `${item.name}: ${advice.headline}`,
       body: advice.detail,
       ...canOrder(item, today),
     };
   }
-  if (left !== 0) return undefined;
+  if (left !== 0 || item.ranOut) return undefined;
   return {
     title: `Last day for ${item.name}`,
     body: `${sentence(advice.headline)}. ${advice.detail}`.trim(),

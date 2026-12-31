@@ -111,6 +111,8 @@ export function historyWords(one: Happened, today: DateOnly): { what: string; de
       };
     }
     case 'left':
+      if (!service && one.until === one.day)
+        return { what: 'Ran out', detail: `Said by ${one.by}.` };
       return service
         ? { what: `Said to be due about ${on(one.until)}`, detail: `By ${one.by}.` }
         : { what: `Said to last until about ${on(one.until)}`, detail: `By ${one.by}.` };

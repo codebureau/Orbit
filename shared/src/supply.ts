@@ -15,7 +15,15 @@ import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
 import { adviseDue } from './due.ts';
 import { adviseHeldUp, stillMatters } from './heldUp.ts';
 import { onItsWay } from './onItsWay.ts';
-import { type Advice, advise, inShort, SOON_DAYS, sentence } from './runningLow.ts';
+import {
+  type Advice,
+  advise,
+  adviseRanOut,
+  inShort,
+  ranOutWords,
+  SOON_DAYS,
+  sentence,
+} from './runningLow.ts';
 
 /** An estimate is worth showing this long before it is brought up as needing someone. */
 const COMING_UP_DAYS = 7;
@@ -69,7 +77,12 @@ export function runsOutOn(
  * After getting an order on `day`. What was still left then is used up first. A service has nothing
  * left over: the next is due that long after this one.
  */
-export function afterGetting(item: Known & Pick<Item, 'low'>, day: DateOnly): Supply {
+export function afterGetting(
+  { ranOut, ...known }: Known & Pick<Item, 'low' | 'ranOut'>,
+  day: DateOnly,
+): Supply {
+  // What there is none of is what the Supply says by then, not the report from before.
+  const item = ranOut ? { ...known, low: null } : known;
   const { low } = item;
   if (item.kind === 'service') return { on: day, left: 0, orders: 1 };
   const until = low ? addDays(low.noticedOn, low.lastsDays) : runsOutOn(item);
@@ -139,7 +152,7 @@ export function arrivedAbout(
   arrivedOn: DateOnly | null,
   saidOn: DateOnly,
   leadDays: number | null,
-  /** When the report it dealt with was noticed, which must have been before it came. */
+  /** When the report it dealt with was noticed, or it ran out, which must have been before it came. */
   noticedOn?: DateOnly,
 ): DateOnly {
   if (arrivedOn) return arrivedOn;
@@ -155,7 +168,8 @@ export function arrivedAbout(
 export function attention(item: Item, today: DateOnly): Advice | undefined {
   const advice = needs(item, today);
   const { heldUp } = item;
-  if (!advice || !heldUp || isOneOff(item) || !stillMatters(heldUp, today)) return advice;
+  if (!advice || !heldUp || isOneOff(item) || !stillMatters(heldUp, today, item.ranOut))
+    return advice;
   if (heldUp.until > today) return adviseHeldUp({ ...item, heldUp }, advice, today);
   if (!heldUp.unsure) return advice;
   return { ...advice, detail: `${advice.detail} See if you can now.`.trim() };
@@ -168,9 +182,17 @@ function needs(item: Item, today: DateOnly): Advice | undefined {
     const advice = estimate(item, today);
     return advice && isNear(item, advice, today) ? advice : undefined;
   }
-  if (item.low) {
-    if (item.kind === 'service') return adviseDue(item.low, item.leadDays, today);
-    return advise(item.low, item.leadDays, today, false, soonDays(item));
+  const { low, ranOut } = item;
+  // The day it is Needed by still counts, if someone gave one.
+  if (ranOut && !low?.neededOn) return adviseRanOut(ranOut.on, item.leadDays, today);
+  if (low) {
+    if (item.kind === 'service') return adviseDue(low, item.leadDays, today);
+    const advice = advise(low, item.leadDays, today, false, soonDays(item));
+    if (!ranOut) return advice;
+    return {
+      ...advice,
+      detail: `${sentence(ranOutWords(ranOut.on, today))}. ${advice.detail}`.trim(),
+    };
   }
   const advice = estimate(item, today);
   return advice && isNear(item, advice, today) ? advice : undefined;

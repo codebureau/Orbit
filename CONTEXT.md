@@ -120,6 +120,10 @@ _Avoid_: Spending, budget, analytics, report
 The state of an Item that needs acting on but can't be yet, such as while its Supplier has none, until a day a Person gives. Needed by doesn't move. It is for this time only, and ends once the Item is acted on or got.
 _Avoid_: Snoozed, paused, postponed, on hold, back order
 
+**Ran out**:
+That a Person said there is none of an Item left, and the day they first said so. Days passing never say it. It ends once the Item is got, or someone says there is some after all. A Service is due, so nobody runs out of it.
+_Avoid_: Empty, out of stock, depleted
+
 **On its way**:
 The state of an Item between Ordered and Arrived.
 _Avoid_: Pending, in progress, in transit

@@ -140,6 +140,11 @@ export interface Item {
     /** The report it is about. It ends with that. Missing if nobody had noticed. */
     lowId?: string;
   };
+  /**
+   * Someone said that there is none left, and since when. Missing once it has been got, or some was left after
+   * all. `id` is of what was said, to take it back.
+   */
+  ranOut?: { id: string; on: string };
   /** Set while it is On its way. */
   order:
     | ({

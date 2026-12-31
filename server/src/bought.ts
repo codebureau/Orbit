@@ -5,6 +5,8 @@ import { hasTiming } from '../../shared/src/past.ts';
 import { acting, type Seen } from './auth.ts';
 import type { Db } from './db.ts';
 import { cameRoundIn, subjects } from './history.ts';
+import { factsOf } from './itemsOf.ts';
+import { type RanOut, ranOutOf } from './ranOut.ts';
 
 /** What has been bought or done and what it cost, and when Routines came round, for the phone to add up. It changes nothing. */
 export function registerBought(
@@ -27,11 +29,12 @@ function boughtIn(db: Db, household: Seen, now: Date): Bought[] {
     `(SELECT value FROM order_fact WHERE order_id = item_order.id AND what = '${what}')`;
   const answer = (question: string) =>
     `(SELECT value FROM item_answer WHERE item_id = item.id AND question = '${question}')`;
-  const { lasted, isBefore } = lastedIn(db, household);
+  const ranOut = ranOutOf(db, household.id);
+  const facts = factsOf(db, household.id, ranOut);
+  const { lasted, isBefore } = lastedIn(db, household, ranOut);
   return db
     .prepare(
       `SELECT item_order.*, ${about('price')} AS price, ${about('supplier')} AS supplier,
-         ${about('timing')} AS timing,
          ${answer('topic')} AS topic, ${answer('oneOff')} AS one_off
        FROM item_order JOIN item ON item.id = item_id
        WHERE household_id = ? AND undone_at IS NULL`,
@@ -50,14 +53,15 @@ function boughtIn(db: Db, household: Seen, now: Date): Bought[] {
       const day = service
         ? (said(row.arrived_on) ?? todayIn(household.timeZone, new Date(String(row.arrived_at))))
         : String(row.ordered_on);
-      const timing = hasTiming({ got: row.got === 1 }, of.kind) && said(row.timing);
+      const timing =
+        hasTiming({ got: row.got === 1 }, of.kind) && facts.get(String(row.id))?.timing;
       return {
         id: String(row.id),
         of: { id: of.id, name: of.name, service, topic: said(row.topic) },
         day,
         price,
         supplier: said(row.supplier),
-        ...(timing && timing !== 'unsure' && { timing: timing as Bought['timing'] }),
+        ...(timing && timing !== 'unsure' && { timing }),
         ...(!service &&
           row.got !== 1 &&
           row.arrived_on !== null && { took: daysFrom(day, String(row.arrived_on)) }),
@@ -69,7 +73,7 @@ function boughtIn(db: Db, household: Seen, now: Date): Bought[] {
 }
 
 /** How long each order lasted, and which came before what is bought changed. */
-function lastedIn(db: Db, { id }: Seen) {
+function lastedIn(db: Db, { id }: Seen, ranOut: RanOut) {
   const by = <T>(rows: { item: string; one: T }[]) => {
     const all = new Map<string, T[]>();
     for (const { item, one } of rows) {
@@ -100,13 +104,14 @@ function lastedIn(db: Db, { id }: Seen) {
     db
       .prepare(
         // A day it is Needed by isn't when it runs out.
-        `SELECT item_id, noticed_on AS day, reported_at AS at, lasts_days AS days FROM running_low
+        `SELECT running_low.id, item_id, noticed_on AS day, reported_at AS at, lasts_days AS days FROM running_low
            JOIN item ON item.id = item_id
            WHERE household_id = ?1 AND undone_at IS NULL AND needed_on IS NULL
-         UNION ALL SELECT item_id, said_on, said_at, days FROM supply_check JOIN item ON item.id = item_id
-           WHERE household_id = ?1 AND undone_at IS NULL AND halves IS NULL`,
+         UNION ALL SELECT supply_check.id, item_id, said_on, said_at, days FROM supply_check JOIN item ON item.id = item_id
+           WHERE household_id = ?1 AND undone_at IS NULL AND (halves IS NULL OR halves = 0)`,
       )
       .all(id)
+      .filter((row) => !ranOut.isBeside(String(row.id)))
       .map((row) => ({
         item: String(row.item_id),
         one: { day: String(row.day), at: String(row.at), days: Number(row.days) },

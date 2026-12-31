@@ -89,6 +89,17 @@ export function advise(
   return say(`order ${by(actBy, today)}`, `${runsOut} ${takes}`);
 }
 
+export const ranOutWords = (on: DateOnly, today: DateOnly) => `ran out ${dayName(on, today)}`;
+
+/** What to tell someone about an Item they said there is none of. The day to act is the day it ran out. */
+export const adviseRanOut = (on: DateOnly, leadDays: number | null, today: DateOnly): Advice => ({
+  neededBy: on,
+  actBy: on,
+  soon: true,
+  headline: ranOutWords(on, today),
+  detail: leadDays === 0 ? 'Buy it today.' : 'Buy it locally, or order today.',
+});
+
 export const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 export function willRunOut(date: DateOnly, today: DateOnly): string {

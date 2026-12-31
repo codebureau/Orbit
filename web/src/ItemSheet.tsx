@@ -25,6 +25,7 @@ import {
   LEFT_LABEL,
   leadQuestion,
   leftChoices,
+  NONE_LEFT,
   ORDER_LASTS,
   PACKS,
   PAIR_HINT,
@@ -404,7 +405,7 @@ function stepsFor({
             ask: (
               <Choices
                 label={LEFT_LABEL}
-                options={leftChoices(orderLasts)}
+                options={[...leftChoices(orderLasts), NONE_LEFT]}
                 onChoose={(days) => say({ kind: 'left', checkId: crypto.randomUUID(), days })}
               />
             ),

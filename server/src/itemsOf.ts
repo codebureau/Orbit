@@ -9,14 +9,15 @@ import {
   usesOf,
 } from '../../shared/src/counting.ts';
 import { addDays, type DateOnly, daysFrom, todayIn } from '../../shared/src/dates.ts';
-import { OVER_AFTER_DAYS } from '../../shared/src/heldUp.ts';
-import { type Facts, latest, type Past } from '../../shared/src/past.ts';
+import { stillMatters } from '../../shared/src/heldUp.ts';
+import { type Facts, latest, type Past, ranOutFirst } from '../../shared/src/past.ts';
 import type { Away } from '../../shared/src/routines.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { olderShop } from '../../shared/src/shops.ts';
 import { arrivedAbout, type SupplyEvent, supplyFrom } from '../../shared/src/supply.ts';
 import type { Db } from './db.ts';
 import { FINISHED } from './finished.ts';
+import { type RanOut, ranOutOf } from './ranOut.ts';
 import { awayOf, onceOf, partOf, portionOf, routinesOf } from './routinesOf.ts';
 import { type Home, SEEN, usedByOthers } from './seen.ts';
 import { seesAll, sharedAmong, sightOf } from './sight.ts';
@@ -70,12 +71,13 @@ export function itemsOf(
   const { id: householdId, viewer } = household;
   const sees = sightOf(db, householdId, viewer, now);
   const today = todayIn(household.timeZone, now);
-  const events = supplyEvents(db, householdId);
+  const ranOut = ranOutOf(db, householdId);
+  const events = supplyEvents(db, householdId, ranOut);
   const answered = pastAnswers(db, householdId);
   const takers = everyUse(db, household);
-  const facts = factsOf(db, householdId);
+  const facts = factsOf(db, householdId, ranOut);
   const held = heldUpNow(db, householdId);
-  const { past, shops } = pastOrders(db, household, facts, answered);
+  const { past, shops } = pastOrders(db, household, facts, answered, ranOut);
   function supplyNow(id: string): Item['supply'] {
     const own = takers.get(id) ?? [];
     const supply = supplyFrom(
@@ -173,6 +175,7 @@ export function itemsOf(
                 ...(row.needed_on !== null && { neededOn: String(row.needed_on) }),
               },
         ...(held.has(id) && { heldUp: held.get(id) }),
+        ...(ranOut.before(id) && { ranOut: ranOut.before(id) }),
         order:
           row.order_id === null
             ? null
@@ -242,8 +245,12 @@ function heldUpNow(db: Db, householdId: string): Map<string, NonNullable<Item['h
   return held;
 }
 
-/** What has been said about each order. */
-export function factsOf(db: Db, householdId: string): Map<string, Facts> {
+/** What has been said about each order, and that it came too late if it had been said to have run out. */
+export function factsOf(
+  db: Db,
+  householdId: string,
+  ranOut = ranOutOf(db, householdId),
+): Map<string, Facts> {
   const facts = new Map<string, Facts>();
   for (const { order_id, what, value } of db
     .prepare(
@@ -252,6 +259,18 @@ export function factsOf(db: Db, householdId: string): Map<string, Facts> {
     )
     .all(householdId)) {
     facts.set(String(order_id), { ...facts.get(String(order_id)), [String(what)]: value });
+  }
+  for (const { id, item_id, arrived_on, arrived_at } of db
+    .prepare(
+      `SELECT item_order.id, item_id, arrived_on, arrived_at FROM item_order JOIN item ON item.id = item_id
+       WHERE household_id = ? AND undone_at IS NULL AND arrived_at IS NOT NULL AND got = 0`,
+    )
+    .all(householdId)) {
+    const known = facts.get(String(id));
+    const gone = ranOut.before(String(item_id), String(arrived_at));
+    if (!known?.timing && ranOutFirst(gone, arrived_on === null ? null : String(arrived_on))) {
+      facts.set(String(id), { ...known, timing: 'ranOut' });
+    }
   }
   return facts;
 }
@@ -262,25 +281,34 @@ function pastOrders(
   { id }: Home,
   facts: Map<string, Facts>,
   answered: Map<string, PastAnswers>,
+  ranOut: RanOut,
 ): { past: Map<string, Past[]>; shops: Map<string, NonNullable<Item['shop']>> } {
   const past = new Map<string, Past[]>();
   for (const row of db
     .prepare(
-      `SELECT item_order.*, EXISTS (SELECT 1 FROM held_up
+      `SELECT item_order.*, (SELECT max(CASE WHEN held_up.low_id IS NULL
+           THEN until_on ELSE '9999' END) FROM held_up
          WHERE held_up.item_id = item_order.item_id AND held_up.undone_at IS NULL
            AND until_on IS NOT NULL
            -- A slow request makes it look later than it was.
            AND julianday(said_at) <= julianday(ordered_at, '+15 seconds')
-           AND CASE WHEN held_up.low_id IS NULL
-             THEN ordered_on <= date(until_on, '+${OVER_AFTER_DAYS} days')
-             ELSE EXISTS (SELECT 1 FROM running_low WHERE id = held_up.low_id
-               AND running_low.undone_at IS NULL AND (got_at IS NULL OR got_at >= ordered_at)) END
-           AND NOT ${gotBetween('held_up.item_id', 'said_at', 'ordered_at')}) AS held_up
+           AND (held_up.low_id IS NULL OR EXISTS (SELECT 1 FROM running_low WHERE id = held_up.low_id
+               AND running_low.undone_at IS NULL AND (got_at IS NULL OR got_at >= ordered_at)))
+           AND NOT ${gotBetween('held_up.item_id', 'said_at', 'ordered_at')}) AS held_until
        FROM item_order JOIN item ON item.id = item_id
        WHERE household_id = ? AND undone_at IS NULL AND arrived_at IS NOT NULL
        ORDER BY arrived_at DESC, item_order.rowid DESC`,
     )
     .all(id)) {
+    const until = row.held_until === null ? undefined : String(row.held_until);
+    const held =
+      until &&
+      (until === '9999' ||
+        stillMatters(
+          { until },
+          String(row.ordered_on),
+          ranOut.before(String(row.item_id), String(row.arrived_at)),
+        ));
     past.set(String(row.item_id), [
       ...(past.get(String(row.item_id)) ?? []),
       {
@@ -291,7 +319,7 @@ function pastOrders(
         ...(answersAt(answered.get(String(row.item_id)), String(row.arrived_at)).kind ===
           'service' && { booked: true as const }),
         ...facts.get(String(row.id)),
-        ...(row.held_up === 1 && { heldUp: true as const }),
+        ...(held && { heldUp: true as const }),
       },
     ]);
   }
@@ -439,7 +467,7 @@ function reallyAt(past: PastAnswers = [], at: string, timeZone: string) {
 }
 
 /** Everything recorded that says how much of each Item there was. */
-function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
+function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, SupplyEvent[]> {
   const zone = db.prepare('SELECT time_zone FROM household WHERE id = ?').get(householdId);
   const dayOf = (at: string): DateOnly => todayIn(String(zone?.time_zone), new Date(at));
   const events = new Map<string, SupplyEvent[]>();
@@ -459,7 +487,9 @@ function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
   )) {
     const [day, at] = [String(low.noticed_on), String(low.reported_at)];
     const got = String(low.got_at);
-    add(low.item_id, { day, at, kind: 'left', days: lastsDays(low), dealtWith: got });
+    if (!ranOut.isBeside(String(low.id))) {
+      add(low.item_id, { day, at, kind: 'left', days: lastsDays(low), dealtWith: got });
+    }
     if (low.by_order || low.not_got) continue;
     add(low.item_id, { day: dayOf(got), at: got, kind: 'got' });
   }
@@ -485,11 +515,14 @@ function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
       order.lead_days === null ? null : Number(order.lead_days),
       order.noticed_on === null ? undefined : String(order.noticed_on),
     );
-    add(order.item_id, { day, at, kind: 'got' });
+    // If nobody is sure when, it can't have been before it ran out.
+    const gone = order.arrived_on === null && ranOut.before(String(order.item_id), at);
+    add(order.item_id, { day: gone && gone.on > day ? gone.on : day, at, kind: 'got' });
   }
   for (const check of rows(
     'SELECT supply_check.* FROM supply_check JOIN item ON item.id = item_id WHERE undone_at IS NULL',
   )) {
+    if (ranOut.isBeside(String(check.id))) continue;
     const [day, at] = [String(check.said_on), String(check.said_at)];
     add(
       check.item_id,

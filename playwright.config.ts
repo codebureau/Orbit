@@ -18,6 +18,7 @@ const PARTS = [
     'photos',
     'ordering',
     'held-up',
+    'ran-out',
     'got-it',
     'help',
     'pressing',

@@ -112,6 +112,7 @@ test('a card has a line for all that can be said from there, and says what comes
   await expect(twine.locator('.fact')).toHaveText([
     /^It will last/,
     /^Usually takes/,
+    /^It has run outSay so$/,
     /^Can’t order it yetAdd$/,
     /^NoteAdd$/,
   ]);
