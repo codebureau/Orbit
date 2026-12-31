@@ -36,6 +36,7 @@ test('someone who can only use things is not told how to do what they can’t', 
     'Fit more on the screen',
     'Change or correct things',
     'Find things and use Topics',
+    'Look back at how things are going',
     'Get reminders',
     'Use it without a connection',
   ]);

@@ -33,6 +33,7 @@ interface Props extends Compactness, Hiding {
   onPick: (item: Item) => void;
   onPickRoutine: (routine: Routine) => void;
   onHistory: () => void;
+  onLookBack: () => void;
   onClose: () => void;
 }
 
@@ -55,6 +56,7 @@ export function ItemsSheet({
   compact,
   onCompact,
   onHistory,
+  onLookBack,
   onClose,
 }: Props) {
   const mayChange = useMayChange();
@@ -142,6 +144,7 @@ export function ItemsSheet({
         ))}
       </div>
       <Way onGo={onHistory}>What has happened</Way>
+      <Way onGo={onLookBack}>Looking back</Way>
     </Sheet>
   );
 }

@@ -4,6 +4,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type RouteOptions } from 'fastify';
 import type { BackupState } from '../../shared/src/api.ts';
 import { registerAuth } from './auth.ts';
+import { registerBought } from './bought.ts';
 import type { Db } from './db.ts';
 import { registerDevices } from './devices.ts';
 import { registerFixes } from './fixes.ts';
@@ -80,6 +81,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerFixes(app, { db, now });
   registerJustMe(app, { db, now });
   registerHistory(app, { db, now });
+  registerBought(app, { db, now });
   registerPush(app, { db, now, send: options.send ?? (async () => 'failed') });
 
   const root = options.staticDir ? resolve(options.staticDir) : undefined;

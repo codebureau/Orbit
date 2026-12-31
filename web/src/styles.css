@@ -258,6 +258,7 @@ button {
 /* As tall as a browser lets it be, so its buttons stay where they are, and the box above the keyboard,
    however few are listed. */
 .sheet:has(.types),
+.sheet:has(.came-to),
 .sheet:has(.group),
 .sheet:has(.settings) {
   align-content: start;
@@ -578,6 +579,32 @@ button {
 }
 
 .photo img,
+.mark {
+  position: absolute;
+  bottom: 0;
+  width: 0.375rem;
+  margin-inline-start: -0.375rem;
+  border-radius: 0.1875rem 0.1875rem 0 0;
+  background: var(--ink-soft);
+}
+
+/* It happened, but nobody said what it cost. */
+.mark.unsaid {
+  bottom: 0.1875rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--ink-soft);
+}
+
+.share-in {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink-soft);
+}
+
 .fact img {
   display: block;
   width: 56px;
@@ -1075,6 +1102,63 @@ a.way {
 
 .fact .stands {
   flex-basis: 100%;
+}
+
+/* Beside its name, or below that where it doesn't fit. */
+.fact .amount {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* When it was, and how high what it cost was. */
+.fact .marks {
+  position: relative;
+  flex-basis: 100%;
+  height: 1.75rem;
+  margin: 0.25rem 0 0.375rem;
+  padding-inline-start: 0.375rem;
+  border-bottom: 1.5px solid var(--ring);
+}
+
+/* How much of it, next to the most. The amount is beside it, so this isn't read out. */
+.fact .share {
+  flex-basis: 100%;
+  height: 0.375rem;
+  margin: 0.375rem 0 0.25rem;
+  border-radius: 0.25rem;
+  background: var(--chip);
+}
+
+/* The buttons say enough by themselves, so what they answer is only read out. */
+.looking {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.looking legend {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.looking .choices {
+  margin-top: 0;
+}
+
+.looking .row {
+  gap: 0.375rem;
+  margin: 0;
+}
+
+.looking .chip {
+  padding-inline: 0.875rem;
+}
+
+.came-to {
+  margin: 0;
+  color: var(--ink-soft);
 }
 
 .fact.under {

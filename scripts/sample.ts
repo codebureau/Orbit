@@ -118,30 +118,34 @@ for (const [name, by] of [
 }
 
 /** Ordered every couple of months, so Orbit has something to suggest. Newest first. */
-async function regular(name: string, orders: [took: number, supplier: string, timing: string][]) {
+async function regular(
+  name: string,
+  orders: [took: number, supplier: string, timing: string, price?: number][],
+) {
   const id = randomUUID();
   await send('POST', `${home}/tracked`, { id, name, ago: 0 });
   await send('PUT', `${home}/items/${id}/lead-time`, { days: 3, ago: 0 });
   await send('PUT', `${home}/items/${id}/answers/kind`, { value: 'buy', ago: 0 });
-  for (const [n, [took, supplier, timing]] of [...orders.entries()].reverse()) {
+  for (const [n, [took, supplier, timing, price]] of [...orders.entries()].reverse()) {
     const [orderId, since] = [randomUUID(), 20 + 60 * n];
     await send('POST', `${home}/items/${id}/orders`, { id: orderId, ago: (since + took) * DAY });
     await send('PUT', `${home}/orders/${orderId}/arrived`, { daysAgo: 0, ago: since * DAY });
     await fact(orderId, 'supplier', supplier);
     await fact(orderId, 'timing', timing);
+    if (price) await fact(orderId, 'price', price);
   }
 }
 // Always slower than its Lead time.
 await regular('Water filter', [
-  [6, 'Example Homewares', 'inTime'],
-  [6, 'Example Homewares', 'ranOut'],
+  [6, 'Example Homewares', 'inTime', 1850],
+  [6, 'Example Homewares', 'ranOut', 1700],
   [9, 'Example Kitchens', 'ranOut'],
 ]);
 // Quick enough, but ordered too late.
 await regular('Hand soap', [
-  [3, 'Example Homewares', 'ranOut'],
-  [2, 'Example Homewares', 'inTime'],
-  [3, 'Example Homewares', 'ranOut'],
+  [3, 'Example Homewares', 'ranOut', 620],
+  [2, 'Example Homewares', 'inTime', 620],
+  [3, 'Example Homewares', 'ranOut', 580],
 ]);
 
 /** Whatever day it is, collected tomorrow and for the last two weeks. */

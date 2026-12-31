@@ -98,6 +98,14 @@ export const PICTURES: Picture[] = [
     go: (on) => on.tap(/^Everything/),
   },
   {
+    id: 'looking-back',
+    says: 'Looking back over 12 months. Each thing has a mark for every time it was got, as high as what it cost, and says how often that was and whether the cost went up.',
+    go: async (on) => {
+      await on.tap(/^Everything/);
+      await on.tap('Looking back');
+    },
+  },
+  {
     id: 'reminders',
     says: 'All about Bins, with its reminders open: at 7pm the day before.',
     go: async (on) => {
