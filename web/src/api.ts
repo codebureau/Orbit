@@ -10,6 +10,7 @@ import type {
 } from '../../shared/src/api.ts';
 import type { Change, RoutineChange } from '../../shared/src/changes.ts';
 import type { History } from '../../shared/src/history.ts';
+import type { Bought } from '../../shared/src/lookingBack.ts';
 
 const GIVE_UP_MS = 10_000;
 /** One that never got through would hold up everything after it. */
@@ -113,6 +114,10 @@ export const getHistory = (asking: Asking, of: string | undefined, most: number)
     undefined,
     asking.personId,
   );
+
+/** All that has been bought or done, and what it cost if anyone has said. */
+export const getBought = ({ personId, householdId }: Asking) =>
+  call<Bought[]>(`/api/households/${householdId}/bought`, 'GET', undefined, personId);
 
 const people = <T>(
   { personId, householdId }: Asking,

@@ -59,7 +59,7 @@ export function registerHistory(
 }
 
 /** Only what this Person can see, so nothing about the rest is found below. */
-function subjects(db: Db, household: Seen, now: Date): Map<string, Subject> {
+export function subjects(db: Db, household: Seen, now: Date): Map<string, Subject> {
   const sees = sightOf(db, household.id, household.viewer, now);
   const items = db
     .prepare(

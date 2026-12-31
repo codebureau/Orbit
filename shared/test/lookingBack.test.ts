@@ -1,0 +1,217 @@
+import { expect, test } from 'vitest';
+import {
+  type Bought,
+  partWords,
+  type Span,
+  type SpentBy,
+  spent,
+  spentWords,
+} from '../src/lookingBack.ts';
+
+const today = '2027-01-01';
+let made = 0;
+const bought = (
+  name: string,
+  day: string,
+  price: number | null,
+  extra: Partial<Bought> = {},
+): Bought => {
+  made += 1;
+  return {
+    id: String(made),
+    of: { id: name, name, service: false, topic: null },
+    day,
+    price,
+    supplier: null,
+    ...extra,
+  };
+};
+const look = (all: Bought[], by: SpentBy = 'thing', span: Span = 12, on = today) =>
+  spent(all, { by, span, today: on, topicFor: ({ topic }) => topic ?? undefined });
+const parts = (all: Bought[], by?: SpentBy, span?: Span) =>
+  look(all, by, span).groups.map(({ name, total }) => [name, total]);
+
+test('whole calendar months are counted, with this one, across a new year', () => {
+  const all = [
+    bought('Tea', '2027-01-01', 1),
+    bought('Tea', '2026-11-01', 10),
+    bought('Tea', '2026-10-31', 100),
+    bought('Tea', '2026-02-01', 1000),
+    bought('Tea', '2026-01-31', 10000),
+    bought('Tea', '2024-02-29', 100000),
+  ];
+  expect([look(all, 'thing', 3).total, look(all, 'thing', 3).since]).toEqual([11, 'November 2026']);
+  expect([look(all).total, look(all).since]).toEqual([1111, 'February 2026']);
+  expect([look(all, 'thing', null).total, look(all, 'thing', null).since]).toEqual([
+    111111,
+    'February 2024',
+  ]);
+  expect(look(all, 'thing', 3, '2026-12-31').since).toBe('October');
+});
+
+test('the most comes first, and what nobody has said comes last', () => {
+  const all = [
+    bought('Tea', '2026-12-01', 900, { supplier: 'Example Teas' }),
+    bought('Foil', '2026-12-02', null),
+    bought('Cat litter', '2026-12-03', 4250, { supplier: 'Example Pets' }),
+    bought('Cat litter', '2026-10-03', 4000, { supplier: 'example pets' }),
+    bought('Twine', '2026-12-04', 99999),
+  ];
+  expect(parts(all)).toEqual([
+    ['Twine', 99999],
+    ['Cat litter', 8250],
+    ['Tea', 900],
+    ['Foil', 0],
+  ]);
+  // One Supplier however it was typed, by its latest name.
+  expect(parts(all, 'supplier')).toEqual([
+    ['Example Pets', 8250],
+    ['Example Teas', 900],
+    ['No Supplier given', 99999],
+  ]);
+  expect(look(all, 'supplier').groups[0]?.those.map(({ day }) => day)).toEqual([
+    '2026-12-03',
+    '2026-10-03',
+  ]);
+});
+
+test('months are latest first, and things of one Topic are together', () => {
+  const of = (id: string, topic: string) => ({ of: { id, name: id, service: false, topic } });
+  const all = [
+    bought('', '2025-12-05', 5),
+    bought('', '2027-01-01', 1, of('Tea', 'Kitchen')),
+    bought('', '2026-12-05', 700, of('Cat litter', 'Pets')),
+    bought('', '2026-12-01', 20, of('Tablets', 'pets')),
+    bought('', '2026-12-02', 9999, of('Twine', '')),
+  ];
+  expect(parts(all, 'month', null)).toEqual([
+    ['January', 1],
+    ['December 2026', 10719],
+    ['December 2025', 5],
+  ]);
+  expect(parts(all, 'topic', null)).toEqual([
+    ['Pets', 720],
+    ['Kitchen', 1],
+    ['No Topic', 10004],
+  ]);
+});
+
+test('a gap is always said, and nothing said is not nothing spent', () => {
+  const words = (...all: Bought[]) => spentWords(look(all));
+  const [tea, free, unsaid] = [
+    bought('Tea', '2026-12-01', 1250),
+    bought('Bags', '2026-12-01', 0),
+    bought('Foil', '2026-12-01', null),
+  ];
+  expect(words()).toBe('Nothing bought or done since February 2026.');
+  expect(spentWords(look([], 'thing', null))).toBe('Nothing bought or done yet.');
+  expect(words(unsaid)).toBe('1 thing bought or done since February 2026, with no cost given.');
+  expect(words(tea)).toBe('1 thing bought or done since February 2026, 12.50 in all.');
+  expect(words(tea, unsaid, unsaid)).toContain(
+    '3 things bought or done since February 2026. 1 has a cost, 12.50',
+  );
+  expect(words(tea, free, unsaid)).toContain('2 have a cost, 12.50 in all.');
+  expect(words(free)).toContain('0.00 in all.');
+});
+
+/** What is said of one thing, got on these days. */
+const said = (days: [day: string, price: number | null][], by: SpentBy = 'thing') => {
+  const [group] = look(
+    days.map(([day, price]) => bought('Tea', day, price)),
+    by,
+    null,
+  ).groups;
+  return group && partWords(group, by);
+};
+const every = (gaps: number[]) => {
+  let at = Date.parse('2026-01-01');
+  return [0, ...gaps].map((gap): [string, null] => {
+    at += gap * 86_400_000;
+    return [new Date(at).toISOString().slice(0, 10), null];
+  });
+};
+const often = (...gaps: number[]) => said(every(gaps))?.detail;
+
+test('a thing says how often it is got, no closer than it is known', () => {
+  expect(often()).toBe('Once.');
+  expect(often(0)).toBe('Twice.');
+  expect(often(5)).toBe('Twice, 5 days apart.');
+  expect(often(1, 1)).toBe('3 times, about every day.');
+  expect(often(60, 66)).toBe('3 times, about every 9 weeks.');
+  expect(often(120, 125)).toBe('3 times, about every 4 months.');
+});
+
+test('getting it more or less often is only said once it is clear', () => {
+  expect(often(60, 60, 20)).toBe('4 times, about every 7 weeks.');
+  expect(often(60, 60, 30, 30)).toBe('5 times, about every 6 weeks, and more often lately.');
+  expect(often(30, 30, 60, 60)).toBe('5 times, about every 6 weeks, and less often lately.');
+  expect(often(30, 30, 35, 33)).toBe('5 times, about every 5 weeks.');
+  expect(often(35, 33, 30, 28)).toBe('5 times, about every 5 weeks.');
+});
+
+test('its last cost is next to its first, and one nobody gave is said', () => {
+  const [march, june, july] = ['2026-03-01', '2026-06-01', '2026-07-01'];
+  expect(
+    said([
+      [march, 1700],
+      [june, 1850],
+    ]),
+  ).toEqual({
+    amount: '35.50',
+    detail: 'Twice, 3 months apart. Last cost 18.50, up from 17.00 at first.',
+  });
+  expect(
+    said([
+      [march, 1700],
+      [june, 900],
+    ])?.detail,
+  ).toContain('9.00, down from 17.00 at first.');
+  expect(
+    said([
+      [march, 900],
+      [june, 900],
+    ])?.detail,
+  ).toContain('9.00, the same as at first.');
+  expect(
+    said([
+      [march, null],
+      [june, 900],
+      [july, null],
+    ]),
+  ).toEqual({
+    amount: '9.00',
+    detail: '3 times, about every 9 weeks. 2 with no cost given.',
+  });
+  expect(said([[march, null]])).toEqual({ amount: 'No cost given', detail: 'Once.' });
+});
+
+test('things together say how many there are, not a cost that mixes them', () => {
+  const all = [bought('Tea', '2026-12-01', 500), bought('Foil', '2026-12-02', null)];
+  const [group] = look(all, 'month').groups;
+  expect(group && partWords(group, 'month')).toEqual({
+    amount: '5.00',
+    detail: 'Twice, 2 things. 1 with no cost given.',
+  });
+});
+
+test('marks are where each time falls, as high as its cost, or a month where there are several', () => {
+  const all = [
+    bought('Tea', '2026-02-01', 500),
+    bought('Tea', '2026-02-20', 500),
+    bought('Tea', '2026-12-31', null),
+    bought('Tea', '2027-01-01', 1000),
+  ];
+  const marks = (by: SpentBy) =>
+    look(all, by).groups[0]?.marks.map(({ at, high }) => [Math.round(at * 100), high]);
+  expect(marks('thing')).toEqual([
+    [0, 0.5],
+    [6, 0.5],
+    [100, null],
+    [100, 1],
+  ]);
+  expect(marks('supplier')).toEqual([
+    [0, 1],
+    [91, null],
+    [100, 1],
+  ]);
+});

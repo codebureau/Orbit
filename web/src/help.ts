@@ -120,6 +120,16 @@ export const PAGES: Page[] = [
     ],
   },
   {
+    id: 'looking-back',
+    title: 'Look back at how things are going',
+    says: [
+      'Open *Everything*, then *Looking back* at the end. Each thing says how often you get it, and whether that or its cost is changing.',
+      'In the small picture, each mark is a time you got it, and its height is what it cost. A hollow one has no cost given.',
+      'Choose *Topic* or *Supplier* to see things together, a mark for each month, or *Month* to compare what each came to.',
+      'Orbit only counts what someone has said, and says how many have no cost given. Tap a line, then one of those in it, to say what it cost.',
+    ],
+  },
+  {
     id: 'reminders',
     title: 'Get reminders',
     says: [
@@ -169,7 +179,7 @@ export const PAGES: Page[] = [
     title: 'Use it without a connection',
     says: [
       'Orbit still opens, and shows what this phone last knew. Carry on as usual: what you do is kept here, and sent when it can be.',
-      'Only *What has happened* needs a connection.',
+      'Only *What has happened* and *Looking back* need a connection.',
     ],
   },
 ];

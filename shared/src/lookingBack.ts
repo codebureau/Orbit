@@ -1,0 +1,229 @@
+import { type DateOnly, daysFrom } from './dates.ts';
+import { sameName } from './names.ts';
+import { priceName } from './past.ts';
+
+// How often things are bought or done, what they cost, and whether either is changing. Only what someone said
+// is counted, and what nobody said is never guessed.
+
+/** One order, or something got there and then, or a service once it is done. */
+export interface Bought {
+  id: string;
+  of: {
+    id: string;
+    name: string;
+    service: boolean;
+    /** What it is itself said to be to do with, for one no longer kept track of. */
+    topic: string | null;
+  };
+  /** When it was ordered or got, or a service was done. */
+  day: DateOnly;
+  /** In hundredths. Null if nobody has said. */
+  price: number | null;
+  supplier: string | null;
+}
+
+export type SpentBy = 'thing' | 'topic' | 'supplier' | 'month';
+/** How many calendar months, with this one. Null is all there are. */
+export type Span = 3 | 12 | null;
+
+interface Sum {
+  /** In hundredths. */
+  total: number;
+  /** How many have a cost, and how many don't. */
+  priced: number;
+  unpriced: number;
+}
+export interface Spent extends Sum {
+  /** The first month counted, such as "October". Null if there is nothing at all. */
+  since: string | null;
+  groups: SpentGroup[];
+}
+export interface SpentGroup extends Sum {
+  key: string;
+  name: string;
+  /** Newest first. */
+  those: Bought[];
+  /** Left to right, over all the time looked at. Of one thing it is each time, otherwise each month. */
+  marks: Mark[];
+}
+export interface Mark {
+  /** How far along, from 0 to 1. */
+  at: number;
+  /** Next to the most here, from 0 to 1. Null if no cost was given. */
+  high: number | null;
+}
+
+/** The month so many before this one, as "2026-10". */
+function monthsBefore(today: DateOnly, count: number): string {
+  const at = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 1 - count;
+  return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`;
+}
+
+const MONTH = new Intl.DateTimeFormat('en-AU', { month: 'long', timeZone: 'UTC' });
+/** "October", with the year if it isn't this one. */
+function monthName(month: string, today: DateOnly): string {
+  const name = MONTH.format(new Date(`${month}-01`));
+  return month.slice(0, 4) === today.slice(0, 4) ? name : `${name} ${month.slice(0, 4)}`;
+}
+
+const sum = (those: Bought[]): Sum => ({
+  total: those.reduce((total, { price }) => total + (price ?? 0), 0),
+  priced: those.filter(({ price }) => price !== null).length,
+  unpriced: those.filter(({ price }) => price === null).length,
+});
+
+/** What it all came to, and each part of it: the most first, or the latest month. */
+export function spent(
+  all: Bought[],
+  {
+    by,
+    span,
+    today,
+    topicFor,
+  }: {
+    by: SpentBy;
+    span: Span;
+    today: DateOnly;
+    /** What each is to do with, counting what it is linked with. */
+    topicFor: (of: Bought['of']) => string | undefined;
+  },
+): Spent {
+  const newest = [...all].sort((a, b) => b.day.localeCompare(a.day));
+  const first = span ? monthsBefore(today, span - 1) : newest.at(-1)?.day.slice(0, 7);
+  const counted = newest.filter(({ day }) => first && day.slice(0, 7) >= first);
+
+  const groups: { key: string; name: string; unknown?: boolean; those: Bought[] }[] = [];
+  // Each way it was typed is only compared with the others once.
+  const found = new Map<string, (typeof groups)[number]>();
+  const put = (one: Bought, key: string, name: string, unknown = false) => {
+    let group = found.get(key) ?? groups.find((other) => sameName(other.key, key));
+    if (!group) {
+      group = { key, name, unknown, those: [] };
+      groups.push(group);
+    }
+    found.set(key, group);
+    group.those.push(one);
+  };
+  for (const one of counted) {
+    const month = one.day.slice(0, 7);
+    if (by === 'thing') put(one, one.of.id, one.of.name);
+    if (by === 'month') put(one, month, monthName(month, today));
+    if (by === 'supplier') {
+      put(one, one.supplier ?? '', one.supplier ?? 'No Supplier given', !one.supplier);
+    }
+    if (by === 'topic') {
+      const topic = topicFor(one.of);
+      put(one, topic ?? '', topic || 'No Topic', !topic);
+    }
+  }
+  const summed = groups.map(({ unknown = false, ...group }) => ({
+    ...group,
+    ...sum(group.those),
+    unknown,
+  }));
+  if (by !== 'month') {
+    summed.sort(
+      (a, b) =>
+        Number(a.unknown) - Number(b.unknown) ||
+        b.total - a.total ||
+        b.those.length - a.those.length ||
+        a.name.localeCompare(b.name),
+    );
+  }
+  return {
+    ...sum(counted),
+    since: first ? monthName(first, today) : null,
+    groups: summed.map(({ unknown, ...group }) => ({
+      ...group,
+      marks: first ? marksOf(group.those, `${first}-01`, today, by) : [],
+    })),
+  };
+}
+
+/** How much there is to go on, and what that came to, so that a gap is never hidden. */
+export function spentWords({ total, priced, unpriced, since }: Spent): string {
+  const all = priced + unpriced;
+  if (!since) return 'Nothing bought or done yet.';
+  if (all === 0) return `Nothing bought or done since ${since}.`;
+  const things = `${all} ${all === 1 ? 'thing' : 'things'} bought or done since ${since}`;
+  if (priced === 0) return `${things}, with no cost given.`;
+  if (unpriced === 0) return `${things}, ${priceName(total)} in all.`;
+  return `${things}. ${priced} ${priced === 1 ? 'has' : 'have'} a cost, ${priceName(total)} in all.`;
+}
+
+/** Each time by itself, or what each month came to where there are several things. */
+function marksOf(those: Bought[], from: DateOnly, today: DateOnly, by: SpentBy): Mark[] {
+  const all = Math.max(1, daysFrom(from, today));
+  const sums = new Map<string, Bought[]>();
+  for (const one of those) {
+    const when = by === 'thing' ? one.day : `${one.day.slice(0, 7)}-01`;
+    sums.set(when, [...(sums.get(when) ?? []), one]);
+  }
+  const each = [...sums].map(([when, some]) => ({ when, ...sum(some) }));
+  const most = Math.max(1, ...each.map(({ total }) => total));
+  return each
+    .map(({ when, total, priced }) => ({
+      at: Math.min(1, daysFrom(from, when) / all),
+      high: priced > 0 ? total / most : null,
+    }))
+    .sort((a, b) => a.at - b.at);
+}
+
+/** "10 days", "7 weeks", "4 months": no closer than anyone would say it. */
+function roughly(days: number): string {
+  const say = (count: number, what: string) => `${count} ${what}${count === 1 ? '' : 's'}`;
+  if (days < 14) return say(Math.max(1, Math.round(days)), 'day');
+  if (days < 70) return say(Math.round(days / 7), 'week');
+  return say(Math.round(days / 30.4), 'month');
+}
+
+/** How much the time between has to change before it is worth saying. */
+const CHANGED = 1.3;
+
+/** How often, and whether that is changing: two at the start and end of a year say nothing about it. */
+function oftenWords(those: Bought[]): string {
+  const times =
+    those.length === 1 ? 'Once' : those.length === 2 ? 'Twice' : `${those.length} times`;
+  const days = [...new Set(those.map(({ day }) => day))].sort();
+  const mean = (some: DateOnly[]) =>
+    daysFrom(some[0] ?? '', some.at(-1) ?? '') / Math.max(1, some.length - 1);
+  if (days.length < 2) return times;
+  if (days.length === 2) return `${times}, ${roughly(mean(days))} apart`;
+  const often = `${times}, about every ${roughly(mean(days)).replace(/^1 /, '')}`;
+  // At least two gaps on each side, or one late order would look like a change.
+  if (days.length < 5) return often;
+  const half = Math.floor(days.length / 2);
+  const [before, lately] = [mean(days.slice(0, half + 1)), mean(days.slice(half))];
+  if (before > lately * CHANGED) return `${often}, and more often lately`;
+  if (lately > before * CHANGED) return `${often}, and less often lately`;
+  return often;
+}
+
+/** What one cost last, next to the first time in all this. */
+function costWords(those: Bought[]): string {
+  const priced = those.filter((one): one is Bought & { price: number } => one.price !== null);
+  const [last, first] = [priced[0], priced.at(-1)];
+  if (!last || !first) return '';
+  // One is all it came to, which is said already.
+  if (last === first) return '';
+  const now = `Last cost ${priceName(last.price)}`;
+  if (last.price === first.price) return `${now}, the same as at first.`;
+  return `${now}, ${last.price > first.price ? 'up' : 'down'} from ${priceName(first.price)} at first.`;
+}
+
+/** What is said of one part of it: of one thing, how that is changing. */
+export function partWords(
+  { total, priced, unpriced, those }: SpentGroup,
+  by: SpentBy,
+): { amount: string; detail: string } {
+  const things = new Set(those.map(({ of }) => of.id)).size;
+  const often =
+    by === 'thing'
+      ? oftenWords(those)
+      : `${those.length === 1 ? 'Once' : those.length === 2 ? 'Twice' : `${those.length} times`}, ${things === 1 ? '1 thing' : `${things} things`}`;
+  const gap = priced > 0 && unpriced > 0 && `${unpriced} with no cost given.`;
+  return {
+    amount: priced > 0 ? priceName(total) : 'No cost given',
+    detail: [`${often}.`, by === 'thing' && costWords(those), gap].filter(Boolean).join(' '),
+  };
+}

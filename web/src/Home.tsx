@@ -46,6 +46,7 @@ import { GotAsk, gotAsks } from './GotAsk.tsx';
 import { HistorySheet } from './HistorySheet.tsx';
 import { ItemSheet } from './ItemSheet.tsx';
 import { ItemsSheet } from './ItemsSheet.tsx';
+import { LOOKING, type Looking, LookingBackSheet } from './LookingBackSheet.tsx';
 import { type Left, LeftAsk, LookSheet } from './LookSheet.tsx';
 import { MayChange, mayChangeIt } from './mayChange.ts';
 import { OneAsk } from './OneAsk.tsx';
@@ -168,6 +169,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   >();
   /** What has happened, to one Item or Routine or to everything. */
   const [history, setHistory] = useState<{ of?: { id: string; name: string } }>();
+  /** How often things are got and what they cost. What has happened to one of them can be over it. */
+  const [lookingBack, setLookingBack] = useState<Looking>();
   const [notice, setNotice] = useState<Notice>();
   /** What the server wouldn't accept, said in the sheet that is open. */
   const [refused, setRefused] = useState<{ text: string; change: Change }>();
@@ -1009,6 +1012,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     setAbout(undefined);
     setAboutRoutine(undefined);
     setHistory(undefined);
+    if (history && lookingBack) return;
+    setLookingBack(undefined);
     if (place) setListing(true);
   }
   function openList() {
@@ -1397,6 +1402,10 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             leaveList();
             setHistory({});
           }}
+          onLookBack={() => {
+            leaveList();
+            setLookingBack(LOOKING);
+          }}
           onClose={closeList}
         />
       )}
@@ -1567,6 +1576,21 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
               },
             );
           }}
+          onClose={closeAbout}
+        />
+      )}
+      {lookingBack && !history && (
+        <LookingBackSheet
+          asking={{ personId: person.id, householdId: household.id }}
+          today={today}
+          looking={lookingBack}
+          onLook={setLookingBack}
+          topicFor={(of) => {
+            const item = items?.find(({ id }) => id === of.id);
+            return (item ? topicOf(item, all) : of.topic) ?? undefined;
+          }}
+          onPick={(of) => setHistory({ of })}
+          onSync={() => store.sync()}
           onClose={closeAbout}
         />
       )}

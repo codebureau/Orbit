@@ -174,6 +174,20 @@ built around that moment.
   never missed. One still waiting to be done isn't history yet.
 - The Household's history is what people did, including what was removed. It needs a connection.
 
+### Looking back
+
+- It is for noticing trends in what a Household keeps in Orbit. It isn't a budget: only some of what anyone spends
+  is here, and there is no target.
+- One thing says how often it is got, whether that is changing, and its last cost next to its first. Each time is
+  a mark, as high as what it cost. A change in how often is only said from five times on, and when it is clear.
+- Things can be put together by Topic, Supplier or month, with what they came to, over 3 or 12 calendar months or
+  all of it.
+- It is only what someone said. How many have no cost given is always said, and none is guessed. A One-off
+  without a cost is left out, as most jobs cost nothing.
+- An order counts from the day it was Ordered, on its way or not. A service counts once it is done.
+- What a Person can't see isn't counted in what they are shown. It never says who bought what.
+- Each part opens to what is in it, and from there to where a cost can be said or put right. It needs a connection.
+
 ### Corrections
 
 - What has happened can be put right where it is shown: the days of an order, who it was from, what it

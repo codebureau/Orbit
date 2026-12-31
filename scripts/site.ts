@@ -92,6 +92,9 @@ try {
         throw new Error(`Couldn't take the picture for "${id}": ${error.message}`);
       });
       await page.waitForLoadState('networkidle');
+      if ((await page.getByText("Can't reach Orbit").count()) > 0) {
+        throw new Error(`Orbit couldn't answer for the picture of "${id}"`);
+      }
       await page.screenshot({
         path: `${OUT}/pictures/${id}-${colorScheme}.png`,
         animations: 'disabled',
