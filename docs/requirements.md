@@ -179,7 +179,7 @@ built around that moment.
 - It is for noticing trends in what a Household keeps in Orbit. It isn't a budget: only some of what anyone spends
   is here, and there is no target.
 - One thing says how often it is got, whether that is changing, and its last cost next to its first. Each time is
-  a mark, as high as what it cost. A change in how often is only said from five times on, and when it is clear.
+  a mark, as high as what it cost, with months or years along the bottom to say when. A change in how often is only said from five times on, and when it is clear.
 - How long each order lasted is worked out from when someone said it would run out, or else from when the next one
   came. What was left of one is used first, and those that came together share the time. What was said soon after
   one came isn't used, as that is a guess from how long it usually lasts. It is never exact, so it says "about".
@@ -196,6 +196,9 @@ built around that moment.
   are left out.
 - One thing says how often it had run out before the next one came, out of the times anyone said how that went,
   and if it hasn't the last three times. Nothing is said if it never has.
+- Routines come after things, each with how many times it was Done and how many are Not confirmed, and whether
+  more or fewer have been confirmed lately. It never says one was missed, or who did it. Tapping one opens what
+  has happened to it, where a day can be put right.
 - How often one came after the day it was expected isn't said: that day can be moved, and the first isn't kept.
 - It is only what someone said. How many have no cost given is always said, and none is guessed. A One-off
   without a cost is left out, as most jobs cost nothing.

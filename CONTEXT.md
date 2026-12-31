@@ -113,7 +113,7 @@ Who an order is from, or who a service is with. A name, and the web address it w
 _Avoid_: Shop, vendor, store, merchant
 
 **Looking back**:
-How often things are got or done, how long they take to arrive, how long they last, how often they ran out first, what they cost, and whether any of it is changing, from what People said. For one thing first, then its Topic or Supplier, with what it came to. Whatever has no cost given is said, never guessed.
+How often things are got, how regularly Routines are done, how long they take to arrive, how long they last, how often they ran out first, what they cost, and whether any of it is changing, from what People said. For one thing first, then its Topic or Supplier, with what it came to. Whatever has no cost given is said, never guessed.
 _Avoid_: Spending, budget, analytics, report
 
 **Held up**:

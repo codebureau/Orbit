@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { type CameRound, oldestOf, regularity } from '../../shared/src/cameRound.ts';
 import { dayName } from '../../shared/src/dates.ts';
 import {
   type Bought,
@@ -12,12 +13,13 @@ import {
   type SpentBy,
   spent,
   spentWords,
+  type Tick,
   usuallyLasts,
 } from '../../shared/src/lookingBack.ts';
 import { priceName, supplierName } from '../../shared/src/past.ts';
 import { duration, sentence } from '../../shared/src/runningLow.ts';
 import { within } from '../../shared/src/suggest.ts';
-import { type Asking, explain, getBought } from './api.ts';
+import { type Asking, explain, getBought, getCameRound } from './api.ts';
 import { Choices } from './Choices.tsx';
 import { Sheet } from './Sheet.tsx';
 import { useStay } from './stay.ts';
@@ -52,7 +54,7 @@ interface Props {
   onLook: (looking: Looking) => void;
   topicFor: (of: Bought['of']) => string | undefined;
   /** To what has happened to it, where a cost can be said or put right. */
-  onPick: (of: Bought['of']) => void;
+  onPick: (of: Pick<Bought['of'], 'id' | 'name'>) => void;
   /** How long one is set to last. Undefined where nobody says that, or it can't be changed here. */
   setTo: (id: string) => GoingBy | undefined;
   onSet: (id: string, to: GoingBy) => void;
@@ -77,10 +79,14 @@ export function LookingBackSheet({
   onClose,
 }: Props) {
   const [bought, setBought] = useState<Bought[]>();
+  const [cameRound, setCameRound] = useState<CameRound[]>([]);
   const [problem, setProblem] = useState('');
   const look = useCallback(async () => {
     try {
-      setBought(await getBought({ personId, householdId }));
+      const asking = { personId, householdId };
+      const [things, routines] = await Promise.all([getBought(asking), getCameRound(asking)]);
+      setBought(things);
+      setCameRound(routines);
       setProblem('');
     } catch (error) {
       setProblem(explain(error));
@@ -103,8 +109,16 @@ export function LookingBackSheet({
     return things;
   }, [bought]);
   const { by, span, open } = looking;
-  const all = bought && spent(bought, { by, span, today, topicFor });
+  const oldest = useMemo(
+    () => [oldestOf(cameRound), ...(bought ?? []).map(({ day }) => day)].filter(Boolean).sort()[0],
+    [cameRound, bought],
+  );
+  // Routines are only shown among things.
+  const all =
+    bought &&
+    spent(bought, { by, span, today, topicFor, oldest: by === 'thing' ? oldest : undefined });
   const words = all && spentWords(all);
+  const routines = by === 'thing' ? regularity(cameRound, { span, today, oldest }) : [];
   const most = Math.max(1, ...(all?.groups ?? []).map(({ total }) => total));
   return (
     <Sheet title="Looking back" onClose={onClose}>
@@ -118,7 +132,7 @@ export function LookingBackSheet({
       )}
       {all && words && (
         <>
-          {bought.length > 0 && (
+          {(bought.length > 0 || cameRound.some(({ days }) => days.length > 0)) && (
             <div className="looking">
               <Choices
                 label="How far back?"
@@ -165,7 +179,7 @@ export function LookingBackSheet({
                         />
                       </span>
                     ) : (
-                      <Marks of={group.marks} />
+                      <Marks of={group.marks} ticks={all.ticks} />
                     )}
                     <span className="stands">{detail}</span>
                   </button>
@@ -221,6 +235,25 @@ export function LookingBackSheet({
               );
             })}
           </div>
+          {routines.length > 0 && (
+            <section className="things" aria-labelledby="came-round">
+              <h3 className="group-head" id="came-round">
+                Routines
+              </h3>
+              {routines.map(({ id, name, words, marks, ticks }) => (
+                <button
+                  className="fact"
+                  type="button"
+                  key={id}
+                  onClick={() => onPick({ id, name })}
+                >
+                  <strong>{name}</strong>
+                  <Marks of={marks} ticks={ticks} />
+                  <span className="stands">{words}</span>
+                </button>
+              ))}
+            </section>
+          )}
         </>
       )}
     </Sheet>
@@ -268,9 +301,14 @@ function GoBy({
 }
 
 /** When, from left to right, and what it cost by its height. The words and the list say it too. */
-function Marks({ of }: { of: Mark[] }) {
+function Marks({ of, ticks }: { of: Mark[]; ticks: Tick[] }) {
   return (
     <span className="marks" aria-hidden="true">
+      {ticks.map(({ at, label }) => (
+        <span key={label} className="tick" style={{ insetInlineStart: `${at * 100}%` }}>
+          {label}
+        </span>
+      ))}
       {of.map(({ at, high }) => (
         <span
           key={at}

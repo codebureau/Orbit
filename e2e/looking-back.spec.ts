@@ -46,7 +46,9 @@ test('what things cost adds up, and a cost nobody gave can be filled in from the
   await page.getByRole('button', { name: 'Everything' }).click();
   await pick(page, 'Looking back');
   const liners = sheet(page).getByRole('button', { name: /^Drawer liners/ });
-  await expect(liners).toHaveText('Drawer liners700.00Twice. 1 with no cost given.');
+  await expect(liners).toHaveAccessibleName('Drawer liners 700.00 Twice. 1 with no cost given.');
+  await expect(liners).toContainText('Drawer liners700.00');
+  await expect(liners.locator('.tick')).toHaveCount(4);
   await expect(sheet(page)).toContainText(
     /things bought or done since .* have a cost, [\d.]+ in all/,
   );
@@ -81,8 +83,8 @@ test('what things cost adds up, and a cost nobody gave can be filled in from the
 
   // Back where they were, with it counted.
   await expect(topic).toHaveAttribute('aria-pressed', 'true');
-  await expect(sheet(page).getByRole('button', { name: /^Linings/ })).toHaveText(
-    'Linings1209.503 times, 2 things.',
+  await expect(sheet(page).getByRole('button', { name: /^Linings/ })).toHaveAccessibleName(
+    'Linings 1209.50 3 times, 2 things.',
   );
 });
 
@@ -159,4 +161,46 @@ test('a Supplier says how long it takes to deliver, and each order how long it t
   await expect(sheet(page).locator('.under').nth(1)).toContainText('took two weeks');
   expect(await sheet(page).evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);
   await page.screenshot({ path: info.outputPath('deliveries.png'), animations: 'disabled' });
+});
+
+test('a Routine says how regularly it is done, and leads to where that can be put right', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/');
+  const { households } = await (await page.request.get('/api/session')).json();
+  const home = `/api/households/${households[0].id}`;
+  const send = async (method: string, path: string, data: object) =>
+    expect((await page.request.fetch(`${home}${path}`, { method, data })).ok()).toBe(true);
+  const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+  const id = randomUUID();
+  await send('POST', '/routines', { id, name: 'Wipe the shelves', ago: 0 });
+  await send('PUT', `/routines/${id}/parts/${randomUUID()}`, {
+    version: randomUUID(),
+    name: null,
+    every: 10,
+    unit: 'day',
+    startsOn: day(35),
+    ago: 0,
+  });
+  for (const back of [35, 15]) {
+    const ago = back * 24 * 60 * 60;
+    await send('POST', `/routines/${id}/done`, { id: randomUUID(), on: day(back), ago });
+  }
+  await page.reload();
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await pick(page, 'Looking back');
+  const shelves = sheet(page).getByRole('button', { name: /^Wipe the shelves/ });
+  await expect(shelves).toContainText('Done twice, 2 not confirmed.');
+  await shelves.scrollIntoViewIfNeeded();
+  expect(await sheet(page).evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);
+  await page.screenshot({ path: info.outputPath('routines.png'), animations: 'disabled' });
+  await shelves.click();
+  await page.waitForTimeout(450);
+  await expect(sheet(page)).toContainText('Wipe the shelves so far');
+  await expect(sheet(page)).toContainText('Not confirmed');
+  await pick(page, 'Close');
+  // They have no Supplier or cost, so they are only among things.
+  await pick(page, 'Supplier');
+  await expect(sheet(page).getByRole('heading', { name: 'Routines' })).toHaveCount(0);
 });

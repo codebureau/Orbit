@@ -8,6 +8,7 @@ import type {
   PushState,
   Session,
 } from '../../shared/src/api.ts';
+import type { CameRound } from '../../shared/src/cameRound.ts';
 import type { Change, RoutineChange } from '../../shared/src/changes.ts';
 import type { History } from '../../shared/src/history.ts';
 import type { Bought } from '../../shared/src/lookingBack.ts';
@@ -118,6 +119,9 @@ export const getHistory = (asking: Asking, of: string | undefined, most: number)
 /** All that has been bought or done, and what it cost if anyone has said. */
 export const getBought = ({ personId, householdId }: Asking) =>
   call<Bought[]>(`/api/households/${householdId}/bought`, 'GET', undefined, personId);
+/** Every day each Routine came round, and whether anyone said it was done. */
+export const getCameRound = ({ personId, householdId }: Asking) =>
+  call<CameRound[]>(`/api/households/${householdId}/came-round`, 'GET', undefined, personId);
 
 const people = <T>(
   { personId, householdId }: Asking,
