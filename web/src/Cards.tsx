@@ -357,6 +357,7 @@ interface NeedingProps extends Common {
   known: Known;
   /** Something about the last order. */
   onFact: (orderId: string, fact: SaidFact) => void;
+  onRanOut: OnRanOut;
   onHeldUp: OnHeldUp;
   onWhyHeldUp: (why: string | null) => void;
   /** Someone here has just said it can't be ordered yet, so why is asked. */
@@ -379,6 +380,7 @@ export function NeedingCard({
   onGotIt,
   known,
   onFact,
+  onRanOut,
   onHeldUp,
   onWhyHeldUp,
   justHeldUp,
@@ -417,13 +419,14 @@ export function NeedingCard({
             fact: low.neededOn ? 'Needed by' : service ? 'It can wait' : 'It will last',
             known: low.neededOn
               ? dayName(low.neededOn, today)
-              : low.lastsDays === null
+              : low.lastsDays === null || item.ranOut
                 ? undefined
                 : sentence(duration(low.lastsDays)),
             ask: (done: (next?: string) => void) => (
               <LastsAsk
                 low={low}
                 service={service}
+                unsaid={item.ranOut !== undefined}
                 today={today}
                 onLasts={(days, on) => {
                   go(done);
@@ -518,6 +521,7 @@ export function NeedingCard({
           },
         ]
       : []),
+    ...ranOutAsk(item, today, onRanOut),
     ...heldUpAsks(item, today, onHeldUp, heldUpBy ? undefined : onWhyHeldUp),
     ...from.map((one) => ({
       ...one,
@@ -581,7 +585,15 @@ export function NeedingCard({
       lines={lines}
       justNow={justHeldUp}
       carryOn={asksWhy}
-      first={asksWhy ? 'why' : unsaid && low && low.lastsDays !== null ? 'lead' : lasts[0]?.id}
+      first={
+        asksWhy
+          ? 'why'
+          : unsaid && low && low.lastsDays !== null
+            ? 'lead'
+            : item.ranOut
+              ? undefined
+              : lasts[0]?.id
+      }
       hint={
         !before &&
         `${service ? 'Who it is with' : 'Where it is from'} and what it cost are asked once you say ${ordered}.`
@@ -592,17 +604,56 @@ export function NeedingCard({
   );
 }
 
+/** The id of what was said, to take it back. Null to say it now. */
+type OnRanOut = (taken: string | null) => void;
+
+/** That there is none left: one tap, and it can be taken back there. Nobody runs out of a service. */
+function ranOutAsk(
+  { kind, ranOut }: Pick<Item, 'kind' | 'ranOut'>,
+  today: string,
+  onRanOut: OnRanOut,
+): Asked[] {
+  if (kind === 'service') return [];
+  if (!ranOut) {
+    return [{ id: 'ranOut', fact: 'It has run out', offer: 'Say so', onGo: () => onRanOut(null) }];
+  }
+  return [
+    {
+      id: 'ranOut',
+      fact: 'It ran out',
+      known: sentence(dayName(ranOut.on, today)),
+      ask: (done) => (
+        <div className="row">
+          <button
+            className="chip"
+            type="button"
+            onClick={() => {
+              done();
+              onRanOut(ranOut.id);
+            }}
+          >
+            It hasn’t run out
+          </button>
+        </div>
+      ),
+    },
+  ];
+}
+
 const A_DAY = 0;
 
 /** Roughly how long it will last, or the very day it is needed. */
 function LastsAsk({
   low,
   service,
+  unsaid,
   today,
   onLasts,
 }: Pick<NeedingProps, 'today' | 'onLasts'> & {
   low: NonNullable<Item['low']>;
   service: boolean;
+  /** It has run out, so how long it was to last is no longer so. */
+  unsaid: boolean;
 }) {
   const [asking, setAsking] = useState(false);
   const { noticedOn, lastsDays, neededOn: day } = low;
@@ -635,7 +686,7 @@ function LastsAsk({
           label: day ? `Needed by ${dayName(day, today)}` : 'Needed by a certain day',
         },
       ]}
-      chosen={day ? A_DAY : lastsDays}
+      chosen={day ? A_DAY : unsaid ? undefined : lastsDays}
       onChoose={(days) => (days === A_DAY ? setAsking(true) : onLasts(days))}
     />
   );
@@ -762,6 +813,7 @@ export function OneOffCard({
 interface ComingProps extends Common {
   item: ComingItem;
   today: string;
+  onRanOut: OnRanOut;
   onExpected: (day: string) => void;
   onArrived: (daysAgo: number | null) => void;
   onNotOrdered: () => void;
@@ -797,6 +849,7 @@ export function ComingCard({
   item,
   today,
   onLead,
+  onRanOut,
   onExpected,
   onArrived,
   onNotOrdered,
@@ -854,6 +907,7 @@ export function ComingCard({
     day,
     ...factAsks(item.order, item.kind, known, onFact, onEmail),
     ...(service || !mayChange ? [] : [takes]),
+    ...ranOutAsk(item, today, onRanOut),
   ];
   const [question, next] = open || asking ? [] : toAsk(item, { fresh, mayChange, skipped });
   const nothing = () => {};

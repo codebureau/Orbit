@@ -1,7 +1,7 @@
 import type { Item } from './api.ts';
 import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
 import { fromWords, stop } from './past.ts';
-import { about, sentence } from './runningLow.ts';
+import { about, ranOutWords, sentence } from './runningLow.ts';
 
 /** How long after an order was expected the Daily summary asks, once, whether it has arrived. */
 const ASK_AFTER_DAYS = 2;
@@ -16,7 +16,9 @@ export interface Waiting {
   detail: string;
 }
 
-type Awaited = Pick<Item, 'low' | 'leadDays' | 'kind'> & { order: NonNullable<Item['order']> };
+type Awaited = Pick<Item, 'low' | 'leadDays' | 'kind' | 'ranOut'> & {
+  order: NonNullable<Item['order']>;
+};
 
 /** When it should come: the day given for it, or else from the Lead time. */
 export function expectedOn({ order, leadDays }: Pick<Awaited, 'order' | 'leadDays'>) {
@@ -31,10 +33,11 @@ export function onItsWay(item: Awaited, today: DateOnly): Waiting {
   const from = fromWords(order.supplier, kind);
   const ordered = `${service ? 'Booked' : 'Ordered'} ${dayName(order.orderedOn, today)}`;
   const did = stop(from ? `${ordered} ${from}` : ordered);
-  const neededBy = service || !low ? null : addDays(low.noticedOn, low.lastsDays);
+  const said = item.ranOut && `It ${ranOutWords(item.ranOut.on, today)}.`;
+  const neededBy = service || said || !low ? null : addDays(low.noticedOn, low.lastsDays);
   const ranOut = neededBy !== null && daysFrom(today, neededBy) < 0;
-  const join = (...parts: (string | false)[]) => parts.filter(Boolean).join(' ');
-  const gone = ranOut && 'It has probably run out.';
+  const join = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' ');
+  const gone = said || (ranOut && 'It has probably run out.');
   const expected = expectedOn(item);
   if (!expected) {
     return { late: false, headline: service ? 'booked' : 'on its way', detail: join(did, gone) };
@@ -46,7 +49,7 @@ export function onItsWay(item: Awaited, today: DateOnly): Waiting {
       expectedOn: expected,
       late: true,
       headline: service ? 'has it been done?' : 'has it arrived?',
-      detail: `It was ${was} ${day}.`,
+      detail: join(`It was ${was} ${day}.`, said),
     };
   }
   const first =

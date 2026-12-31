@@ -3,7 +3,7 @@ import type { Item } from '../../shared/src/api.ts';
 import { Choices } from './Choices.tsx';
 import { CountAsk, type Counting } from './counting.tsx';
 import { Note } from './Note.tsx';
-import { LEFT_LABEL, leftChoices } from './questions.ts';
+import { LEFT_LABEL, leftChoices, NONE_LEFT } from './questions.ts';
 import { Sheet } from './Sheet.tsx';
 import { Way } from './Way.tsx';
 
@@ -43,7 +43,7 @@ export function LeftAsk({ item, onSay }: { item: Item; onSay: (change: Left) => 
   return (
     <Choices
       label={LEFT_LABEL}
-      options={leftChoices(item.orderLasts)}
+      options={[...leftChoices(item.orderLasts), NONE_LEFT]}
       onChoose={(days) => onSay({ kind: 'left', checkId: crypto.randomUUID(), days })}
     />
   );

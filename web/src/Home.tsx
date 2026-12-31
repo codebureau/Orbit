@@ -622,7 +622,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   }
 
   function arrived(
-    { id: itemId, name, kind, order, low, supply, heldUp, assignedOnce }: ComingItem,
+    { id: itemId, name, kind, order, low, supply, heldUp, ranOut, assignedOnce }: ComingItem,
     daysAgo: number | null,
     once: boolean,
   ) {
@@ -641,6 +641,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             low,
             supply,
             heldUp,
+            ranOut,
             assignedOnce,
           }),
       },
@@ -788,6 +789,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       today={today}
       {...common(item)}
       onArrived={(daysAgo) => arrived(item, daysAgo, isOneOff(item))}
+      onRanOut={(taken) => ranOut(item, taken)}
       onExpected={(on) =>
         act({ kind: 'expected', itemId: item.id, orderId: item.order.id, on }, undefined, '')
       }
@@ -813,6 +815,32 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       }
     />
   );
+
+  /** There is none left, or there is after all. */
+  function ranOut({ id: itemId, name, supply, ranOut: was }: Item, taken: string | null) {
+    const takeBack = (about: string, back: Pick<Item, 'supply' | 'ranOut'>) => ({
+      kind: 'fix' as const,
+      fixId: crypto.randomUUID(),
+      about,
+      fix: { kind: 'notSo' as const, what: 'left' as const },
+      back,
+    });
+    if (taken) {
+      const change = takeBack(taken, { supply: null, ranOut: undefined });
+      return act(change, {
+        text: `${name}: hasn’t run out`,
+        undo: () => act({ kind: 'undoFix', fixId: change.fixId, about: taken }),
+      });
+    }
+    const checkId = crypto.randomUUID();
+    act(
+      { kind: 'left', itemId, checkId, days: 0 },
+      {
+        text: `Run out: ${name}`,
+        undo: () => act(takeBack(checkId, { supply, ranOut: was })),
+      },
+    );
+  }
 
   /** It can't be ordered until then, or can be after all. */
   function holdUp(item: Item, until: string | null, unsure?: true) {
@@ -842,7 +870,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   }
 
   function gotIt(item: NeedingItem) {
-    const { id: itemId, name, kind, low, supply, heldUp, assignedOnce, past = [] } = item;
+    const { id: itemId, name, kind, low, supply, heldUp, ranOut, assignedOnce, past = [] } = item;
     const text = kind === 'service' ? `Done: ${name}` : `Got ${name}`;
     const orderId = crypto.randomUUID();
     const among = !item.advice.soon ? 'later' : theirs(item) ? 'others' : 'mine';
@@ -851,7 +879,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     setGotLast({ itemId, orderId, among, next });
     if (low) {
       const lowId = low.id;
-      const back = { itemId, lowId, orderId, low, supply, heldUp, assignedOnce };
+      const back = { itemId, lowId, orderId, low, supply, heldUp, ranOut, assignedOnce };
       act(
         { kind: 'gotIt', itemId, lowId, orderId },
         { text, undo: () => act({ kind: 'undoGotIt', ...back }) },
@@ -867,7 +895,10 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
         orders: supply?.orders ?? 0,
         knew: past.map(({ id }) => id),
       },
-      { text, undo: () => act({ kind: 'undoGot', itemId, orderId, supply, heldUp, assignedOnce }) },
+      {
+        text,
+        undo: () => act({ kind: 'undoGot', itemId, orderId, supply, heldUp, ranOut, assignedOnce }),
+      },
     );
   }
 
@@ -948,6 +979,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
         onCount={(change) => act({ ...change, itemId: item.id })}
         known={knownFor(item)}
         onFact={(orderId, fact) => act({ kind: 'fact', itemId: item.id, orderId, ...fact })}
+        onRanOut={(taken) => ranOut(item, taken)}
         onHeldUp={(until, unsure) => holdUp(item, until, unsure)}
         onWhyHeldUp={(why) =>
           item.heldUp &&

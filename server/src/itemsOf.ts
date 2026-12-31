@@ -10,13 +10,14 @@ import {
 } from '../../shared/src/counting.ts';
 import { addDays, type DateOnly, daysFrom, todayIn } from '../../shared/src/dates.ts';
 import { OVER_AFTER_DAYS } from '../../shared/src/heldUp.ts';
-import { type Facts, latest, type Past } from '../../shared/src/past.ts';
+import { type Facts, latest, type Past, ranOutFirst } from '../../shared/src/past.ts';
 import type { Away } from '../../shared/src/routines.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { olderShop } from '../../shared/src/shops.ts';
 import { arrivedAbout, type SupplyEvent, supplyFrom } from '../../shared/src/supply.ts';
 import type { Db } from './db.ts';
 import { FINISHED } from './finished.ts';
+import { type RanOut, ranOutOf } from './ranOut.ts';
 import { awayOf, onceOf, partOf, portionOf, routinesOf } from './routinesOf.ts';
 import { type Home, SEEN, usedByOthers } from './seen.ts';
 import { seesAll, sharedAmong, sightOf } from './sight.ts';
@@ -70,10 +71,11 @@ export function itemsOf(
   const { id: householdId, viewer } = household;
   const sees = sightOf(db, householdId, viewer, now);
   const today = todayIn(household.timeZone, now);
-  const events = supplyEvents(db, householdId);
+  const ranOut = ranOutOf(db, householdId);
+  const events = supplyEvents(db, householdId, ranOut);
   const answered = pastAnswers(db, householdId);
   const takers = everyUse(db, household);
-  const facts = factsOf(db, householdId);
+  const facts = factsOf(db, householdId, ranOut);
   const held = heldUpNow(db, householdId);
   const { past, shops } = pastOrders(db, household, facts, answered);
   function supplyNow(id: string): Item['supply'] {
@@ -173,6 +175,7 @@ export function itemsOf(
                 ...(row.needed_on !== null && { neededOn: String(row.needed_on) }),
               },
         ...(held.has(id) && { heldUp: held.get(id) }),
+        ...(ranOut.before(id) && { ranOut: ranOut.before(id) }),
         order:
           row.order_id === null
             ? null
@@ -242,8 +245,12 @@ function heldUpNow(db: Db, householdId: string): Map<string, NonNullable<Item['h
   return held;
 }
 
-/** What has been said about each order. */
-export function factsOf(db: Db, householdId: string): Map<string, Facts> {
+/** What has been said about each order, and that it came too late if it had been said to have run out. */
+export function factsOf(
+  db: Db,
+  householdId: string,
+  ranOut = ranOutOf(db, householdId),
+): Map<string, Facts> {
   const facts = new Map<string, Facts>();
   for (const { order_id, what, value } of db
     .prepare(
@@ -252,6 +259,18 @@ export function factsOf(db: Db, householdId: string): Map<string, Facts> {
     )
     .all(householdId)) {
     facts.set(String(order_id), { ...facts.get(String(order_id)), [String(what)]: value });
+  }
+  for (const { id, item_id, arrived_on, arrived_at } of db
+    .prepare(
+      `SELECT item_order.id, item_id, arrived_on, arrived_at FROM item_order JOIN item ON item.id = item_id
+       WHERE household_id = ? AND undone_at IS NULL AND arrived_at IS NOT NULL AND got = 0`,
+    )
+    .all(householdId)) {
+    const known = facts.get(String(id));
+    const gone = ranOut.before(String(item_id), String(arrived_at));
+    if (!known?.timing && ranOutFirst(gone, arrived_on === null ? null : String(arrived_on))) {
+      facts.set(String(id), { ...known, timing: 'ranOut' });
+    }
   }
   return facts;
 }
@@ -439,7 +458,7 @@ function reallyAt(past: PastAnswers = [], at: string, timeZone: string) {
 }
 
 /** Everything recorded that says how much of each Item there was. */
-function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
+function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, SupplyEvent[]> {
   const zone = db.prepare('SELECT time_zone FROM household WHERE id = ?').get(householdId);
   const dayOf = (at: string): DateOnly => todayIn(String(zone?.time_zone), new Date(at));
   const events = new Map<string, SupplyEvent[]>();
@@ -459,7 +478,9 @@ function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
   )) {
     const [day, at] = [String(low.noticed_on), String(low.reported_at)];
     const got = String(low.got_at);
-    add(low.item_id, { day, at, kind: 'left', days: lastsDays(low), dealtWith: got });
+    if (!ranOut.isBeside(String(low.id))) {
+      add(low.item_id, { day, at, kind: 'left', days: lastsDays(low), dealtWith: got });
+    }
     if (low.by_order || low.not_got) continue;
     add(low.item_id, { day: dayOf(got), at: got, kind: 'got' });
   }
@@ -490,6 +511,7 @@ function supplyEvents(db: Db, householdId: string): Map<string, SupplyEvent[]> {
   for (const check of rows(
     'SELECT supply_check.* FROM supply_check JOIN item ON item.id = item_id WHERE undone_at IS NULL',
   )) {
+    if (ranOut.isBeside(String(check.id))) continue;
     const [day, at] = [String(check.said_on), String(check.said_at)];
     add(
       check.item_id,

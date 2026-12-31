@@ -144,14 +144,15 @@ export function nudge(item: Item, today: DateOnly, askedFor = false): Message | 
   const left = daysFrom(today, advice.actBy);
   // The summary that morning says so.
   if (item.heldUp?.until === today && left < 0) return undefined;
-  if (askedFor && left < 0) {
+  // Nobody needs telling it is the last day once it has run out, unless they asked to be.
+  if (askedFor && (left < 0 || item.ranOut)) {
     return {
       title: `${item.name}: ${advice.headline}`,
       body: advice.detail,
       ...canOrder(item, today),
     };
   }
-  if (left !== 0) return undefined;
+  if (left !== 0 || item.ranOut) return undefined;
   return {
     title: `Last day for ${item.name}`,
     body: `${sentence(advice.headline)}. ${advice.detail}`.trim(),
