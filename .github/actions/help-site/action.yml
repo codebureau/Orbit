@@ -1,0 +1,40 @@
+name: Make the help site
+description: Makes dist-site from what is checked out.
+inputs:
+  version:
+    description: What the page says it is for
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 26
+    - run: npm ci
+      shell: bash
+    - run: npx playwright install --with-deps chromium
+      shell: bash
+    # The font on an Android phone, as this machine's own is wider and moves things.
+    - run: |
+        sudo apt-get install -y --no-install-recommends fonts-roboto
+        mkdir -p ~/.config/fontconfig
+        cat > ~/.config/fontconfig/fonts.conf <<'XML'
+        <?xml version="1.0"?>
+        <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+        <fontconfig>
+          <match><test name="family"><string>system-ui</string></test>
+            <edit name="family" mode="prepend" binding="strong"><string>Roboto</string></edit></match>
+          <match><test name="family"><string>sans-serif</string></test>
+            <edit name="family" mode="prepend" binding="strong"><string>Roboto</string></edit></match>
+        </fontconfig>
+        XML
+        fc-cache -f
+        fc-match system-ui | grep Roboto
+      shell: bash
+    - run: npm run build
+      shell: bash
+    - run: npm run site -- ${VERSION:+"$VERSION"}
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
