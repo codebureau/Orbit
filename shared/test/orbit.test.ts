@@ -120,12 +120,12 @@ test('a Routine comes closer as its day does, and is home from when it is first 
   expect(ring(routine('2026-03-08'))).toEqual([1]);
   expect(ring(routine('2026-03-09'))).toEqual([2]);
   expect(ring(routine(today, { parts: [] }))).toEqual([2]);
-  // Among the Items, in order.
+  // After what needs someone, then by day.
   const mixed = orbit([item('Tea', low(5))], undefined, [
     routine('2026-03-03'),
     routine('2026-03-05'),
   ]);
-  expect(mixed.planets.map(({ name }) => name)).toEqual(['2026-03-03', 'Tea', '2026-03-05']);
+  expect(mixed.planets.map(({ name }) => name)).toEqual(['Tea', '2026-03-03', '2026-03-05']);
   expect(mixed.more).toBe(0);
 });
 
@@ -209,4 +209,18 @@ test('what a hidden Routine uses too is not a moon of the one that is shown', ()
     ).planets.find(({ id }) => id === 'wash')?.moons;
   expect(seen()).toHaveLength(1);
   expect(seen([wash, rinse])).toEqual([]);
+});
+
+test('each ring is in the same order as Cards, with what someone else is doing after yours', () => {
+  const items = [
+    item('late parcel', ordered('2026-02-27')),
+    item('today', low(3)),
+    item('overdue', low(1)),
+  ];
+  const names = (theirs?: string) =>
+    orbitOf({ items, routines: [] }, { today, minutes: 0 }, undefined, [], (one) => {
+      return one.name === theirs;
+    }).planets.map(({ name }) => name);
+  expect(names()).toEqual(['overdue', 'today', 'late parcel']);
+  expect(names('overdue')[0]).toBe('today');
 });

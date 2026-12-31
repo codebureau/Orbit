@@ -50,7 +50,9 @@ const PAGES: Page[] = [
       'The symbol says what something is, and its circle says how soon it needs someone.',
       'Pale with an outline is this week or so. Orange is now. Darker, with a ring inside, is past the day to act.',
       'A raised card needs you. One that is only an outline can wait, or someone else is doing it.',
-      'What needs you is first: what is done on set days, then the rest by the day to act, soonest at the top.',
+      'What needs you comes first: overdue at the top, then what is for now, then the soonest. So the darkest is always highest.',
+      'Within a day, something with a time of its own comes first, such as bins that are emptied about 10am.',
+      'Below that is what is on its way, by the day it should come, then what others are doing, then what is coming up.',
     ],
   },
   {

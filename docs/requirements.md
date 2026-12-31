@@ -287,6 +287,9 @@ a task.
   what's happening in a plain sentence: "Cat litter: order by Wednesday".
 - **What needs attention comes first.** The home screen is not a menu, and a calm screen is a good one.
   How much something needs someone shows in three gentle steps: soon, now and overdue. What can wait stays back.
+- **There is one order, and it can be explained.** Overdue is at the top, then what is for now, then the soonest
+  day to act. Within a day, something with a Cut-off or a reminder time of its own is first, by that time. Cards
+  and Orbit use the same order, and there is no setting for it.
 - **Two ways to see home.** Cards are the everyday view: what needs you, what's on its way, what's
   coming up. Orbit shows what needs someone, is On its way or comes round within a week circling home,
   closer as it becomes urgent. What needs nothing is left out and counted. Both offer the same actions.

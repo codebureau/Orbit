@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Item } from '../src/api.ts';
-import { howPressing } from '../src/pressing.ts';
+import { howPressing, inOrder } from '../src/pressing.ts';
 import type { Routine } from '../src/routines.ts';
 
 const today = '2026-03-02';
@@ -62,4 +62,60 @@ test('a Routine is for now from when it is brought up, and overdue the day after
   expect(howPressing(bins, at(0, '2026-03-03'))).toBe('now');
   expect(howPressing(bins, at(0, '2026-03-04'))).toBe('overdue');
   expect(howPressing({ ...bins, done: ['2026-03-03'] }, at(0, '2026-03-04'))).toBeUndefined();
+});
+
+const routine = (name: string, on: string, changes: Partial<Routine> = {}): Routine => ({
+  id: name,
+  name,
+  parts: [{ id: 'p', name: null, every: 4, unit: 'week', startsOn: on, until: null }],
+  remind: null,
+  cutOff: null,
+  done: [],
+  ...changes,
+});
+const names = (things: (Item | Routine)[], minutes?: number) =>
+  inOrder(things, at(minutes)).map(({ name }) => name);
+
+test('there is one order: overdue, now, then soonest, with Routines mixed in', () => {
+  const things = [
+    routine('Bins', today),
+    routine('Plants', '2026-03-01'),
+    item({ name: 'Tea', ...low(5) }),
+    item({ name: 'Foil', ...low(30) }),
+    item({ name: 'Soap', ...low(4) }),
+    item({ name: 'Twine', ...low(3) }),
+    item({ name: 'Cat litter', ...low(0) }),
+  ];
+  const order = ['Cat litter', 'Plants', 'Bins', 'Twine', 'Soap', 'Tea', 'Foil'];
+  expect(names(things)).toEqual(order);
+  // Whatever order they came in, except where two are the same.
+  expect(names(things.toReversed()).filter((name) => name !== 'Bins')).toEqual(
+    order.filter((name) => name !== 'Bins'),
+  );
+});
+
+test('within a day, what has a time of its own is first, by that time', () => {
+  const things = [
+    item({ name: 'Twine', ...low(3) }),
+    routine('No time', today),
+    routine('Whenever', today, { cutOff: 'never' }),
+    routine('At 7pm', today, { remind: { daysBefore: 0, at: '19:00' } }),
+    // When it stops mattering counts for more than when it was mentioned.
+    routine('By 10am', today, { cutOff: '10:00', remind: { daysBefore: 1, at: '20:00' } }),
+  ];
+  expect(names(things)).toEqual(['By 10am', 'At 7pm', 'Twine', 'No time', 'Whenever']);
+});
+
+test('one brought up the day before is for doing today, not tomorrow', () => {
+  const tomorrow = '2026-03-03';
+  const evening = { remind: { daysBefore: 1, at: '19:00' }, cutOff: '07:00' };
+  const things = [
+    item({ name: 'Soap', ...low(4) }),
+    routine('Early', tomorrow, { remind: { daysBefore: 1, at: null } }),
+    item({ name: 'Twine', ...low(3) }),
+    routine('Bins', tomorrow, evening),
+    // Its 7am is tomorrow's, so this ends first.
+    routine('By noon', today, { cutOff: '12:00' }),
+  ];
+  expect(names(things)).toEqual(['By noon', 'Bins', 'Twine', 'Early', 'Soap']);
 });

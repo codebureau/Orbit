@@ -74,6 +74,7 @@ Two things say it, on a card and in Orbit, so what matters can be picked out at 
 | Blue or grey | It needs nobody yet |
 
 - The day to act is its Act by date, or Needed by if it has no Lead time. The rule is `shared/src/pressing.ts`.
+- **The order follows it,** so the darkest is highest. Anywhere that lists what needs someone uses `inOrder`.
 - **Each step has a shape as well as a colour,** and the words on the card say it too.
 - **A raised card needs this Person. An outlined one doesn't:** it is On its way, coming up, for when there is time,
   or someone else is doing it. Its symbol still says how much it needs whoever that is.
