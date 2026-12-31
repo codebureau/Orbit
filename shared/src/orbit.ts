@@ -2,6 +2,7 @@ import type { Everything, Item } from './api.ts';
 import { type Clock, type DateOnly, daysFrom } from './dates.ts';
 import { expectedOn } from './onItsWay.ts';
 import { onlyFor } from './pairs.ts';
+import { rank } from './pressing.ts';
 import { dueNow, type Routine, upNext } from './routines.ts';
 import { attention, isOneOff, oneOffBy, runsOutOn } from './supply.ts';
 
@@ -64,8 +65,9 @@ function whereRoutine(routine: Routine, clock: Clock): { ring: Ring; day: DateOn
 }
 
 /**
- * What needs someone, is On its way or comes round soon, the most urgent first, placed so names don't
- * cover each other. `keep` is the one someone is looking at, which is shown whatever happens to it.
+ * What needs someone, is On its way or comes round soon, placed so names don't cover each other. On each
+ * ring they are in the same order as on Cards, with what is `theirs`, someone else's, after what needs you.
+ * `keep` is the one someone is looking at, which is shown whatever happens to it.
  * `everyRoutine` is all the Routines, if only some are to be shown: what a hidden one uses too is nobody's moon.
  */
 export function orbit(
@@ -73,6 +75,7 @@ export function orbit(
   clock: Clock,
   keep?: string,
   everyRoutine: Routine[] = routines,
+  theirs: (thing: Item | Routine) => boolean = () => false,
 ): {
   planets: Planet[];
   /** How many there was no room for. */
@@ -81,17 +84,20 @@ export function orbit(
   resting: number;
 } {
   const { today } = clock;
+  const order = (thing: Item | Routine, day: string) =>
+    theirs(thing) ? `3 ${day}` : rank(thing, clock, day);
   const known = (item: Item) => ({
     item,
     id: item.id,
     name: item.name,
     ring: ringOf(item, today),
-    day: when(item, today) ?? (item.order ? '9998' : '9999'),
+    order: order(item, when(item, today) ?? (item.order ? '9998' : '9999')),
     resting: !item.order && !attention(item, today),
     moons: [] as Item[],
   });
   const pairs = routines.map((routine) => {
-    const where = whereRoutine(routine, clock);
+    const { ring, day } = whereRoutine(routine, clock);
+    const where = { ring, order: order(routine, day) };
     const moons = onlyFor(routine, items, everyRoutine);
     // As close as whichever half comes first.
     const [first] = [where, ...moons.map(known)].sort(sooner);
@@ -100,7 +106,7 @@ export function orbit(
       id: routine.id,
       name: routine.name,
       ...where,
-      ...(first && { ring: first.ring, day: first.day }),
+      ...(first && { ring: first.ring, order: first.order }),
       resting: where.ring === 2 && moons.every((item) => known(item).resting),
       moons,
     };
@@ -138,7 +144,7 @@ export function orbit(
     for (const [index, place] of (best?.places ?? []).entries()) {
       const one = here[index];
       if (!one) continue;
-      const { day, resting, ...thing } = one;
+      const { order: _, resting, ...thing } = one;
       planets.push({ ...thing, ...place });
       taken.push(around(place, RINGS[ring].dot));
     }
@@ -151,8 +157,8 @@ export function orbit(
   };
 }
 
-const sooner = (a: { ring: Ring; day: string }, b: { ring: Ring; day: string }) =>
-  a.ring - b.ring || a.day.localeCompare(b.day);
+const sooner = (a: { ring: Ring; order: string }, b: { ring: Ring; order: string }) =>
+  a.ring - b.ring || a.order.localeCompare(b.order);
 
 /** Counting moons too. */
 const things = (all: { moons: Item[] }[]) =>

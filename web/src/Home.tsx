@@ -10,7 +10,7 @@ import { onItsWay } from '../../shared/src/onItsWay.ts';
 import { orbit, type Planet } from '../../shared/src/orbit.ts';
 import { clashes, comesRound, named, usedBy } from '../../shared/src/pairs.ts';
 import { type SaidFact, suppliers } from '../../shared/src/past.ts';
-import { howPressing } from '../../shared/src/pressing.ts';
+import { howPressing, inOrder } from '../../shared/src/pressing.ts';
 import {
   adviseRoutine,
   dueNow,
@@ -405,19 +405,19 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     );
   }
 
-  const needing = (items ?? [])
-    .flatMap((item): NeedingItem[] => {
-      const advice = attention(item, today);
-      return advice ? [{ ...item, advice }] : [];
-    })
-    .sort((a, b) => urgency(a.advice).localeCompare(urgency(b.advice)));
+  const needing = (items ?? []).flatMap((item): NeedingItem[] => {
+    const advice = attention(item, today);
+    return advice ? [{ ...item, advice }] : [];
+  });
   const soon = needing.filter((item) => item.advice.soon);
-  const later = needing.filter((item) => !item.advice.soon);
+  const later = inOrder(
+    needing.filter((item) => !item.advice.soon),
+    clock,
+  );
+  const pressing = inOrder([...due.map(({ routine }) => routine), ...soon], clock);
   /** What someone else has taken on waits apart, and isn't counted. */
-  const dueMine = due.filter(({ routine }) => !theirs(routine));
-  const dueTheirs = due.filter(({ routine }) => theirs(routine));
-  const soonMine = soon.filter((item) => !theirs(item));
-  const soonTheirs = soon.filter(theirs);
+  const mine = pressing.filter((thing) => !theirs(thing));
+  const others = pressing.filter(theirs);
   const whenever = (items ?? []).filter(isWhenever);
 
   const coming = (items ?? [])
@@ -835,7 +835,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     const text = kind === 'service' ? `Done: ${name}` : `Got ${name}`;
     const orderId = crypto.randomUUID();
     const among = !item.advice.soon ? 'later' : theirs(item) ? 'others' : 'mine';
-    const some = { mine: soonMine, others: soonTheirs, later }[among];
+    const some = { mine, others, later }[among];
     const next = some.slice(some.findIndex(({ id }) => id === itemId) + 1).map(({ id }) => id);
     setGotLast({ itemId, orderId, among, next });
     if (low) {
@@ -949,14 +949,14 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   }
   const askingGot = gotAsk();
   /** Asked where the card was, so what is around it stays where it is. */
-  function cardsOf(some: NeedingItem[], among: Among) {
+  function cardsOf(some: (NeedingItem | Routine)[], among: Among) {
     const at = some.findIndex(({ id }) => gotLast?.next.includes(id));
     const before = at < 0 ? some : some.slice(0, at);
     return (
       <>
-        {before.map(card)}
+        {before.map(either)}
         {gotLast?.among === among && askingGot}
-        {at >= 0 && some.slice(at).map(card)}
+        {at >= 0 && some.slice(at).map(either)}
       </>
     );
   }
@@ -1050,10 +1050,13 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
         clock,
         picked,
         routines,
+        (thing) => Boolean(theirs(thing)),
       )
     : { planets: [], more: 0, resting: 0 };
   const isPicked = ({ id, moons }: Planet) => [{ id }, ...moons].some((one) => one.id === picked);
-  const chosen = sky.planets.find(isPicked) ?? sky.planets[0];
+  const needsMe = ({ id, moons }: Planet) =>
+    [{ id }, ...moons].some((one) => mine.some(({ id }) => id === one.id));
+  const chosen = sky.planets.find(isPicked) ?? sky.planets.find(needsMe) ?? sky.planets[0];
   // Kept even if something more urgent turns up, so a card never changes under someone's thumb.
   if (circling && chosen && !isPicked(chosen)) setPicked(chosen.id);
   const together = chosen ? [chosen.id, ...chosen.moons.map(({ id }) => id)] : [];
@@ -1062,7 +1065,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     return {
       topics,
       count: of([...(items ?? []), ...routines]),
-      needing: of([...soonMine, ...dueMine.map(({ routine }) => routine)]),
+      needing: of(mine),
     };
   };
 
@@ -1162,6 +1165,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     />
   );
 
+  const either = (one: NeedingItem | Routine) => ('parts' in one ? cardOf(one.id) : card(one));
+
   /** The card of whatever is picked in the Orbit view. */
   function cardOf(id: string) {
     const item = items?.find((one) => one.id === id);
@@ -1197,8 +1202,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
 
   const seen = items?.find(({ id }) => id === seeing);
   if (seeing && !seen?.photo) setSeeing(undefined);
-  const needed = soonMine.length + dueMine.length;
-  const doing = [...dueTheirs.map(({ routine }) => routine), ...soonTheirs].map(theirs);
+  const needed = mine.length;
+  const doing = others.map(theirs);
   /** By name, if they are all one Person's. */
   const oneOther = doing.every((one) => one?.id === doing[0]?.id) ? doing[0]?.name : undefined;
   const quiet = needing.length + coming.length + due.length === 0;
@@ -1281,14 +1286,12 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             {needsYou(needed)}
           </h1>
           {connection}
-          {dueMine.map(routineCard)}
-          {cardsOf(soonMine, 'mine')}
+          {cardsOf(mine, 'mine')}
           {bought.length > 0 && <h2>On its way</h2>}
           {bought.map(comingCard)}
           {oneAsk(items)}
           {doing.length > 0 && <h2>{oneOther ? `${oneOther} is doing` : 'Others are doing'}</h2>}
-          {dueTheirs.map(routineCard)}
-          {cardsOf(soonTheirs, 'others')}
+          {cardsOf(others, 'others')}
           {booked.length > 0 && <h2>Booked</h2>}
           {booked.map(comingCard)}
           {later.length > 0 && <h2>Coming up</h2>}
@@ -1623,7 +1626,6 @@ function connectionWords(problem: NonNullable<View['problem']>, waiting: number)
 }
 
 const expected = ({ order, waiting }: ComingItem) => waiting.expectedOn ?? order.orderedOn;
-const urgency = (advice: Advice) => advice.actBy ?? advice.neededBy;
 
 function needsYou(count: number): string {
   if (count === 0) return 'Nothing needs you yet';
