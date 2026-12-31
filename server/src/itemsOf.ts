@@ -1,3 +1,4 @@
+import { readLasted } from '../../shared/src/answers.ts';
 import type { Everything, Item, Person } from '../../shared/src/api.ts';
 import {
   changesFrom,
@@ -132,6 +133,7 @@ export function itemsOf(
       const {
         kind = null,
         orderLasts = null,
+        lastedFrom,
         pack = null,
         packs = null,
         unit = null,
@@ -183,6 +185,7 @@ export function itemsOf(
         ...(soon && { soon }),
         ...(soonAsked && { soonAsked }),
         ...(leadKept && { leadKept }),
+        ...(lastedFrom && { lastedFrom }),
         ...(regular && { regular }),
         ...(oneOff && { oneOff }),
         ...(by && { by }),
@@ -403,7 +406,7 @@ function pastAnswers(db: Db, householdId: string): Map<string, PastAnswers> {
   for (const { item_id, question, value, set_at } of db
     .prepare(
       `SELECT past_answer.* FROM past_answer JOIN item ON item.id = item_id
-       WHERE household_id = ? AND removed_at IS NULL AND question IN ('orderLasts', 'kind', 'packs', 'holds')
+       WHERE household_id = ? AND removed_at IS NULL AND question IN ('orderLasts', 'lastedFrom', 'kind', 'packs', 'holds')
        ORDER BY set_at`,
     )
     .all(householdId)) {
@@ -418,13 +421,20 @@ function answersAt(
   past: PastAnswers = [],
   at: string,
 ): Pick<Item, 'orderLasts' | 'kind' | 'packs' | 'holds'> {
-  const then = past.filter(({ setAt }) => setAt <= at);
+  const then = Object.fromEntries(
+    past.filter(({ setAt }) => setAt <= at).map(({ question, value }) => [question, value]),
+  );
+  // Unlike the rest, said about what came before it: what seemed to be left over never was.
+  const really = past.findLast(({ question }) => question === 'lastedFrom');
+  const lasted = readLasted(really?.value);
+  const known = really && lasted && at < really.setAt && at.slice(0, 10) >= lasted.from;
   return {
     orderLasts: null,
     kind: null,
     packs: null,
     holds: null,
-    ...Object.fromEntries(then.map(({ question, value }) => [question, value])),
+    ...then,
+    ...(known && { orderLasts: lasted.days }),
   };
 }
 

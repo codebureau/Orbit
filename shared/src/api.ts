@@ -107,6 +107,8 @@ export interface Item {
   kind: 'buy' | 'service' | null;
   /** About how many days a usual order lasts, or passes between one service and the next. Like every answer below, null until someone says. */
   orderLasts: number | null;
+  /** How long those that have already come really lasted, if that was less than was said. See `readLasted`. */
+  lastedFrom?: string | null;
   /** What is bought, such as "15 kg bag", and how many at a time. */
   pack: string | null;
   packs: number | null;

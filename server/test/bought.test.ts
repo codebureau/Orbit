@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import type { Bought } from '../../shared/src/lookingBack.ts';
+import type { Item } from '../../shared/src/api.ts';
+import { daysFrom, todayIn } from '../../shared/src/dates.ts';
+import { type Bought, goBy, usuallyLasts } from '../../shared/src/lookingBack.ts';
+import { runsOutOn } from '../../shared/src/supply.ts';
 import { buildApp } from '../src/app.ts';
 import { type Db, openDb } from '../src/db.ts';
 import { createDeviceCode, redeemDeviceCode, setUp } from '../src/people.ts';
@@ -191,4 +194,67 @@ test('one that never came says nothing about how long the last one lasted', asyn
     ago: 0,
   });
   expect(await first()).toBeUndefined();
+});
+
+const runsOut = async (id: string) => {
+  const items: Item[] = await send('GET', '/items');
+  const it = items.find((one) => one.id === id);
+  return it && { days: daysFrom(todayIn(zone, clock), runsOutOn(it) ?? ''), it };
+};
+/** Each came so many days after the start, at midday, with nobody saying it ran low. */
+async function came(id: string, days: number[]) {
+  const start = new Date('2026-03-10T12:00:00+11:00');
+  for (const day of days) {
+    clock = new Date(start.getTime() + day * DAY * 1000);
+    const order = await ordered(id);
+    await send('PUT', `/orders/${order}/arrived`, { daysAgo: 0, ago: 0 });
+  }
+}
+const say = (id: string, question: string, value: string | number | null) =>
+  send('PUT', `/items/${id}/answers/${question}`, { value, ago: 0 });
+
+test('going by how long one really lasts moves when to order the next, and undoing it moves it back', async () => {
+  const tea = await item('Tea', { orderLasts: 49 });
+  await came(tea, [0, 35, 70, 105, 140]);
+  // Each seemed to leave 14 days over.
+  expect((await runsOut(tea))?.days).toBe(105);
+  const those = await bought();
+  const days = usuallyLasts(those) ?? 0;
+  expect(days).toBe(35);
+  const to = goBy(those, days, { orderLasts: 49, lastedFrom: null });
+  await say(tea, 'lastedFrom', to.lastedFrom);
+  await say(tea, 'orderLasts', to.orderLasts);
+  expect(await runsOut(tea)).toMatchObject({ days: 35, it: { lastedFrom: to.lastedFrom } });
+  await say(tea, 'lastedFrom', null);
+  await say(tea, 'orderLasts', 49);
+  expect((await runsOut(tea))?.days).toBe(105);
+
+  await say(tea, 'lastedFrom', to.lastedFrom);
+  await say(tea, 'orderLasts', 35);
+  // What is said later is only about what comes later.
+  clock = new Date(clock.getTime() + DAY * 1000);
+  await say(tea, 'orderLasts', 60);
+  expect((await runsOut(tea))?.days).toBe(59);
+  // By then 25 days of the last one are left.
+  await came(tea, [175]);
+  expect((await runsOut(tea))?.days).toBe(85);
+});
+
+test('a pack changed and put straight back is the same, and one that differs starts again', async () => {
+  const tea = await item('Tea', { pack: 'box' });
+  await came(tea, [0, 35, 70]);
+  const before = async () => (await bought()).filter((one) => one.before).length;
+  clock = new Date(clock.getTime() + 60_000);
+  await say(tea, 'pack', 'bag');
+  expect(await before()).toBe(3);
+  await say(tea, 'pack', 'box');
+  expect(await before()).toBe(0);
+});
+
+test('how much is left, said once the next has come, is about that one', async () => {
+  const tea = await item('Tea', { orderLasts: 14 });
+  await came(tea, [0, 14, 28, 42]);
+  clock = new Date(clock.getTime() + 3_600_000);
+  await send('POST', `/items/${tea}/supply`, { id: randomUUID(), days: 14, ago: 0 });
+  expect(usuallyLasts(await bought())).toBe(14);
 });

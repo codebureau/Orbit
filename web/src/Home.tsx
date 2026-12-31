@@ -1595,11 +1595,14 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             const item = items?.find((one) => one.id === id);
             // What a Routine uses is counted, and a service comes round when it is wanted.
             const says = item && item.kind !== 'service' && !inUse(item.uses ?? []);
-            return says && mayChangeIt(mayChange, item) ? item.orderLasts : undefined;
+            if (!says || !mayChangeIt(mayChange, item)) return undefined;
+            return { orderLasts: item.orderLasts, lastedFrom: item.lastedFrom ?? null };
           }}
-          onSet={(itemId, value) =>
-            store.do({ kind: 'answer', itemId, question: 'orderLasts', value })
-          }
+          onSet={(itemId, to) => {
+            const answer = { kind: 'answer' as const, itemId };
+            store.do({ ...answer, question: 'lastedFrom', value: to.lastedFrom });
+            store.do({ ...answer, question: 'orderLasts', value: to.orderLasts });
+          }}
           version={items}
           onSync={() => store.sync()}
           onClose={closeAbout}

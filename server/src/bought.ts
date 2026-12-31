@@ -22,7 +22,7 @@ function boughtIn(db: Db, household: Seen, now: Date): Bought[] {
     `(SELECT value FROM order_fact WHERE order_id = item_order.id AND what = '${what}')`;
   const answer = (question: string) =>
     `(SELECT value FROM item_answer WHERE item_id = item.id AND question = '${question}')`;
-  const { lasted, changedAt } = lastedIn(db, household);
+  const { lasted, isBefore } = lastedIn(db, household);
   return db
     .prepare(
       `SELECT item_order.*, ${about('price')} AS price, ${about('supplier')} AS supplier,
@@ -52,12 +52,12 @@ function boughtIn(db: Db, household: Seen, now: Date): Bought[] {
         supplier: said(row.supplier),
         ...(!service && lasted.has(String(row.id)) && { lasted: lasted.get(String(row.id)) }),
         ...(row.arrived_at !== null &&
-          String(row.arrived_at) < (changedAt.get(of.id) ?? '') && { before: true as const }),
+          isBefore(of.id, String(row.arrived_at)) && { before: true as const }),
       };
     });
 }
 
-/** How long each order lasted, and when what is bought last changed. */
+/** How long each order lasted, and which came before what is bought changed. */
 function lastedIn(db: Db, { id }: Seen) {
   const by = <T>(rows: { item: string; one: T }[]) => {
     const all = new Map<string, T[]>();
@@ -71,7 +71,7 @@ function lastedIn(db: Db, { id }: Seen) {
   const got = by(
     db
       .prepare(
-        `SELECT item_order.id, item_id, arrived_on FROM item_order JOIN item ON item.id = item_id
+        `SELECT item_order.id, item_id, arrived_on, arrived_at FROM item_order JOIN item ON item.id = item_id
          WHERE household_id = ? AND undone_at IS NULL AND arrived_at IS NOT NULL
          ORDER BY coalesce(arrived_on, arrived_about, substr(arrived_at, 1, 10)), arrived_at`,
       )
@@ -81,6 +81,7 @@ function lastedIn(db: Db, { id }: Seen) {
         one: {
           id: String(row.id),
           day: row.arrived_on === null ? null : String(row.arrived_on),
+          at: String(row.arrived_at),
         },
       })),
   );
@@ -88,34 +89,41 @@ function lastedIn(db: Db, { id }: Seen) {
     db
       .prepare(
         // A day it is Needed by isn't when it runs out.
-        `SELECT item_id, noticed_on AS day, lasts_days AS days FROM running_low
+        `SELECT item_id, noticed_on AS day, reported_at AS at, lasts_days AS days FROM running_low
            JOIN item ON item.id = item_id
            WHERE household_id = ?1 AND undone_at IS NULL AND needed_on IS NULL
-         UNION ALL SELECT item_id, said_on, days FROM supply_check JOIN item ON item.id = item_id
+         UNION ALL SELECT item_id, said_on, said_at, days FROM supply_check JOIN item ON item.id = item_id
            WHERE household_id = ?1 AND undone_at IS NULL AND halves IS NULL`,
       )
       .all(id)
       .map((row) => ({
         item: String(row.item_id),
-        one: { day: String(row.day), days: Number(row.days) },
+        one: { day: String(row.day), at: String(row.at), days: Number(row.days) },
       })),
   );
-  const changedAt = new Map(
+  const answers = by(
     db
       .prepare(
-        // Not when it was first said, as that is about what was bought all along.
-        `SELECT item_id, max(set_at) AS at FROM (
-           SELECT item_id, set_at, value,
-             lag(value) OVER (PARTITION BY item_id, question ORDER BY set_at) AS was
-           FROM past_answer JOIN item ON item.id = item_id
-           WHERE household_id = ? AND question IN ('pack', 'packs', 'holds'))
-         WHERE was IS NOT NULL AND value IS NOT was GROUP BY item_id`,
+        `SELECT item_id, question, set_at, value FROM past_answer JOIN item ON item.id = item_id
+         WHERE household_id = ? AND question IN ('pack', 'packs', 'holds') ORDER BY set_at`,
       )
       .all(id)
-      .map((row) => [String(row.item_id), String(row.at)]),
+      .map(({ item_id, question, set_at, value }) => ({
+        item: String(item_id),
+        one: { question, setAt: String(set_at), value },
+      })),
   );
+  /** Whether what was bought then was different. If nobody had said, it was as they say now. */
+  const isBefore = (item: string, at: string) => {
+    const all = answers.get(item) ?? [];
+    return ['pack', 'packs', 'holds'].some((question) => {
+      const own = all.filter((one) => one.question === question);
+      const [then, now] = [own.findLast(({ setAt }) => setAt <= at)?.value, own.at(-1)?.value];
+      return then != null && now != null && then !== now;
+    });
+  };
   const lasted = new Map(
     [...got].flatMap(([item, those]) => [...lastedEach(those, said.get(item) ?? [])]),
   );
-  return { lasted, changedAt };
+  return { lasted, isBefore };
 }

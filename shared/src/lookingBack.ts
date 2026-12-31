@@ -175,9 +175,11 @@ function marksOf(those: Bought[], from: DateOnly, today: DateOnly, by: SpentBy):
     .sort((a, b) => a.at - b.at);
 }
 
-/** In days, but no closer than anyone would say it: whole weeks from two, and whole months from ten weeks. */
+/** In days, but no closer than anyone would say it: whole weeks from four, and whole months from three. */
 function rounded(days: number): number {
-  const size = days < 14 ? 1 : days < 70 ? 7 : 30;
+  // Already how someone would say it, such as two months.
+  if (Math.round(days) % 30 === 0) return Math.max(1, Math.round(days));
+  const size = days < 28 ? 1 : days < 91 ? 7 : 30;
   return Math.max(1, Math.round(days / size) * size);
 }
 /** "10 days", "nine weeks", "four months". */
@@ -209,7 +211,7 @@ function oftenWords(those: Bought[]): string {
 function lastsWords({ days, set }: Lasts): string {
   if (!set || !days) return '';
   if (!isOff(days, set)) return `Lasts about the ${duration(set).replace(/^a /, '')} it is set to.`;
-  return `Lasts about ${duration(days)}, but is set to ${duration(set)}.`;
+  return `Lasts about ${roughly(days)}, but is set to ${duration(set)}.`;
 }
 
 /** What one cost last, next to the first time in all this. */
@@ -227,28 +229,56 @@ function costWords(those: Bought[]): string {
 /** Someone saying how long there was left, sooner than this before it ran out, knew it was near. */
 const NEAR_DAYS = 30;
 
+interface Came {
+  id: string;
+  /** Null if nobody was sure. */
+  day: DateOnly | null;
+  /** When it was recorded, which settles the order within a day. */
+  at: string;
+}
+interface SaidLeft {
+  day: DateOnly;
+  at: string;
+  days: number;
+}
+const after = (one: { day: DateOnly; at: string }, other: { day: DateOnly; at: string }) =>
+  one.day > other.day || (one.day === other.day && one.at > other.at);
+
 /**
  * How long each lasted, going by when it was used up: when someone said it would be, or else when the next
  * one came. What was left of one is used before the next, so buying early doesn't make it look shorter.
  */
 export function lastedEach(
-  /** In the order they came. No day if nobody was sure. */
-  got: { id: string; day: DateOnly | null }[],
-  said: { day: DateOnly; days: number }[],
+  /** In the order they came. */
+  got: Came[],
+  said: SaidLeft[],
 ): Map<string, number> {
   const lasted = new Map<string, number>();
-  const near = said
-    .filter(({ days }) => days <= NEAR_DAYS)
-    .sort((a, b) => a.day.localeCompare(b.day));
+  const words = [...said].sort((a, b) => (after(a, b) ? 1 : -1));
+  // What came together, the same day or the next, was used together.
+  const groups: { day: DateOnly | null; at: string; ids: string[] }[] = [];
+  for (const { id, day, at } of got) {
+    const last = groups.at(-1);
+    if (last?.day && day && daysFrom(last.day, day) <= 1) {
+      last.ids.push(id);
+    } else groups.push({ day, at, ids: [id] });
+  }
   let usedUp: DateOnly = '';
-  got.forEach(({ id, day }, at) => {
-    const next = got[at + 1];
+  groups.forEach(({ day, at, ids }, n) => {
+    const next = groups[n + 1];
     if (!day || next?.day === null) return;
-    const last = near.findLast((one) => one.day > day && (!next?.day || one.day <= next.day));
+    const last = words.findLast(
+      (one) =>
+        after(one, { day, at }) &&
+        !(next?.day && after(one, { day: next.day, at: next.at })) &&
+        one.days <= NEAR_DAYS &&
+        // Soon after it came, how much is left is a guess from how long it usually lasts.
+        daysFrom(day, one.day) >= one.days,
+    );
     const until = last ? addDays(last.day, last.days) : next?.day;
     if (!until) return;
     const from = usedUp > day ? usedUp : day;
-    lasted.set(id, Math.max(0, daysFrom(from, until)));
+    for (const id of ids) lasted.set(id, Math.max(0, daysFrom(from, until)) / ids.length);
     // The latest word on it, even if that is sooner than was thought before.
     usedUp = until;
   });
@@ -259,16 +289,40 @@ export function lastedEach(
 const ENOUGH = 3;
 /** Longer ago says less about now. */
 const LATEST = 6;
+/** So many times the middle one, something else happened: a holiday, or it couldn't be ordered. */
+const ODD = 2;
 
-/** About how long one lasts, as it could be set to. Undefined until there is enough to go by. */
+/** How many days one lasts, on average. Undefined until there is enough to go by. */
 export function usuallyLasts(those: Bought[]): number | undefined {
   const known = [...those]
     .sort((a, b) => b.day.localeCompare(a.day))
     .flatMap(({ lasted, before }) => (lasted === undefined || before ? [] : [lasted]))
-    .slice(0, LATEST);
-  if (known.length < ENOUGH) return undefined;
-  const mean = known.reduce((all, days) => all + days, 0) / known.length;
-  return Math.min(LONGEST_ORDER_DAYS, rounded(mean));
+    .slice(0, LATEST)
+    .sort((a, b) => a - b);
+  const middle = known[Math.floor((known.length - 1) / 2)] ?? 0;
+  const usual = known.filter((days) => days <= middle * ODD);
+  if (usual.length < ENOUGH) return undefined;
+  // Never rounded up, as each time a little would seem to be left that isn't.
+  const mean = usual.reduce((all, days) => all + days, 0) / usual.length;
+  return Math.min(LONGEST_ORDER_DAYS, Math.max(1, Math.floor(mean)));
+}
+
+/** What to record to go by that. If it is less than was said, what seemed to be left over never was. */
+export function goBy(those: Bought[], days: number, now: GoingBy): GoingBy {
+  const first = those
+    .filter(({ before }) => !before)
+    .map(({ day }) => day)
+    .sort()[0];
+  const less = first && now.orderLasts !== null && days < now.orderLasts;
+  return {
+    orderLasts: days,
+    // A day early, as days here begin before or after the server's.
+    lastedFrom: less ? `${addDays(first, -1)} ${days}` : now.lastedFrom,
+  };
+}
+export interface GoingBy {
+  orderLasts: number | null;
+  lastedFrom: string | null;
 }
 
 /** Whether that is far enough from what it is set to for anyone to mind. */

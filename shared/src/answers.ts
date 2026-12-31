@@ -13,6 +13,7 @@ export type Answers = Required<
     Item,
     | 'kind'
     | 'orderLasts'
+    | 'lastedFrom'
     | 'pack'
     | 'packs'
     | 'unit'
@@ -35,6 +36,7 @@ export type Question = keyof Answers;
 const QUESTIONS = [
   'kind',
   'orderLasts',
+  'lastedFrom',
   'pack',
   'packs',
   'unit',
@@ -64,6 +66,14 @@ export const MOST_SOON_DAYS = 60;
 export const PACK_LENGTH = 40;
 export const UNIT_LENGTH = 20;
 
+/** "2026-03-01 35": each that has come since that day really lasted about so long. Undefined if it isn't one. */
+export function readLasted(value: unknown): { from: string; days: number } | undefined {
+  const [from = '', count = '', ...more] = typeof value === 'string' ? value.split(' ') : [];
+  if (!isDate(from) || !/^[1-9]\d{0,2}$/.test(count) || more.length > 0) return undefined;
+  const days = Number(count);
+  return days <= LONGEST_ORDER_DAYS ? { from, days } : undefined;
+}
+
 const whole = (value: unknown, most: number) =>
   Number.isInteger(value) && Number(value) >= 1 && Number(value) <= most;
 
@@ -73,6 +83,7 @@ export function checkAnswer(question: string, value: unknown): string | number |
   if (question === 'orderLasts') {
     return whole(value, LONGEST_ORDER_DAYS) ? Number(value) : undefined;
   }
+  if (question === 'lastedFrom') return readLasted(value) ? String(value) : undefined;
   if (question === 'kind') return value === 'buy' || value === 'service' ? value : undefined;
   if (question === 'oneOff') return value === 1 ? value : undefined;
   if (question === 'by') return value === 'any' || isDate(value) ? String(value) : undefined;

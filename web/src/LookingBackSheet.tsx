@@ -1,7 +1,9 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { dayName } from '../../shared/src/dates.ts';
 import {
   type Bought,
+  type GoingBy,
+  goBy,
   isOff,
   type Mark,
   partWords,
@@ -25,6 +27,8 @@ export interface Looking {
   span: Span;
   /** The part that is open. */
   open?: string;
+  /** What was last changed here, and what it was. */
+  set?: { id: string; to: GoingBy; was: GoingBy };
 }
 export const LOOKING: Looking = { by: 'thing', span: 12 };
 
@@ -49,8 +53,8 @@ interface Props {
   /** To what has happened to it, where a cost can be said or put right. */
   onPick: (of: Bought['of']) => void;
   /** How long one is set to last. Undefined where nobody says that, or it can't be changed here. */
-  setTo: (id: string) => number | null | undefined;
-  onSet: (id: string, days: number | null) => void;
+  setTo: (id: string) => GoingBy | undefined;
+  onSet: (id: string, to: GoingBy) => void;
   /** Changes when what is recorded may have, so this is looked up again. */
   version: unknown;
   onSync: () => Promise<void>;
@@ -85,10 +89,18 @@ export function LookingBackSheet({
   useEffect(() => {
     look();
   }, [look, version]);
-  /** What was just set here, and what it was. */
-  const [was, setWas] = useState<{ id: string; days: number | null }>();
 
   const stay = useStay();
+  /** All that is known of each thing, however far back is looked at. */
+  const each = useMemo(() => {
+    const things = new Map<string, Bought[]>();
+    for (const one of bought ?? []) {
+      const those = things.get(one.of.id);
+      if (those) those.push(one);
+      else things.set(one.of.id, [one]);
+    }
+    return things;
+  }, [bought]);
   const { by, span, open } = looking;
   const all = bought && spent(bought, { by, span, today, topicFor });
   const words = all && spentWords(all);
@@ -111,13 +123,13 @@ export function LookingBackSheet({
                 label="How far back?"
                 options={SPANS}
                 chosen={span}
-                onChoose={(value) => onLook({ by, span: value })}
+                onChoose={(value) => onLook({ ...looking, span: value, open: undefined })}
               />
               <Choices
                 label="By what?"
                 options={BY}
                 chosen={by}
-                onChoose={(value) => onLook({ by: value, span })}
+                onChoose={(value) => onLook({ ...looking, by: value, open: undefined })}
               />
             </div>
           )}
@@ -126,13 +138,9 @@ export function LookingBackSheet({
           </p>
           <div className="things">
             {all.groups.map((group) => {
-              const lasts =
-                by === 'thing'
-                  ? {
-                      days: usuallyLasts(bought.filter(({ of }) => of.id === group.key)),
-                      set: setTo(group.key),
-                    }
-                  : {};
+              const set = by === 'thing' ? setTo(group.key) : undefined;
+              const those = (set && each.get(group.key)) || [];
+              const lasts = { days: usuallyLasts(those), set: set?.orderLasts };
               const { amount, detail } = partWords(group, by, lasts);
               const isOpen = open === group.key;
               return (
@@ -143,7 +151,7 @@ export function LookingBackSheet({
                     aria-expanded={isOpen}
                     onClick={({ currentTarget }) => {
                       stay(currentTarget);
-                      onLook({ by, span, open: isOpen ? undefined : group.key });
+                      onLook({ ...looking, open: isOpen ? undefined : group.key });
                     }}
                   >
                     <strong>{group.name}</strong>
@@ -160,13 +168,22 @@ export function LookingBackSheet({
                     )}
                     <span className="stands">{detail}</span>
                   </button>
-                  {isOpen && by === 'thing' && (
+                  {isOpen && set && (
                     <GoBy
                       {...lasts}
-                      was={was?.id === group.key ? was : undefined}
-                      onSet={(days, before) => {
-                        setWas(before === undefined ? undefined : { id: group.key, days: before });
-                        onSet(group.key, days);
+                      canUndo={
+                        looking.set?.id === group.key &&
+                        looking.set.to.orderLasts === set.orderLasts &&
+                        looking.set.to.lastedFrom === set.lastedFrom
+                      }
+                      onGo={(days) => {
+                        const to = goBy(those, days, set);
+                        onLook({ ...looking, set: { id: group.key, to, was: set } });
+                        onSet(group.key, to);
+                      }}
+                      onUndo={() => {
+                        if (looking.set) onSet(group.key, looking.set.was);
+                        onLook({ ...looking, set: undefined });
                       }}
                     />
                   )}
@@ -186,7 +203,9 @@ export function LookingBackSheet({
                           {[
                             by !== 'thing' && sentence(dayName(day, today)),
                             by !== 'supplier' && supplier && supplierName(supplier),
-                            by === 'thing' && lasted && `lasted about ${roughly(lasted)}`,
+                            by === 'thing' &&
+                              lasted !== undefined &&
+                              `lasted about ${roughly(lasted)}`,
                           ]
                             .filter(Boolean)
                             .join(', ')}
@@ -207,20 +226,22 @@ export function LookingBackSheet({
 function GoBy({
   days,
   set,
-  was,
-  onSet,
+  canUndo,
+  onGo,
+  onUndo,
 }: {
   days?: number;
   set?: number | null;
-  was?: { days: number | null };
-  /** With what it was, unless it is going back to that. */
-  onSet: (days: number | null, was?: number | null) => void;
+  /** It was just changed here, and nobody has changed it since. */
+  canUndo: boolean;
+  onGo: (days: number) => void;
+  onUndo: () => void;
 }) {
-  if (was && set) {
+  if (canUndo && set) {
     return (
       <div className="asked" role="status">
         <p>Orbit now goes by {duration(set)}.</p>
-        <button className="chip" type="button" onClick={() => onSet(was.days)}>
+        <button className="chip" type="button" onClick={onUndo}>
           Undo
         </button>
       </div>
@@ -232,9 +253,9 @@ function GoBy({
       <p>
         {set
           ? 'Use how long it really lasts to work out when to order?'
-          : `One lasts about ${duration(days)}. Use that to work out when to order?`}
+          : `One lasts about ${roughly(days)}. Use that to work out when to order?`}
       </p>
-      <button className="chip" type="button" onClick={() => onSet(days, set)}>
+      <button className="chip" type="button" onClick={() => onGo(days)}>
         Go by {duration(days)}
       </button>
     </div>
