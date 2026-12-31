@@ -315,8 +315,13 @@ a task.
   can also be set up fully at any time, through guided steps that ask one thing at a time in plain
   words, show everything that can be said, known or not, so nobody has to go through the rest to reach it, show what the answers
   will mean ("you'll be told to order about 3 March"), and can be left half-finished. Never one long form.
-- **Roomy, or Compact for going through many.** Everything and What has happened can each take less space,
-  one switch for both, remembered on that device. Compact is still plain sentences, never a grid. In
+- **What can wait is a line until it is tapped:** its symbol, its name and where it stands. What needs someone is
+  a whole card, and so is what asks something.
+- **Each Standing but what needs you can be closed** by tapping its heading, which then says how many there are.
+  It stays that way on that device. The heading also says if anything in it asks something, and there is no setting for it.
+- **Roomy, or Compact for going through many.** Home, Everything and What has happened can each take less space,
+  one choice for all of them, in Settings too, remembered on that device. On home, what needs you is then also a
+  line, and keeps its main button. Compact is still plain sentences, never a grid. In
   it, closing one thing goes back to its place in the list.
 - **Running low comes first, Add is beside it.** Reporting something low is the quickest and commonest
   thing to do. Add is for anything else to keep track of.

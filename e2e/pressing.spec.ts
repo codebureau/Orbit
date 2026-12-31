@@ -42,7 +42,7 @@ test('what needs someone looks it, more as its day comes and goes', async ({ pag
     await expect(badge(page, 'Matches')).toHaveClass('badge soon');
     await expect(badge(page, 'Beeswax')).toHaveClass('badge');
     await expect(card(page, 'Matches')).toHaveClass('card');
-    await expect(card(page, 'Beeswax')).toHaveClass('card waits');
+    await expect(card(page, 'Beeswax')).toHaveClass('card waits line');
     const looks = await page
       .locator('.badge')
       .evaluateAll((all) => all.map((one) => getComputedStyle(one).backgroundColor));

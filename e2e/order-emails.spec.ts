@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { unfold } from './facts.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ viewport: { width: 320, height: 720 } });
@@ -70,10 +71,12 @@ test('a pasted order email is checked, then recorded in one go, and can be undon
   await expect(page.getByText('Ordered: Lamp wicks')).toBeVisible();
   const oil = card(page, 'Lamp wicks');
   await expect(oil).toContainText('should arrive');
+  await unfold(oil);
   await expect(oil).toContainText('from Example Lamps');
   await expect(oil).not.toContainText('Ordered today');
   await page.waitForLoadState('networkidle');
   await page.reload();
+  await unfold(oil);
   await expect(oil).toContainText('from Example Lamps');
   await expect(oil).not.toContainText('Ordered today');
   await page.screenshot({ path: info.outputPath('card.png'), animations: 'disabled' });

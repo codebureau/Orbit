@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { unfold } from './facts.ts';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block', viewport: { width: 320, height: 720 } });
@@ -32,12 +33,14 @@ test('something to do once waits until there is time, then goes once it is done'
   await door.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('whenever.png'), animations: 'disabled' });
   await wait(page);
+  await unfold(door);
   await door.getByRole('button', { name: 'Done' }).click();
   await expect(door).toHaveCount(0);
   await wait(page);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(door).toBeVisible();
   await wait(page);
+  await unfold(door);
   await door.getByRole('button', { name: 'Done' }).click();
   await expect(door).toHaveCount(0);
   // Not kept only on this phone.
@@ -56,6 +59,7 @@ test('one with a day comes up in time, and can be booked first', async ({ page }
   await expect(fence).toContainText('do it by');
   await expect(fence.getByRole('button', { name: 'Booked' })).toHaveCount(0);
   await wait(page);
+  await unfold(fence);
   await fence.getByRole('button', { name: 'Change: ' }).click();
   await wait(page);
   await fence.getByRole('button', { name: /^Book it ahead/ }).click();
@@ -98,6 +102,7 @@ test('it can be done with no connection, and naming it as running low opens it i
   await pick(page, 'Close');
   await context.setOffline(true);
   await wait(page);
+  await unfold(door);
   await door.getByRole('button', { name: 'Done' }).click();
   await expect(door).toHaveCount(0);
   const sent = page.waitForResponse((reply) => reply.url().endsWith('/got'));

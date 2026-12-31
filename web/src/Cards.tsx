@@ -33,6 +33,7 @@ import { OnceAsk } from './OnceAsk.tsx';
 import { ByAsk } from './OneOff.tsx';
 import { FromAsk, factAsks, type Known, PriceAsk } from './OrderFacts.tsx';
 import { DUE_LABEL, LASTS, LEFT_LABEL, leadQuestion, leftChoices } from './questions.ts';
+import { useFold } from './Standing.tsx';
 import { Cue } from './Types.tsx';
 import { Way, WayOut } from './Way.tsx';
 
@@ -54,6 +55,10 @@ interface CardProps {
   open: boolean;
   /** Asking something without being opened. */
   asking?: boolean;
+  /** Someone here has just dealt with it, so it isn't a line until they say so. */
+  justNow?: boolean;
+  /** As a line it still has its main button, though it isn't this Person it needs. */
+  late?: boolean;
   /** Something about it is still only on this phone. */
   unsent: boolean;
   onToggle: () => void;
@@ -78,9 +83,12 @@ function Top({
   pressing,
   children,
   onEdit,
+  onFold,
 }: Pick<CardProps, 'type' | 'name' | 'photo' | 'whose' | 'pressing' | 'onEdit'> & {
   mayChange: boolean;
   children: ReactNode;
+  /** Makes it a line again. */
+  onFold?: () => void;
 }) {
   return (
     <header>
@@ -105,14 +113,71 @@ function Top({
             <Glyph of="edit" />
           </button>
         )}
+        {onFold && (
+          <button
+            className="icon fold"
+            type="button"
+            aria-label={`Show less: ${name}`}
+            aria-expanded
+            onClick={onFold}
+          >
+            <Glyph of="open" />
+          </button>
+        )}
       </div>
     </header>
   );
 }
 
+/** The same as `Top`, and nothing more until it is tapped. */
+function Line({
+  type,
+  name,
+  headline,
+  whose,
+  pressing,
+  unsent,
+  acts,
+  onFold,
+}: Pick<CardProps, 'type' | 'name' | 'headline' | 'whose' | 'pressing' | 'unsent'> & {
+  /** Its button says there is more to do, and leaves no room for an arrow. */
+  acts: boolean;
+  onFold: () => void;
+}) {
+  const stands = [headline, whose, unsent && 'Not sent yet'].filter(Boolean).join(' · ');
+  return (
+    <h3>
+      <button
+        className="fold"
+        type="button"
+        aria-label={stands ? `${name}: ${stands}` : name}
+        aria-expanded={false}
+        onClick={onFold}
+      >
+        <span className={pressing ? `badge ${pressing}` : 'badge'}>
+          <Glyph of={type} />
+        </span>
+        <span className="says">
+          {name}
+          {stands && <span className="unseen">: </span>}
+          {stands && (
+            <span className="where">
+              {headline}
+              {headline && whose && ' · '}
+              {whose && <span className="whose">{whose}</span>}
+              {unsent && ' · Not sent yet'}
+            </span>
+          )}
+        </span>
+        {!acts && <Glyph of="open" />}
+      </button>
+    </h3>
+  );
+}
+
 /**
  * One Item. `questions` sit above the buttons, and `lines` below them once it is opened: all that can be said
- * from here. The likely next action comes first in `actions`.
+ * from here. `main` is the likely next action, and `actions` the others.
  */
 function Card({
   id,
@@ -122,6 +187,7 @@ function Card({
   first,
   carryOn,
   hint,
+  main,
   actions,
   last,
   setUp = false,
@@ -137,7 +203,8 @@ function Card({
   carryOn?: boolean;
   /** What else can be said, but not yet. */
   hint?: ReactNode;
-  actions: ReactNode;
+  main: ReactNode;
+  actions?: ReactNode;
   /** Apart from the rest, at the end. */
   last?: ReactNode;
   /** All it asks when opened is how it is set up, so there is nothing there for some people. */
@@ -154,6 +221,8 @@ function Card({
     noted,
     open,
     asking = false,
+    justNow = false,
+    late = false,
     unsent,
     whose,
     who,
@@ -170,6 +239,38 @@ function Card({
     if (grown) element.current?.scrollIntoView({ block: 'center' });
   }, [grown]);
 
+  const { folded, onFold } = useFold(id, open || (justNow && asking), justNow);
+  /** Someone has just tapped it, so carry on from the button that takes its place. */
+  const turned = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only once it has turned into the other
+  useEffect(() => {
+    if (!turned.current) return;
+    turned.current = false;
+    element.current?.querySelector<HTMLElement>('.fold')?.focus({ preventScroll: true });
+    element.current?.scrollIntoView({ block: 'nearest' });
+  }, [folded]);
+  const fold =
+    onFold &&
+    (() => {
+      turned.current = true;
+      onFold();
+    });
+
+  if (folded && fold) {
+    const acts = (pressing !== undefined && !theirs) || late;
+    return (
+      <section
+        ref={element}
+        className={pressing && !theirs ? 'card line' : 'card waits line'}
+        aria-label={name}
+        style={{ viewTransitionName: `item-${id}` }}
+      >
+        <Line {...{ type, name, headline, whose, pressing, unsent, acts }} onFold={fold} />
+        {acts && main}
+        {last}
+      </section>
+    );
+  }
   return (
     <section
       ref={element}
@@ -185,6 +286,7 @@ function Card({
         whose={whose}
         pressing={pressing}
         onEdit={onEdit}
+        onFold={fold}
       >
         {headline ? `${name}: ${headline}` : name}
       </Top>
@@ -215,6 +317,7 @@ function Card({
       )}
       {open && hint && <p>{hint}</p>}
       <div className="row">
+        {main}
         {actions}
         {(mayChange || !setUp) && (
           <button
@@ -421,6 +524,27 @@ export function NeedingCard({
       ...(one.id !== 'link' && { fact: `Last ${one.fact.toLowerCase()}` }),
     })),
   ];
+  const order = (
+    <button
+      // With no hurry, nothing is solid.
+      className={isHeldUp ? 'chip' : 'primary'}
+      type="button"
+      aria-label={`${ordered}: ${item.name}`}
+      onClick={onOrdered}
+    >
+      {ordered}
+    </button>
+  );
+  const got = (
+    <button
+      className={local && !isHeldUp ? 'primary' : 'chip'}
+      type="button"
+      aria-label={`${gotIt}: ${item.name}`}
+      onClick={onGotIt}
+    >
+      {gotIt}
+    </button>
+  );
   return (
     <Card
       mayChange={mayChange}
@@ -455,35 +579,15 @@ export function NeedingCard({
         </>
       }
       lines={lines}
+      justNow={justHeldUp}
       carryOn={asksWhy}
       first={asksWhy ? 'why' : unsaid && low && low.lastsDays !== null ? 'lead' : lasts[0]?.id}
       hint={
         !before &&
         `${service ? 'Who it is with' : 'Where it is from'} and what it cost are asked once you say ${ordered}.`
       }
-      actions={
-        <>
-          {!local && (
-            <button
-              // With no hurry, nothing is solid.
-              className={isHeldUp ? 'chip' : 'primary'}
-              type="button"
-              aria-label={`${ordered}: ${item.name}`}
-              onClick={onOrdered}
-            >
-              {ordered}
-            </button>
-          )}
-          <button
-            className={local && !isHeldUp ? 'primary' : 'chip'}
-            type="button"
-            aria-label={`${gotIt}: ${item.name}`}
-            onClick={onGotIt}
-          >
-            {gotIt}
-          </button>
-        </>
-      }
+      main={local ? got : order}
+      actions={!local && got}
     />
   );
 }
@@ -577,6 +681,16 @@ export function OneOffCard({
       Booked
     </button>
   );
+  const done = (
+    <button
+      className={advice && !books ? 'primary' : 'chip'}
+      type="button"
+      aria-label={`Done: ${item.name}`}
+      onClick={onDone}
+    >
+      Done
+    </button>
+  );
   return (
     <Card
       mayChange={mayChange}
@@ -639,20 +753,8 @@ export function OneOffCard({
             ]
           : []
       }
-      actions={
-        <>
-          {books && booked}
-          <button
-            className={advice && !books ? 'primary' : 'chip'}
-            type="button"
-            aria-label={`Done: ${item.name}`}
-            onClick={onDone}
-          >
-            Done
-          </button>
-          {!books && booked}
-        </>
-      }
+      main={books ? booked : done}
+      actions={books ? done : booked}
     />
   );
 }
@@ -801,6 +903,7 @@ export function ComingCard({
       }}
       photo={service && common.photo}
       asking={asking || (justNow && question !== undefined)}
+      justNow={justNow}
       questions={
         <>
           {open && late && when}
@@ -830,7 +933,8 @@ export function ComingCard({
           )}
         </>
       }
-      actions={
+      late={late}
+      main={
         !(open && late) && (
           <button
             className="primary"
@@ -889,7 +993,7 @@ export function RoutineCard({
           <OnceAsk routine={routine} occurrence={occurrence} today={today} onOnce={onOnce} />
         )
       }
-      actions={
+      main={
         <button
           className="primary"
           type="button"

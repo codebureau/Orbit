@@ -342,6 +342,13 @@ button {
   margin: -0.75rem -0.75rem -0.625rem 0;
 }
 
+:where(.closes, .fold) > .glyph {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--ink-soft);
+}
+
 .quiet .glyph {
   width: 1.125rem;
   height: 1.125rem;
@@ -445,6 +452,85 @@ button {
   margin: 0;
   overflow-wrap: anywhere;
   color: var(--ink-soft);
+}
+
+/* Lines and groups: see docs/design.md. */
+/* One of many: its symbol, its name and where it stands. */
+.card.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin-bottom: 0.5rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 1.25rem;
+}
+
+.line > h3 {
+  flex: 1 1 6rem;
+  min-width: 0;
+  font-size: 1rem;
+}
+
+.line > .primary {
+  padding-inline: 1rem;
+}
+
+.line .fold {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.25rem 0;
+  border-radius: 1rem;
+  font-weight: inherit;
+  text-align: start;
+}
+
+.says {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.where {
+  display: block;
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.where::first-letter {
+  text-transform: uppercase;
+}
+
+/* One box for all that can wait, so it takes up less room and draws less attention. */
+.standing > .waits {
+  margin: 0;
+  border-radius: 0;
+}
+
+.standing > .waits + .waits {
+  margin-top: -1.5px;
+}
+
+.standing > .waits:first-child,
+.standing > :not(.waits) + .waits {
+  border-start-start-radius: 1.25rem;
+  border-start-end-radius: 1.25rem;
+}
+
+.standing > .waits:last-child,
+.standing > .waits:has(+ :not(.waits)) {
+  margin-bottom: 0.75rem;
+  border-end-start-radius: 1.25rem;
+  border-end-end-radius: 1.25rem;
+}
+
+/* Clear of the bar at the bottom when it is brought into view. */
+.standing > .card,
+.card.line {
+  scroll-margin-bottom: 6rem;
 }
 
 .backup {
@@ -587,11 +673,27 @@ button {
   font-weight: 500;
 }
 
+.closes {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 3rem;
+  margin: -0.75rem -0.75rem -0.625rem;
+  padding: 0 0.75rem;
+  color: inherit;
+  font-weight: inherit;
+}
+
 .choices {
   min-width: 0;
   margin: 1.125rem 0 0;
   padding: 0;
   border: 0;
+}
+
+:where(.line) > .choices {
+  flex-basis: 100%;
+  margin: 0 0 0.5rem;
 }
 
 /* A question stands out from what explains, and sits closer to its answers than to what came before. */
@@ -1477,6 +1579,17 @@ a.way {
 .badge .glyph {
   width: 22px;
   height: 22px;
+}
+
+.line .badge {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+
+.line .badge .glyph {
+  width: 19px;
+  height: 19px;
 }
 
 /* On the corner of its photo, unless that couldn't be shown. */
