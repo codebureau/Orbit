@@ -1,4 +1,5 @@
 // How to use Orbit, in the app so that it is there without a connection. See "Help" in docs/design.md.
+// The help site is made from it too: see scripts/site.ts.
 // A name between stars is on the screen exactly as written, which web/test/help.test.ts checks.
 
 /** Who is reading. */
@@ -10,7 +11,9 @@ export interface Reader {
 }
 
 type For = (reader: Reader) => boolean;
-interface Page {
+export interface Page {
+  /** Its address on the help site, and which picture it has there. Stays the same if the title changes. */
+  id: string;
   title: string;
   for?: For;
   /** A sentence or two each. One with `for` is only for some of those who see the page. */
@@ -21,8 +24,9 @@ const changes: For = ({ mayChange }) => mayChange;
 const onlyUses: For = ({ mayChange }) => !mayChange;
 const together: For = ({ others }) => others;
 
-const PAGES: Page[] = [
+export const PAGES: Page[] = [
   {
+    id: 'low',
     title: 'Say what’s running low',
     says: [
       'Tap *Running low* at the bottom, then what it is. Orbit works out when to order it.',
@@ -33,6 +37,7 @@ const PAGES: Page[] = [
     ],
   },
   {
+    id: 'add',
     title: 'Add something new',
     for: changes,
     says: [
@@ -45,6 +50,7 @@ const PAGES: Page[] = [
     ],
   },
   {
+    id: 'colours',
     title: 'Read the colours and order',
     says: [
       'The symbol says what something is, and its circle says how soon it needs someone.',
@@ -56,6 +62,7 @@ const PAGES: Page[] = [
     ],
   },
   {
+    id: 'fit',
     title: 'Fit more on the screen',
     says: [
       'What can wait is a line. Tap it to see all of it, and tap the arrow to make it a line again.',
@@ -65,6 +72,7 @@ const PAGES: Page[] = [
     ],
   },
   {
+    id: 'repeats',
     title: 'Set up what repeats',
     for: changes,
     says: [
@@ -74,6 +82,7 @@ const PAGES: Page[] = [
     ],
   },
   {
+    id: 'link',
     title: 'Link two things together',
     for: changes,
     says: [
@@ -83,6 +92,7 @@ const PAGES: Page[] = [
     ],
   },
   {
+    id: 'change',
     title: 'Change or correct things',
     says: [
       'Just tapped the wrong thing? *Undo* shows at the bottom for a few seconds.',
@@ -98,6 +108,7 @@ const PAGES: Page[] = [
     ],
   },
   {
+    id: 'find',
     title: 'Find things and use Topics',
     says: [
       '*Everything* has all of it, including what needs nothing now. Type part of a name, or of a Note.',
@@ -109,6 +120,7 @@ const PAGES: Page[] = [
     ],
   },
   {
+    id: 'reminders',
     title: 'Get reminders',
     says: [
       'Tap your name, then *Turn on* under *Notifications on this device*. Each phone has its own.',
@@ -124,6 +136,7 @@ const PAGES: Page[] = [
     ],
   },
   {
+    id: 'share',
     title: 'Share out who does what',
     for: (reader) => changes(reader) && together(reader),
     says: [
@@ -133,6 +146,7 @@ const PAGES: Page[] = [
     ],
   },
   {
+    id: 'just-me',
     title: 'Keep something to yourself',
     for: (reader) => changes(reader) && together(reader),
     says: [
@@ -141,6 +155,7 @@ const PAGES: Page[] = [
     ],
   },
   {
+    id: 'invite',
     title: 'Invite someone',
     for: changes,
     says: [
@@ -150,6 +165,7 @@ const PAGES: Page[] = [
     ],
   },
   {
+    id: 'offline',
     title: 'Use it without a connection',
     says: [
       'Orbit still opens, and shows what this phone last knew. Carry on as usual: what you do is kept here, and sent when it can be.',

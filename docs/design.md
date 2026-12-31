@@ -159,6 +159,9 @@ the screen clearer first.
   name in bold is no longer in the app, so changing a button means changing its page.
 - Nobody is told how to do what they can't, or about other people while there are none.
 - Examples come from the sample household. It is part of the app, so it works with no connection.
+- The same pages, with pictures, are a site for people who don't have Orbit yet. It is made from the app, so there
+  is one set of words and no picture is kept: `scripts/site.ts` takes them of the sample household, and
+  `scripts/site/pictures.ts` says how to get to each. A picture's description says what to notice in it.
 - Screens don't each link to their page: a way to it from everywhere would be one more thing on all of them.
 
 ## Always

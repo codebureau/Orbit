@@ -51,6 +51,7 @@ that names something already decided is routine. Adding one that makes a decisio
 | Fix formatting | `npm run format` |
 | Browser tests | `npm run build`, then `npm run e2e` (once: `npx playwright install chromium`) |
 | One browser test file | `npm run e2e -- <name>`, such as `history`, with those it follows |
+| Make the help site in `dist-site/` | `npm run build`, then `npm run site` |
 | Try a pull request | `scripts\review <number>`, then http://localhost:8462 (`stop`, `reset`) |
 | Release to the home server (maintainer only) | `deploy\deploy <tag>`: [`docs/deploy.md`](docs/deploy.md) |
 | Run in a container | `docker compose up --build`, then http://localhost:8460 |

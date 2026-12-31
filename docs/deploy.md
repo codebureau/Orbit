@@ -33,6 +33,11 @@ latest `main` on GitHub, whatever is checked out on your computer. It must come 
 
 A release is a Git tag. Never move one: the server refuses a tag that has changed.
 
+Each new tag also puts [How to use Orbit](https://codebureau.github.io/Orbit/) on GitHub Pages as it is in that
+release (`.github/workflows/site.yml`). Your server has no part in it, and nothing on it is sent. Turn it on once,
+before the first tag: in the repo's **Settings**, choose **Pages**, then **GitHub Actions** as the source. To make
+it again, run **Help site** from the repo's **Actions** with the tag.
+
 ## Put it on the server
 
 | When | Command |

@@ -1,8 +1,9 @@
 // Sets up a new Orbit as the invented sample household (AGENTS.md), for trying things out.
-// Usage: node scripts/sample.ts <address> <setup code>
+// Usage: node scripts/sample.ts <address> <setup code> [--session]
+// With --session it says how to carry on as Alex, for a script that takes pictures.
 import { randomUUID } from 'node:crypto';
 
-const [address, code] = process.argv.slice(2);
+const [address, code, also] = process.argv.slice(2);
 let cookie = '';
 
 async function send(method: string, path: string, body: object): Promise<Response> {
@@ -194,3 +195,5 @@ for (const [name, halves] of [
   await send('PUT', `${home}/routines/${treatment}/portions/${randomUUID()}`, portion);
 }
 await send('POST', `${home}/items/${tablets}/count`, { id: randomUUID(), halves: 4, ago: 0 });
+
+if (also === '--session') console.log(cookie);

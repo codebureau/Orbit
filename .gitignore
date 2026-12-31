@@ -23,6 +23,7 @@ deploy/*.local.env
 # Node
 node_modules/
 dist/
+dist-site/
 coverage/
 *.log
 *.tsbuildinfo

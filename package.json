@@ -16,6 +16,7 @@
     "format": "biome check --write .",
     "test": "vitest run",
     "e2e": "node scripts/e2e.ts",
+    "site": "node scripts/site.ts",
     "icons": "node scripts/icons.ts"
   },
   "dependencies": {

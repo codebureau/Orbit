@@ -1,0 +1,113 @@
+/* The colours come from web/src/styles.css, put before this by scripts/site.ts. */
+* {
+  box-sizing: border-box;
+}
+
+body {
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 3rem;
+  font:
+    1.0625rem / 1.55 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+h1,
+h2 {
+  margin: 0;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: 2.25rem;
+}
+
+h2 {
+  font-size: 1.5rem;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
+h2 a {
+  text-decoration: none;
+}
+
+nav a {
+  display: block;
+  padding: 0.625rem 1rem;
+  border-radius: 1.5rem;
+  background: var(--chip);
+  text-decoration: none;
+}
+
+p {
+  max-width: 38rem;
+  margin: 0.75rem 0 0;
+}
+
+.who {
+  color: var(--ink-soft);
+}
+
+nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+h2 a:hover,
+nav a:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+
+section {
+  margin-top: 3.5rem;
+  scroll-margin-top: 1.5rem;
+}
+
+picture {
+  display: block;
+  margin-top: 1.5rem;
+}
+
+img {
+  display: block;
+  width: min(100%, 20rem);
+  height: auto;
+  border: 1.5px solid var(--ring);
+  border-radius: 1.75rem;
+}
+
+footer {
+  margin-top: 4rem;
+  color: var(--ink-soft);
+}
+
+@media (min-width: 48rem) {
+  .pictured {
+    display: grid;
+    grid-template-columns: 1fr 20rem;
+    align-items: start;
+    gap: 3rem;
+  }
+
+  picture {
+    margin-top: 0;
+  }
+}
