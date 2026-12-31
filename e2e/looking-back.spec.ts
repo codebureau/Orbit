@@ -138,10 +138,17 @@ test('a Supplier says how long it takes to deliver, and each order how long it t
     await send('POST', `/items/${id}/orders`, { id: order, ago: came + took * DAY });
     await send('PUT', `/orders/${order}/arrived`, { daysAgo: 0, ago: came });
     await send('PUT', `/orders/${order}/facts/supplier`, { value: 'Example Hooks', ago: 0 });
+    const value = took > 7 ? 'ranOut' : 'inTime';
+    await send('PUT', `/orders/${order}/facts/timing`, { value, ago: 0 });
   }
   await page.reload();
   await page.getByRole('button', { name: 'Everything' }).click();
   await pick(page, 'Looking back');
+  const thing = sheet(page).getByRole('button', { name: /^Picture hooks/ });
+  await expect(thing).toContainText('Ran out first 1 of 3 times.');
+  await thing.click();
+  await page.waitForTimeout(450);
+  await expect(sheet(page).locator('.under').nth(1)).toContainText('ran out first');
   await pick(page, 'Supplier');
   const hooks = sheet(page).getByRole('button', { name: /^Example Hooks/ });
   await expect(hooks).toContainText(

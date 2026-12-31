@@ -458,3 +458,23 @@ test('one thing only says how long it takes to arrive once that has clearly chan
     expect(says(...same)).not.toContain('arrive');
   }
 });
+
+test('how often it had run out first is out of the times anyone said', () => {
+  const says = (...how: Bought['timing'][]) => {
+    const all = arrived(how.map(() => undefined)).map((one, n) => ({ ...one, timing: how[n] }));
+    return told(all, 'thing')?.match(/Ran out.*$/)?.[0];
+  };
+  expect(says('inTime', 'early', undefined)).toBeUndefined();
+  expect(says('ranOut', undefined)).toBe('Ran out first the one known time.');
+  expect(says('ranOut', 'ranOut')).toBe('Ran out first both times.');
+  expect(says('ranOut', 'ranOut', 'ranOut')).toContain('first all 3 times.');
+  expect(says('inTime', 'ranOut', undefined, 'early', 'ranOut')).toBe(
+    'Ran out first 2 of the 4 known times.',
+  );
+  // Better lately, going by the latest three that anyone said.
+  expect(says('inTime', undefined, 'early', 'inTime', 'ranOut')).toBe(
+    'Ran out first 1 of the 4 known times, but not the last 3.',
+  );
+  expect(says('inTime', 'inTime', 'ranOut')).toBe('Ran out first 1 of 3 times.');
+  expect(told(arrived([3], { timing: 'ranOut' }), 'supplier')).not.toContain('Ran out');
+});
