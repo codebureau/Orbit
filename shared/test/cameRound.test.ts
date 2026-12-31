@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import { type CameRound, regularity } from '../src/cameRound.ts';
+import { type CameRound, oldestOf, regularity } from '../src/cameRound.ts';
 import { addDays } from '../src/dates.ts';
-import type { Span } from '../src/lookingBack.ts';
+import { type Span, spent } from '../src/lookingBack.ts';
 
 const today = '2027-01-01';
 /** A week apart, the latest first: 'y' was done, and 'n' nobody said. */
@@ -9,7 +9,8 @@ const routine = (days: string, apart = 7, name = 'Bins'): CameRound => ({
   of: { id: name, name },
   days: [...days].map((one, n) => ({ day: addDays(today, -1 - apart * n), done: one === 'y' })),
 });
-const look = (all: CameRound[], span: Span = 12) => regularity(all, { span, today });
+const look = (all: CameRound[], span: Span = 12) =>
+  regularity(all, { span, today, oldest: oldestOf(all) });
 const says = (days: string) => look([routine(days)])[0]?.words;
 
 test('what is Not confirmed is said to be that, never missed', () => {
@@ -59,4 +60,21 @@ test('each time is a mark, or each month where those would touch', () => {
   expect(many?.marks).toHaveLength(3 - 1);
   expect(many?.marks.map(({ high }) => high)).toEqual([0.5, null]);
   for (const { at } of many?.marks ?? []) expect(at >= 0 && at <= 1).toBe(true);
+});
+
+test('the same place is the same time for things and Routines, however long each has been there', () => {
+  const day = '2026-10-15';
+  const of = { id: 'Tea', name: 'Tea', service: false, topic: null };
+  const tea = [{ id: '1', of, day, price: null, supplier: null }];
+  const bins = [
+    { ...routine(''), days: [day, '2026-06-20'].map((one) => ({ day: one, done: true })) },
+  ];
+  const oldest = oldestOf(bins);
+  const things = spent(tea, { by: 'thing', span: null, today, topicFor: () => undefined, oldest });
+  const [routines] = regularity(bins, { span: null, today, oldest });
+  expect(things.ticks).toEqual(routines?.ticks);
+  expect(things.ticks[0]?.label).toBe('Jun');
+  expect(things.groups[0]?.marks[0]?.at).toBe(routines?.marks.at(-1)?.at);
+  // Nothing was bought before then.
+  expect(things.since).toBe('October 2026');
 });

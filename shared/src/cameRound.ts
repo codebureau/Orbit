@@ -61,12 +61,15 @@ function marksOf(days: Days, from: DateOnly, today: DateOnly): Mark[] {
     .reverse();
 }
 
-/** Each Routine that has come round in that time, by name. */
+/** The first day any of them came round. */
+export const oldestOf = (all: CameRound[]): DateOnly | undefined =>
+  all.flatMap(({ days }) => days.at(-1)?.day ?? []).sort()[0];
+
+/** Each Routine that has come round in that time, by name. `oldest` is of anything shown with them. */
 export function regularity(
   all: CameRound[],
-  { span, today }: { span: Span; today: DateOnly },
+  { span, today, oldest }: { span: Span; today: DateOnly; oldest: DateOnly | undefined },
 ): Regularity[] {
-  const oldest = all.flatMap(({ days }) => days.at(-1)?.day ?? []).sort()[0];
   const first = firstMonth(span, today, oldest);
   if (!first) return [];
   const ticks = ticksFrom(first, today);

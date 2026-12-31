@@ -133,16 +133,20 @@ export function spent(
     span,
     today,
     topicFor,
+    oldest,
   }: {
     by: SpentBy;
     span: Span;
     today: DateOnly;
     /** What each is to do with, counting what it is linked with. */
     topicFor: (of: Bought['of']) => string | undefined;
+    /** The first day of anything else shown with these, so that the same place is the same time in all of them. */
+    oldest?: DateOnly;
   },
 ): Spent {
   const newest = [...all].sort((a, b) => b.day.localeCompare(a.day));
   const first = firstMonth(span, today, newest.at(-1)?.day);
+  const start = firstMonth(span, today, [oldest, newest.at(-1)?.day].filter(Boolean).sort()[0]);
   const counted = newest.filter(({ day }) => first && day.slice(0, 7) >= first);
 
   const groups: { key: string; name: string; unknown?: boolean; those: Bought[] }[] = [];
@@ -186,10 +190,10 @@ export function spent(
   return {
     ...sum(counted),
     since: first ? monthName(first, today) : null,
-    ticks: ticksFrom(first, today),
+    ticks: ticksFrom(start, today),
     groups: summed.map(({ unknown, ...group }) => ({
       ...group,
-      marks: first ? marksOf(group.those, `${first}-01`, today, by) : [],
+      marks: first ? marksOf(group.those, `${start}-01`, today, by) : [],
     })),
   };
 }

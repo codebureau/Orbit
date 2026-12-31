@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { type CameRound, regularity } from '../../shared/src/cameRound.ts';
+import { type CameRound, oldestOf, regularity } from '../../shared/src/cameRound.ts';
 import { dayName } from '../../shared/src/dates.ts';
 import {
   type Bought,
@@ -109,9 +109,16 @@ export function LookingBackSheet({
     return things;
   }, [bought]);
   const { by, span, open } = looking;
-  const all = bought && spent(bought, { by, span, today, topicFor });
+  const oldest = useMemo(
+    () => [oldestOf(cameRound), ...(bought ?? []).map(({ day }) => day)].filter(Boolean).sort()[0],
+    [cameRound, bought],
+  );
+  // Routines are only shown among things.
+  const all =
+    bought &&
+    spent(bought, { by, span, today, topicFor, oldest: by === 'thing' ? oldest : undefined });
   const words = all && spentWords(all);
-  const routines = by === 'thing' ? regularity(cameRound, { span, today }) : [];
+  const routines = by === 'thing' ? regularity(cameRound, { span, today, oldest }) : [];
   const most = Math.max(1, ...(all?.groups ?? []).map(({ total }) => total));
   return (
     <Sheet title="Looking back" onClose={onClose}>
