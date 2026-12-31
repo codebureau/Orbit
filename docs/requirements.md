@@ -179,7 +179,7 @@ built around that moment.
 - It is for noticing trends in what a Household keeps in Orbit. It isn't a budget: only some of what anyone spends
   is here, and there is no target.
 - One thing says how often it is got, whether that is changing, and its last cost next to its first. Each time is
-  a mark, as high as what it cost. A change in how often is only said from five times on, and when it is clear.
+  a mark, as high as what it cost, with months or years along the bottom to say when. A change in how often is only said from five times on, and when it is clear.
 - How long each order lasted is worked out from when someone said it would run out, or else from when the next one
   came. What was left of one is used first, and those that came together share the time. What was said soon after
   one came isn't used, as that is a guess from how long it usually lasts. It is never exact, so it says "about".

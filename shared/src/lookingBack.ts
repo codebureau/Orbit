@@ -48,6 +48,8 @@ export interface Spent extends Sum {
   /** The first month counted, such as "October". Null if there is nothing at all. */
   since: string | null;
   groups: SpentGroup[];
+  /** What says when the marks are. */
+  ticks: Tick[];
 }
 export interface SpentGroup extends Sum {
   key: string;
@@ -56,6 +58,13 @@ export interface SpentGroup extends Sum {
   those: Bought[];
   /** Left to right, over all the time looked at. Of one thing it is each time, otherwise each month. */
   marks: Mark[];
+}
+/** Where a month or a year starts, along the bottom. */
+export interface Tick {
+  /** How far along, from 0 to 1. */
+  at: number;
+  /** "Aug", "Aug 25" where there is more than a year, or "2025". */
+  label: string;
 }
 export interface Mark {
   /** How far along, from 0 to 1. */
@@ -76,6 +85,32 @@ export const firstMonth = (span: Span, today: DateOnly, oldest: DateOnly | undef
 /** How far along a day is, from 0 to 1. */
 export const placed = (day: DateOnly, from: DateOnly, today: DateOnly) =>
   Math.min(1, Math.max(0, daysFrom(from, day) / Math.max(1, daysFrom(from, today))));
+
+/** As many as fit under one another's marks on a phone, with none so near the end that it is cut off. */
+const MOST_TICKS = 4;
+const NEAR_END = 0.88;
+const STEPS = [1, 2, 3, 4, 6, 12, 24, 60, 120];
+const SHORT = new Intl.DateTimeFormat('en-AU', { month: 'short', timeZone: 'UTC' });
+
+/** From the first month looked at until today. */
+export function ticksFrom(first: string | undefined, today: DateOnly): Tick[] {
+  if (!first) return [];
+  const number = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
+  const [start, end] = [number(first), number(today)];
+  const months = end - start + 1;
+  const step = STEPS.find((size) => months / size <= MOST_TICKS) ?? months;
+  // Whole years are easiest to read from their start.
+  const from = step >= 12 ? Math.ceil(start / 12) * 12 : start;
+  const ticks: Tick[] = [];
+  for (let at = from; at <= end; at += step) {
+    const year = Math.floor(at / 12);
+    const day = `${year}-${String((at % 12) + 1).padStart(2, '0')}-01`;
+    const month = SHORT.format(new Date(day)).slice(0, 3);
+    const label = step >= 12 ? String(year) : months > 12 ? `${month} ${day.slice(2, 4)}` : month;
+    ticks.push({ at: placed(day, `${first}-01`, today), label });
+  }
+  return ticks.filter(({ at }) => at <= NEAR_END);
+}
 
 const MONTH = new Intl.DateTimeFormat('en-AU', { month: 'long', timeZone: 'UTC' });
 /** "October", with the year if it isn't this one. */
@@ -151,6 +186,7 @@ export function spent(
   return {
     ...sum(counted),
     since: first ? monthName(first, today) : null,
+    ticks: ticksFrom(first, today),
     groups: summed.map(({ unknown, ...group }) => ({
       ...group,
       marks: first ? marksOf(group.those, `${first}-01`, today, by) : [],

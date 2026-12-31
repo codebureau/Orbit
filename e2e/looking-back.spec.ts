@@ -46,7 +46,9 @@ test('what things cost adds up, and a cost nobody gave can be filled in from the
   await page.getByRole('button', { name: 'Everything' }).click();
   await pick(page, 'Looking back');
   const liners = sheet(page).getByRole('button', { name: /^Drawer liners/ });
-  await expect(liners).toHaveText('Drawer liners700.00Twice. 1 with no cost given.');
+  await expect(liners).toHaveAccessibleName('Drawer liners 700.00 Twice. 1 with no cost given.');
+  await expect(liners).toContainText('Drawer liners700.00');
+  await expect(liners.locator('.tick')).toHaveCount(4);
   await expect(sheet(page)).toContainText(
     /things bought or done since .* have a cost, [\d.]+ in all/,
   );
@@ -81,8 +83,8 @@ test('what things cost adds up, and a cost nobody gave can be filled in from the
 
   // Back where they were, with it counted.
   await expect(topic).toHaveAttribute('aria-pressed', 'true');
-  await expect(sheet(page).getByRole('button', { name: /^Linings/ })).toHaveText(
-    'Linings1209.503 times, 2 things.',
+  await expect(sheet(page).getByRole('button', { name: /^Linings/ })).toHaveAccessibleName(
+    'Linings 1209.50 3 times, 2 things.',
   );
 });
 

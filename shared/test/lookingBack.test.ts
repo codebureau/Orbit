@@ -10,6 +10,7 @@ import {
   type SpentBy,
   spent,
   spentWords,
+  ticksFrom,
   usuallyLasts,
 } from '../src/lookingBack.ts';
 
@@ -477,4 +478,19 @@ test('how often it had run out first is out of the times anyone said', () => {
   );
   expect(says('inTime', 'inTime', 'ranOut')).toBe('Ran out first 1 of 3 times.');
   expect(told(arrived([3], { timing: 'ranOut' }), 'supplier')).not.toContain('Ran out');
+});
+
+test('months along the bottom say when, or years once there are many', () => {
+  const says = (first: string, on = today) => ticksFrom(first, on).map(({ label }) => label);
+  expect(says('2026-02')).toEqual(['Feb', 'May', 'Aug', 'Nov']);
+  expect(says('2026-10', '2026-12-31')).toEqual(['Oct', 'Nov', 'Dec']);
+  // One that has only just started would be cut off.
+  expect(says('2026-11')).toEqual(['Nov', 'Dec']);
+  expect(says('2025-08')).toEqual(['Aug 25', 'Feb 26', 'Aug 26']);
+  expect(says('2023-06')).toEqual(['2024', '2025', '2026']);
+  expect(says('2027-01', '2027-01-20')).toEqual(['Jan']);
+  expect(ticksFrom(undefined, today)).toEqual([]);
+  expect(ticksFrom('2026-02', today).map(({ at }) => Math.round(at * 100))).toEqual([
+    0, 27, 54, 82,
+  ]);
 });

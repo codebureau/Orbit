@@ -1,5 +1,5 @@
 import type { DateOnly } from './dates.ts';
-import { firstMonth, type Mark, placed, type Span } from './lookingBack.ts';
+import { firstMonth, type Mark, placed, type Span, type Tick, ticksFrom } from './lookingBack.ts';
 
 // How regularly Routines are done, as far as anyone has said. One nobody said was done is only Not confirmed:
 // it may well have been. Never who did it, which could feel like keeping score.
@@ -15,6 +15,7 @@ export interface Regularity {
   words: string;
   /** Each time by itself, or how much of each month was done where there are too many to tell apart. */
   marks: Mark[];
+  ticks: Tick[];
 }
 
 /** Closer than this, of the whole width, marks would touch on a phone. */
@@ -68,6 +69,7 @@ export function regularity(
   const oldest = all.flatMap(({ days }) => days.at(-1)?.day ?? []).sort()[0];
   const first = firstMonth(span, today, oldest);
   if (!first) return [];
+  const ticks = ticksFrom(first, today);
   return all
     .map(({ of, days }) => ({ of, days: days.filter(({ day }) => day.slice(0, 7) >= first) }))
     .filter(({ days }) => days.length > 0)
@@ -75,6 +77,7 @@ export function regularity(
       ...of,
       words: regularlyWords(days),
       marks: marksOf(days, `${first}-01`, today),
+      ticks,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }

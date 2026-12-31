@@ -13,6 +13,7 @@ import {
   type SpentBy,
   spent,
   spentWords,
+  type Tick,
   usuallyLasts,
 } from '../../shared/src/lookingBack.ts';
 import { priceName, supplierName } from '../../shared/src/past.ts';
@@ -171,7 +172,7 @@ export function LookingBackSheet({
                         />
                       </span>
                     ) : (
-                      <Marks of={group.marks} />
+                      <Marks of={group.marks} ticks={all.ticks} />
                     )}
                     <span className="stands">{detail}</span>
                   </button>
@@ -232,7 +233,7 @@ export function LookingBackSheet({
               <h3 className="group-head" id="came-round">
                 Routines
               </h3>
-              {routines.map(({ id, name, words, marks }) => (
+              {routines.map(({ id, name, words, marks, ticks }) => (
                 <button
                   className="fact"
                   type="button"
@@ -240,7 +241,7 @@ export function LookingBackSheet({
                   onClick={() => onPick({ id, name })}
                 >
                   <strong>{name}</strong>
-                  <Marks of={marks} />
+                  <Marks of={marks} ticks={ticks} />
                   <span className="stands">{words}</span>
                 </button>
               ))}
@@ -293,9 +294,14 @@ function GoBy({
 }
 
 /** When, from left to right, and what it cost by its height. The words and the list say it too. */
-function Marks({ of }: { of: Mark[] }) {
+function Marks({ of, ticks }: { of: Mark[]; ticks: Tick[] }) {
   return (
     <span className="marks" aria-hidden="true">
+      {ticks.map(({ at, label }) => (
+        <span key={label} className="tick" style={{ insetInlineStart: `${at * 100}%` }}>
+          {label}
+        </span>
+      ))}
       {of.map(({ at, high }) => (
         <span
           key={at}
