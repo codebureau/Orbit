@@ -152,7 +152,7 @@ export function arrivedAbout(
   arrivedOn: DateOnly | null,
   saidOn: DateOnly,
   leadDays: number | null,
-  /** When the report it dealt with was noticed, which must have been before it came. */
+  /** When the report it dealt with was noticed, or it ran out, which must have been before it came. */
   noticedOn?: DateOnly,
 ): DateOnly {
   if (arrivedOn) return arrivedOn;
@@ -168,7 +168,8 @@ export function arrivedAbout(
 export function attention(item: Item, today: DateOnly): Advice | undefined {
   const advice = needs(item, today);
   const { heldUp } = item;
-  if (!advice || !heldUp || isOneOff(item) || !stillMatters(heldUp, today)) return advice;
+  if (!advice || !heldUp || isOneOff(item) || !stillMatters(heldUp, today, item.ranOut))
+    return advice;
   if (heldUp.until > today) return adviseHeldUp({ ...item, heldUp }, advice, today);
   if (!heldUp.unsure) return advice;
   return { ...advice, detail: `${advice.detail} See if you can now.`.trim() };

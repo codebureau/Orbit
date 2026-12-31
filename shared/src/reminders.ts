@@ -111,7 +111,10 @@ export function summary(
       const until = !isOneOff(item) && item.heldUp?.until;
       const back = until && until <= today && until > act;
       const day = back ? until : act;
-      const left = daysFrom(today, day);
+      // It is still wanted, and not everyone may know yet. After a week they do.
+      const gone = !back && item.ranOut && !item.low?.neededOn ? item.ranOut : undefined;
+      const lately = gone && daysFrom(gone.on, today) < DAILY_DAYS;
+      const left = lately ? 0 : daysFrom(today, day);
       if (!advice.soon || left < earliest) return [];
       // Asked for again, it is wanted whatever the day.
       if (!askedFor && until !== today && !mentioned(left, soonDays(item))) return [];

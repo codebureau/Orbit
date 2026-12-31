@@ -9,7 +9,7 @@ import {
   usesOf,
 } from '../../shared/src/counting.ts';
 import { addDays, type DateOnly, daysFrom, todayIn } from '../../shared/src/dates.ts';
-import { OVER_AFTER_DAYS } from '../../shared/src/heldUp.ts';
+import { stillMatters } from '../../shared/src/heldUp.ts';
 import { type Facts, latest, type Past, ranOutFirst } from '../../shared/src/past.ts';
 import type { Away } from '../../shared/src/routines.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
@@ -77,7 +77,7 @@ export function itemsOf(
   const takers = everyUse(db, household);
   const facts = factsOf(db, householdId, ranOut);
   const held = heldUpNow(db, householdId);
-  const { past, shops } = pastOrders(db, household, facts, answered);
+  const { past, shops } = pastOrders(db, household, facts, answered, ranOut);
   function supplyNow(id: string): Item['supply'] {
     const own = takers.get(id) ?? [];
     const supply = supplyFrom(
@@ -281,25 +281,34 @@ function pastOrders(
   { id }: Home,
   facts: Map<string, Facts>,
   answered: Map<string, PastAnswers>,
+  ranOut: RanOut,
 ): { past: Map<string, Past[]>; shops: Map<string, NonNullable<Item['shop']>> } {
   const past = new Map<string, Past[]>();
   for (const row of db
     .prepare(
-      `SELECT item_order.*, EXISTS (SELECT 1 FROM held_up
+      `SELECT item_order.*, (SELECT max(CASE WHEN held_up.low_id IS NULL
+           THEN until_on ELSE '9999' END) FROM held_up
          WHERE held_up.item_id = item_order.item_id AND held_up.undone_at IS NULL
            AND until_on IS NOT NULL
            -- A slow request makes it look later than it was.
            AND julianday(said_at) <= julianday(ordered_at, '+15 seconds')
-           AND CASE WHEN held_up.low_id IS NULL
-             THEN ordered_on <= date(until_on, '+${OVER_AFTER_DAYS} days')
-             ELSE EXISTS (SELECT 1 FROM running_low WHERE id = held_up.low_id
-               AND running_low.undone_at IS NULL AND (got_at IS NULL OR got_at >= ordered_at)) END
-           AND NOT ${gotBetween('held_up.item_id', 'said_at', 'ordered_at')}) AS held_up
+           AND (held_up.low_id IS NULL OR EXISTS (SELECT 1 FROM running_low WHERE id = held_up.low_id
+               AND running_low.undone_at IS NULL AND (got_at IS NULL OR got_at >= ordered_at)))
+           AND NOT ${gotBetween('held_up.item_id', 'said_at', 'ordered_at')}) AS held_until
        FROM item_order JOIN item ON item.id = item_id
        WHERE household_id = ? AND undone_at IS NULL AND arrived_at IS NOT NULL
        ORDER BY arrived_at DESC, item_order.rowid DESC`,
     )
     .all(id)) {
+    const until = row.held_until === null ? undefined : String(row.held_until);
+    const held =
+      until &&
+      (until === '9999' ||
+        stillMatters(
+          { until },
+          String(row.ordered_on),
+          ranOut.before(String(row.item_id), String(row.arrived_at)),
+        ));
     past.set(String(row.item_id), [
       ...(past.get(String(row.item_id)) ?? []),
       {
@@ -310,7 +319,7 @@ function pastOrders(
         ...(answersAt(answered.get(String(row.item_id)), String(row.arrived_at)).kind ===
           'service' && { booked: true as const }),
         ...facts.get(String(row.id)),
-        ...(row.held_up === 1 && { heldUp: true as const }),
+        ...(held && { heldUp: true as const }),
       },
     ]);
   }
@@ -506,7 +515,9 @@ function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, 
       order.lead_days === null ? null : Number(order.lead_days),
       order.noticed_on === null ? undefined : String(order.noticed_on),
     );
-    add(order.item_id, { day, at, kind: 'got' });
+    // If nobody is sure when, it can't have been before it ran out.
+    const gone = order.arrived_on === null && ranOut.before(String(order.item_id), at);
+    add(order.item_id, { day: gone && gone.on > day ? gone.on : day, at, kind: 'got' });
   }
   for (const check of rows(
     'SELECT supply_check.* FROM supply_check JOIN item ON item.id = item_id WHERE undone_at IS NULL',

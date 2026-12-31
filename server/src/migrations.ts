@@ -560,4 +560,9 @@ export const migrations: readonly string[] = [
     PRIMARY KEY (household_id, person_id, topic)
   ) STRICT, WITHOUT ROWID;
   `,
+  // 34: when someone last said how long it will last, which a day it is Needed by doesn't replace
+  `
+  ALTER TABLE running_low ADD COLUMN some_left_at TEXT;
+  UPDATE running_low SET some_left_at = lasts_set_at WHERE needed_on IS NULL;
+  `,
 ];

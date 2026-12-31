@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { Item } from '../../shared/src/api.ts';
@@ -6,10 +7,13 @@ import { applyTo, type Change } from '../../shared/src/changes.ts';
 import { addDays, todayIn } from '../../shared/src/dates.ts';
 import { type History, historyWords } from '../../shared/src/history.ts';
 import type { Bought } from '../../shared/src/lookingBack.ts';
+import { suggest } from '../../shared/src/suggest.ts';
 import { attention } from '../../shared/src/supply.ts';
 import { buildApp } from '../src/app.ts';
-import { type Db, openDb } from '../src/db.ts';
+import { type Db, migrate, openDb } from '../src/db.ts';
+import { migrations } from '../src/migrations.ts';
 import { createDeviceCode, redeemDeviceCode, setUp } from '../src/people.ts';
+import { ranOutOf } from '../src/ranOut.ts';
 
 const zone = 'Australia/Sydney';
 let db: Db;
@@ -68,11 +72,12 @@ type Doing = Change extends infer C ? (C extends Change ? Omit<C, 'id' | 'at'> :
 async function act(
   change: Doing,
   path: [method: 'POST' | 'PUT' | 'DELETE', to: string, body?: object],
+  cookie = alex,
 ) {
   const made = { ...change, id: randomUUID(), at: clock.getTime() } as Change;
   phone = applyTo({ items: phone, routines: [] }, made, zone).items;
   const [method, to, body] = path;
-  const items: Item[] = await send(method, to, { ago: 0, ...body });
+  const items: Item[] = await send(method, to, { ago: 0, ...body }, cookie);
   const seen = (all: Item[]) =>
     all.map(({ low, order, ranOut, supply, past }) => ({
       low,
@@ -315,4 +320,186 @@ test('what has happened says so, and who said it', async () => {
   expect(happened.map((one) => historyWords(one, today()))).toEqual([
     { what: 'Ran out', detail: 'Said by Sam.' },
   ]);
+});
+
+const lasts = (count: number, on?: string) =>
+  act({ kind: 'lasts', itemId: tea, lowId: low, days: count, ...(on && { on }) }, [
+    'PUT',
+    `/running-low/${low}/lasts`,
+    on ? { on } : { days: count },
+  ]);
+const hasnt = (about: string, supply: Item['supply'], cookie = alex) => {
+  const [fixId, fix] = [randomUUID(), { kind: 'notSo', what: 'ranOut' } as const];
+  const back = { supply, ranOut: undefined };
+  return {
+    fixId,
+    done: () =>
+      act(
+        { kind: 'fix', fixId, about, fix, back },
+        ['PUT', `/fixes/${fixId}`, { about, fix }],
+        cookie,
+      ),
+  };
+};
+
+test('one that came at a time nobody is sure of is what there is now, not what ran out', async () => {
+  await send('PUT', `/items/${tea}/answers/orderLasts`, { value: 30, ago: 0 });
+  phone = await send('GET', '/items');
+  const id = randomUUID();
+  await order(id);
+  days(4);
+  await runOut();
+  days(1);
+  // It was expected before there was none.
+  const came = await arrives(id, null);
+  expect(came.supply).toMatchObject({ on: '2026-03-06', orders: 1 });
+  expect(attention(came, today())).toBeUndefined();
+});
+
+test('some being left stays said, whatever day it is then needed by', async () => {
+  await report();
+  days(1);
+  await runOut();
+  days(1);
+  await lasts(14);
+  days(1);
+  expect((await lasts(11, addDays(today(), 8))).ranOut).toBeUndefined();
+  // Out again, it is from then.
+  days(3);
+  await runOut();
+  days(1);
+  expect((await lasts(15, addDays(today(), 8))).ranOut?.on).toBe('2026-03-08');
+});
+
+test('a day it is needed by isn’t how much is left once there is none', async () => {
+  await runOut();
+  await report();
+  await lasts(14, addDays(today(), 14));
+  const id = randomUUID();
+  await order(id);
+  days(2);
+  expect((await arrives(id)).supply?.left).toBe(0);
+});
+
+test('running out while it was held up is no reason to be told sooner, however late it was ordered', async () => {
+  const round = async (held: boolean) => {
+    await runOut();
+    const until = addDays(today(), 2);
+    if (held) {
+      const heldId = randomUUID();
+      await act({ kind: 'heldUp', itemId: tea, heldId, until, by: { id: 'x', name: 'Alex' } }, [
+        'POST',
+        `/items/${tea}/held-up`,
+        { id: heldId, until },
+      ]);
+    }
+    days(10);
+    const id = randomUUID();
+    await order(id);
+    days(2);
+    return arrives(id);
+  };
+  await round(true);
+  await round(true);
+  expect((await round(true)).past?.map(({ heldUp }) => heldUp)).toEqual([true, true, true]);
+  expect(suggest(phone[0] as Item)).toBeUndefined();
+  await round(false);
+  expect(suggest(await round(false))).toMatchObject({ kind: 'soon', because: 'ranOut' });
+});
+
+test('anyone who can use it can say that it hasn’t, whoever said so, and undo that', async () => {
+  const [mine, theirs] = [randomUUID(), randomUUID()];
+  const gone = await runOut(mine);
+  days(1);
+  phone = await send('POST', `/items/${tea}/supply`, { id: theirs, days: 0, ago: 0 });
+  const { fixId, done } = hasnt(mine, null, sam);
+  expect((await done()).ranOut).toBeUndefined();
+  days(0);
+  const back = { itemId: tea, supply: gone.supply, ranOut: gone.ranOut };
+  const undone = await act(
+    { kind: 'undoFix', fixId, about: mine, back },
+    ['DELETE', `/fixes/${fixId}`],
+    sam,
+  );
+  expect(undone.ranOut).toEqual({ id: mine, on: '2026-03-02' });
+  // What someone else recorded is still not theirs to say never happened.
+  const fix = { kind: 'notSo', what: 'left' };
+  const url = `/api/households/${home}/fixes/${randomUUID()}`;
+  const payload = { about: mine, fix, ago: 0 };
+  const reply = await app.inject({ method: 'PUT', url, payload, headers: { cookie: sam } });
+  expect(reply.statusCode).toBe(403);
+});
+
+test('said again after that, but heard before it, it stands', async () => {
+  const [mine, theirs] = [randomUUID(), randomUUID()];
+  await runOut(mine);
+  days(2);
+  await send('POST', `/items/${tea}/supply`, { id: theirs, days: 0, ago: 0 }, sam);
+  const fix = { kind: 'notSo', what: 'ranOut' };
+  const [item] = await send('PUT', `/fixes/${randomUUID()}`, { about: mine, fix, ago: 86_400 });
+  expect(item.ranOut.id).toBe(theirs);
+});
+
+test('on a slow connection, the one said last is the one that counts', async () => {
+  await report();
+  await send('POST', `/items/${tea}/supply`, { id: randomUUID(), days: 0, ago: 0 });
+  // It took eight seconds to be heard, so what was said after it looks earlier.
+  let [item] = await send('PUT', `/running-low/${low}/lasts`, { days: 14, ago: 6 });
+  expect(item.ranOut).toBeUndefined();
+  [item] = await send('POST', `/items/${tea}/supply`, { id: randomUUID(), days: 0, ago: 6 });
+  expect(item.ranOut).toBeDefined();
+});
+
+test('a report put right as not got after all doesn’t end it', async () => {
+  await report();
+  days(1);
+  await runOut();
+  const got = randomUUID();
+  days(1);
+  await act({ kind: 'gotIt', itemId: tea, lowId: low, orderId: got }, [
+    'PUT',
+    `/running-low/${low}/got-it`,
+    { id: got },
+  ]);
+  days(1);
+  const check = randomUUID();
+  await send('POST', `/items/${tea}/supply`, { id: check, days: 0, ago: 0 });
+  const fix = { kind: 'notSo', what: 'order' };
+  const [item] = await send('PUT', `/fixes/${randomUUID()}`, { about: got, fix, ago: 0 });
+  expect(item.ranOut.on).toBe('2026-03-03');
+});
+
+test('what was said before this still tells whether there was any left', () => {
+  const old = new DatabaseSync(':memory:');
+  migrate(old, migrations.slice(0, 33));
+  old.exec(`INSERT INTO person (id, name, created_at) VALUES ('p', 'Alex', '2026-01-01');
+    INSERT INTO household VALUES ('h', 'Sample House', '${zone}', '2026-01-01');`);
+  for (const [item, neededOn] of [
+    ['some', null],
+    ['none', '2026-01-20'],
+  ] as const) {
+    old
+      .prepare(
+        "INSERT INTO item (id, household_id, name, created_at, created_by) VALUES (?1, 'h', ?1, '2026-01-01', 'p')",
+      )
+      .run(item);
+    old
+      .prepare(
+        `INSERT INTO running_low (id, item_id, noticed_on, lasts_days, lasts_set_by, reported_at, reported_by,
+           added_item, lasts_set_at, needed_on)
+         VALUES (?1, ?1, '2026-01-09', 7, 'p', '2026-01-09T01:00:00.000Z', 'p', 0, '2026-01-11T01:00:00.000Z', ?2)`,
+      )
+      .run(item, neededOn);
+    old
+      .prepare(
+        `INSERT INTO supply_check (id, item_id, days, said_on, said_at, said_by)
+         VALUES (?1, ?1, 0, '2026-01-10', '2026-01-10T01:00:00.000Z', 'p')`,
+      )
+      .run(item);
+  }
+  migrate(old);
+  const ranOut = ranOutOf(old, 'h');
+  expect(ranOut.before('some')).toBeUndefined();
+  expect(ranOut.before('none')?.on).toBe('2026-01-10');
+  old.close();
 });

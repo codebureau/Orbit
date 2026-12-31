@@ -70,6 +70,14 @@ test('said with no connection it is kept, of something already on its way', asyn
   await page.reload();
   await unfold(own);
   await expect(own).toContainText('It ran out today.');
+  // Taken back, and that undone, still with no connection.
+  await press(page, 'Lamp cord', /^Change/);
+  await press(page, 'Lamp cord', /^It ran out Today/);
+  await press(page, 'Lamp cord', 'It hasn’t run out');
+  await expect(own).not.toContainText('It ran out today.');
+  await page.waitForTimeout(450);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(own).toContainText('It ran out today.');
   await page.unroute('**/api/**');
   await page.reload();
   await page.waitForLoadState('networkidle');

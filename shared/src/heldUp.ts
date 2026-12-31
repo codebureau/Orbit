@@ -8,16 +8,22 @@ import { type Advice, about, duration, ranOutWords, sentence, willRunOut } from 
 /** Nobody knows when, so it is asked again after this long. */
 export const ASK_AGAIN_DAYS = 7;
 /** With no report to end with, it matters for this long after that day. Later is another time. */
-export const OVER_AFTER_DAYS = 7;
+const OVER_AFTER_DAYS = 7;
 export const LONGEST_HELD_UP_DAYS = 365;
 export const WHY_LENGTH = 60;
 
 type HeldUp = NonNullable<Item['heldUp']>;
 type Kept = Pick<Item, 'kind' | 'leadDays' | 'low' | 'ranOut'>;
 
-/** Whether it is still about what is needed now. */
-export const stillMatters = ({ until, lowId }: Pick<HeldUp, 'until' | 'lowId'>, on: DateOnly) =>
-  lowId !== undefined || daysFrom(until, on) <= OVER_AFTER_DAYS;
+/** Whether it is still about what is needed now, which it is for as long as what ran out by then is. */
+export const stillMatters = (
+  { until, lowId }: Pick<HeldUp, 'until' | 'lowId'>,
+  on: DateOnly,
+  ranOut: Item['ranOut'],
+) =>
+  lowId !== undefined ||
+  daysFrom(until, on) <= OVER_AFTER_DAYS ||
+  (ranOut !== undefined && ranOut.on <= until);
 
 /** "order", "buy", "book" or "do". */
 export const verb = ({ kind, leadDays }: Pick<Item, 'kind' | 'leadDays'>) =>

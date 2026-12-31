@@ -223,21 +223,23 @@ export function registerItems(
       }
       const own = [meaning(request, request.params.lowId), household.id];
       const current = `${OWN_LOW} AND undone_at IS NULL AND got_at IS NULL`;
+      const low = db.prepare(`SELECT item_id FROM running_low WHERE ${current}`).get(...own);
+      const someLeft = on || !low ? null : afterLast(db, String(low.item_id), at);
       db.prepare(
         `UPDATE running_low SET lasts_days = coalesce(?, lasts_days), needed_on = ?,
-           lasts_set_by = ?,
+           some_left_at = coalesce(?, some_left_at), lasts_set_by = ?,
            lasts_set_at = max(coalesce(lasts_set_at, ''), ?)
          WHERE ${current} AND (lasts_set_at IS NULL OR lasts_set_at <= ?)`,
       ).run(
         on ? null : (length ?? null),
         on ?? null,
+        someLeft,
         person.id,
         at.toISOString(),
         ...own,
         orJustAfter(at),
       );
-      const found = db.prepare(`SELECT 1 FROM running_low WHERE ${current}`).get(...own);
-      return answer(request, reply, found !== undefined);
+      return answer(request, reply, low !== undefined);
     },
   );
 

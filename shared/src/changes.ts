@@ -29,13 +29,13 @@ export type FixChange = Kept & {
   about: string;
 } /** `back`: what there was before someone said there was none, to show that at once. */ & (
     | { kind: 'fix'; fix: Fix; back?: Pick<Item, 'supply' | 'ranOut'> }
-    | { kind: 'undoFix' }
+    | { kind: 'undoFix'; back?: Pick<Item, 'supply' | 'ranOut'> & { itemId: string } }
   );
 export type Fix =
   /** An order's: only those that were wrong. `arrivedOn` null: nobody is sure. */
   | { kind: 'dates'; orderedOn?: DateOnly; arrivedOn?: DateOnly | null }
   /** It never happened. `left` is anything said about how much there was. */
-  | { kind: 'notSo'; what: 'low' | 'order' | 'left' }
+  | { kind: 'notSo'; what: 'low' | 'order' | 'left' | 'ranOut' }
   /** A Routine was not done that day, whoever said so. */
   | { kind: 'notDone'; on: DateOnly }
   /** An Item or a Routine. */
@@ -178,7 +178,15 @@ export type ItemChange = Kept & { itemId: string } & (
 
 /** Everything as it should look once `change` is sent. */
 export function applyTo(all: Everything, change: Change, timeZone: string): Everything {
-  if ('fixId' in change) return change.kind === 'fix' ? applyFix(all, change) : all;
+  if ('fixId' in change) {
+    if (change.kind === 'fix') return applyFix(all, change);
+    if (!change.back) return all;
+    const { itemId, ...back } = change.back;
+    return {
+      ...all,
+      items: all.items.map((item) => (item.id === itemId ? { ...item, ...back } : item)),
+    };
+  }
   if (change.kind === 'justMe' || change.kind === 'share') return seenBy(all, change);
   if ('itemId' in change) {
     const items = applyChange(all.items, change, timeZone);
@@ -284,7 +292,7 @@ const pastOf = (
   ...(supplier && { supplier }),
   ...(link && { link }),
   ...(typeof price === 'number' && { price }),
-  ...(heldUp && stillMatters(heldUp, orderedOn) && { heldUp: true as const }),
+  ...(heldUp && stillMatters(heldUp, orderedOn, ranOut) && { heldUp: true as const }),
   ...(ranOutFirst(ranOut, arrivedOn) && { timing: 'ranOut' as const }),
 });
 /** Something got there and then. */
@@ -584,7 +592,10 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
           arrivedOn,
           day,
           item.leadDays,
-          dealtWith ? item.low?.noticedOn : undefined,
+          [dealtWith && item.low?.noticedOn, item.ranOut?.on]
+            .filter((on) => typeof on === 'string')
+            .sort()
+            .at(-1),
         );
         // One that came before it ran out is what ran out.
         const gone = item.ranOut && !ranOutFirst(item.ranOut, arrivedOn);

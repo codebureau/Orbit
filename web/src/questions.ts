@@ -31,14 +31,16 @@ export const PAIR_HINT = 'If so, Orbit can work out when to order, in time for t
 
 export const DUE_LABEL = 'When is it next due?';
 export const LEFT_LABEL = 'How much is left?';
-/** Rough on purpose: Orbit never asks anyone to count. Each is how many days that much lasts. */
 /** Where nothing else says it has run out. */
 export const NONE_LEFT = { value: 0, label: 'None' };
-export const leftChoices = (orderLasts: number) => [
-  { value: orderLasts, label: 'Nearly all of it' },
-  { value: Math.round(orderLasts / 2), label: 'About half' },
-  { value: Math.round(orderLasts / 5), label: 'Not much' },
-];
+/** Rough on purpose: Orbit never asks anyone to count. Each is how many days that much lasts. */
+export const leftChoices = (orderLasts: number) =>
+  [
+    { value: orderLasts, label: 'Nearly all of it' },
+    { value: Math.round(orderLasts / 2), label: 'About half' },
+    { value: Math.round(orderLasts / 5), label: 'Not much' },
+    // None would say that it has run out.
+  ].filter(({ value }) => value > 0);
 
 const lengths = (days: number[]) =>
   days.map((value) => ({ value, label: sentence(duration(value)) }));

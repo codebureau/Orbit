@@ -818,18 +818,28 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
 
   /** There is none left, or there is after all. */
   function ranOut({ id: itemId, name, supply, ranOut: was }: Item, taken: string | null) {
-    const takeBack = (about: string, back: Pick<Item, 'supply' | 'ranOut'>) => ({
+    const takeBack = (
+      what: 'left' | 'ranOut',
+      about: string,
+      back: Pick<Item, 'supply' | 'ranOut'>,
+    ) => ({
       kind: 'fix' as const,
       fixId: crypto.randomUUID(),
       about,
-      fix: { kind: 'notSo' as const, what: 'left' as const },
+      fix: { kind: 'notSo' as const, what },
       back,
     });
     if (taken) {
-      const change = takeBack(taken, { supply: null, ranOut: undefined });
+      const change = takeBack('ranOut', taken, { supply: null, ranOut: undefined });
       return act(change, {
         text: `${name}: hasn’t run out`,
-        undo: () => act({ kind: 'undoFix', fixId: change.fixId, about: taken }),
+        undo: () =>
+          act({
+            kind: 'undoFix',
+            fixId: change.fixId,
+            about: taken,
+            back: { itemId, supply, ranOut: was },
+          }),
       });
     }
     const checkId = crypto.randomUUID();
@@ -837,7 +847,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       { kind: 'left', itemId, checkId, days: 0 },
       {
         text: `Run out: ${name}`,
-        undo: () => act(takeBack(checkId, { supply, ranOut: was })),
+        undo: () => act(takeBack('left', checkId, { supply, ranOut: was })),
       },
     );
   }

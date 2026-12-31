@@ -10,6 +10,7 @@ import { ago, changesTo, id, NOT_REPORTED_SINCE, orJustAfter } from './changes.t
 import { type Db, transaction } from './db.ts';
 import { backToTwo, FINISHED, wouldClash } from './finished.ts';
 import { yoursOf } from './own.ts';
+import { ranOutOf } from './ranOut.ts';
 import { partIfSeenApart } from './seen.ts';
 import { sightOf } from './sight.ts';
 
@@ -35,7 +36,12 @@ interface Standing {
 /** Two days of one Routine are corrected separately. */
 const keyOf = (fix: Fix) => (fix.kind === 'notDone' ? `notDone ${fix.on}` : fix.kind);
 
-const RECORDS = { low: 'running_low', order: 'item_order', left: 'supply_check' } as const;
+const RECORDS = {
+  low: 'running_low',
+  order: 'item_order',
+  left: 'supply_check',
+  ranOut: 'supply_check',
+} as const;
 const KEPT = ['item', 'routine'] as const;
 /** Nothing newer says how much there was, so a report can still be the latest word. */
 const NOTHING_SINCE = `NOT EXISTS (SELECT 1 FROM supply_check
@@ -290,10 +296,14 @@ export function registerFixes(
         if (newer(row.arrived_at ?? null) || newer(row.got_at ?? null)) return null;
         const already = row.undone_at !== null;
         // A One-off that wasn't done after all comes back.
-        if (fix.what !== 'left' && wouldClash(db, String(row.item_id), household, now())) {
+        if (table !== 'supply_check' && wouldClash(db, String(row.item_id), household, now())) {
           throw new Refusal('name_used');
         }
-        const edits = [edit(table, about, undone)];
+        // There is some after all, whoever else had said so by then.
+        const same = fix.what === 'ranOut' ? ranOutOf(db, household.id).saidWith(about) : [];
+        const edits = [about, ...same.filter((one) => one !== about)]
+          .filter((one) => one === about || !newer(get(table, one)?.said_at))
+          .map((one) => edit(table, one, undone));
         const low = row.low_id ? get('running_low', String(row.low_id)) : undefined;
         // If someone else said they got it, that stands.
         if (low && !already && low.got_by === row.arrived_by) {
@@ -359,6 +369,8 @@ export function registerFixes(
         );
       }
       case 'notSo': {
+        // Anyone who can say how much is left can say that there is some.
+        if (fix.what === 'ranOut') return true;
         const row = get(RECORDS[fix.what], about);
         return row !== undefined && yoursOf(db, personId, fix.what, row).includes('it');
       }

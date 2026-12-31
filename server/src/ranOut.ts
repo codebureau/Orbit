@@ -16,6 +16,8 @@ export interface RanOut {
   before: (itemId: string, at?: string) => { id: string; on: DateOnly } | undefined;
   /** A report made once it had run out, or a check since replaced, says nothing about how much there was. */
   isBeside: (recordId: string) => boolean;
+  /** Every time it was said, of the time that this was. */
+  saidWith: (checkId: string) => string[];
 }
 
 /** In all of a Household, with what is no longer kept track of. */
@@ -47,7 +49,7 @@ export function ranOutOf(db: Db, householdId: string): RanOut {
     add(row.item_id, { at: String(row.arrived_at), ...came });
   }
   const lows = rows(
-    `SELECT running_low.id, item_id, reported_at, lasts_set_at, needed_on, got_at, not_got,
+    `SELECT running_low.id, item_id, reported_at, some_left_at, got_at, not_got,
        EXISTS (SELECT 1 FROM item_order WHERE low_id = running_low.id AND item_order.undone_at IS NULL) AS by_order
      FROM running_low ${kept}`,
   );
@@ -56,13 +58,12 @@ export function ranOutOf(db: Db, householdId: string): RanOut {
     if (row.got_at !== null && !row.not_got && !row.by_order) {
       add(row.item_id, { at: String(row.got_at) });
     }
-    // A day it is Needed by doesn't say that any is left.
-    if (row.lasts_set_at !== null && row.needed_on === null) {
-      add(row.item_id, { at: String(row.lasts_set_at) });
-    }
+    if (row.some_left_at !== null) add(row.item_id, { at: String(row.some_left_at) });
   }
 
   const beside = new Set<string>();
+  /** Of each, the first to say so. */
+  const first = new Map<string, string>();
   for (const all of said.values()) {
     all.sort((a, b) => a.at.localeCompare(b.at));
     all.forEach((one, n) => {
@@ -70,21 +71,27 @@ export function ranOutOf(db: Db, householdId: string): RanOut {
       if (one.ranOut && last) {
         // Said again, it is still from the first time.
         beside.add(one.ranOut.id);
+        first.set(one.ranOut.id, last.id);
         one.ranOut = last;
       } else if (last && one.came && one.came < last.on) {
         one.ranOut = last;
-      }
+      } else if (one.ranOut) first.set(one.ranOut.id, one.ranOut.id);
     });
   }
   const before: RanOut['before'] = (itemId, at) =>
     said.get(itemId)?.findLast((one) => !at || one.at < at)?.ranOut;
   for (const row of lows) {
-    const [from, set] = [String(row.reported_at), row.lasts_set_at];
+    const [from, set] = [String(row.reported_at), row.some_left_at];
     if (set === null && before(String(row.item_id), from)) beside.add(String(row.id));
-    if (set === null || row.needed_on !== null) continue;
+    if (set === null) continue;
     // There was some after all, and how long that lasts is counted from when it was noticed.
     const wrong = before(String(row.item_id), String(set));
     if (wrong) beside.add(wrong.id);
   }
-  return { before, isBeside: (recordId) => beside.has(recordId) };
+  return {
+    before,
+    isBeside: (recordId) => beside.has(recordId),
+    saidWith: (checkId) =>
+      [...first].filter(([, of]) => of === first.get(checkId)).map(([id]) => id),
+  };
 }

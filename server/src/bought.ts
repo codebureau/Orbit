@@ -108,7 +108,7 @@ function lastedIn(db: Db, { id }: Seen, ranOut: RanOut) {
            JOIN item ON item.id = item_id
            WHERE household_id = ?1 AND undone_at IS NULL AND needed_on IS NULL
          UNION ALL SELECT supply_check.id, item_id, said_on, said_at, days FROM supply_check JOIN item ON item.id = item_id
-           WHERE household_id = ?1 AND undone_at IS NULL AND halves IS NULL`,
+           WHERE household_id = ?1 AND undone_at IS NULL AND (halves IS NULL OR halves = 0)`,
       )
       .all(id)
       .filter((row) => !ranOut.isBeside(String(row.id)))

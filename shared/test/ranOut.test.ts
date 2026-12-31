@@ -2,7 +2,6 @@ import { expect, test } from 'vitest';
 import type { Item } from '../src/api.ts';
 import { onItsWay } from '../src/onItsWay.ts';
 import { nudge, summary } from '../src/reminders.ts';
-import { suggest } from '../src/suggest.ts';
 import { attention, standing } from '../src/supply.ts';
 
 const today = '2026-03-02'; // Monday
@@ -55,27 +54,19 @@ test('on its way, it says so instead of guessing', () => {
   expect(says({}, '2026-03-09')).toBe('It was expected about Wed 4 Mar. It ran out Mon 2 Mar.');
 });
 
-test('it is in the summary that day, and never "the last day" after someone has said so', () => {
+test('it is in the summary every day for a week, and never "the last day" after someone has said so', () => {
   expect(summary([tea()], today)?.title).toBe('Tea: ran out today');
-  expect(summary([tea()], '2026-03-03')).toBeUndefined();
+  // Said after that morning's, the next is the first anyone else hears of it.
+  expect(summary([tea()], '2026-03-03')?.title).toBe('Tea: ran out yesterday');
+  expect(summary([tea({ low: null })], '2026-03-08')?.title).toBe('Tea: ran out Mon 2 Mar');
+  expect(summary([tea()], '2026-03-09')).toBeUndefined();
   expect(nudge(tea(), today)).toBeUndefined();
   expect(nudge(tea(), today, true)?.title).toBe('Tea: ran out today');
   // It comes back once, on the day it can be ordered.
   const held = tea({ heldUp: { id: 'held', until: '2026-03-10' } });
   expect(summary([held], '2026-03-05')).toBeUndefined();
   expect(summary([held], '2026-03-10')?.title).toBe('Tea: ran out Mon 2 Mar');
-});
-
-test('running out while it was held up is no reason to be told sooner', () => {
-  const past = (more: object = {}) =>
-    ['2026-02-01', '2026-01-01', '2025-12-01'].map((orderedOn, n) => ({
-      id: String(n),
-      orderedOn,
-      arrivedOn: orderedOn.replace('-01', '-03').replace('2026-03-01', '2026-01-03'),
-      timing: 'ranOut' as const,
-      ...more,
-    }));
-  const item = (more?: object) =>
-    tea({ ranOut: undefined, low: null, past: past(more), leadDays: 60 });
-  expect(suggest(item({ heldUp: true }))).toBeUndefined();
+  expect(summary([held], '2026-03-11')).toBeUndefined();
+  const sooner = tea({ heldUp: { id: 'held', until: '2026-03-04' } });
+  expect(summary([sooner], '2026-03-05')).toBeUndefined();
 });
