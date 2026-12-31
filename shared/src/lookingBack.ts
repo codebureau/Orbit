@@ -1,7 +1,7 @@
 import { LONGEST_ORDER_DAYS, lastedValue, MOST_LASTED, readLasted } from './answers.ts';
 import { addDays, type DateOnly, daysFrom } from './dates.ts';
 import { sameName } from './names.ts';
-import { priceName } from './past.ts';
+import { priceName, type Timing } from './past.ts';
 import { duration } from './runningLow.ts';
 import { usual, WORTH_DAYS, within } from './suggest.ts';
 
@@ -25,6 +25,8 @@ export interface Bought {
   supplier: string | null;
   /** How many days it took to arrive, if both days are known. Never for one bought there and then, or a service. */
   took?: number;
+  /** How its timing went, if anyone could say. Never for one bought there and then, or a service. */
+  timing?: Exclude<Timing, 'unsure'>;
   /** About how many days it lasted, once that is known. Never for a service. */
   lasted?: number;
   /** It came before what is bought was changed, such as to a bigger pack. */
@@ -252,6 +254,26 @@ function slowerWords(those: Bought[]): string {
   return `${now > before ? 'Slower' : 'Quicker'} to arrive lately, ${about(now)} instead of ${within(before)}.`;
 }
 
+/** How often it had run out before the next one came, latest first. Nothing if it never has, or nobody said. */
+function ranOutWords(those: Bought[]): string {
+  const all = those.flatMap(({ timing }) => timing ?? []);
+  const out = all.filter((timing) => timing === 'ranOut').length;
+  if (out === 0) return '';
+  // Said where that isn't all of them, so that a gap is never hidden.
+  const known = those.length > all.length ? 'known ' : '';
+  const times = `${known}${all.length === 1 ? 'time' : 'times'}`;
+  const often =
+    out < all.length
+      ? `${out} of ${known && 'the '}${all.length} ${times}`
+      : all.length === 1
+        ? `the one ${times}`
+        : all.length === 2
+          ? `both ${times}`
+          : `all ${out} ${times}`;
+  const better = !all.slice(0, LATELY).includes('ranOut');
+  return `Ran out first ${often}${better ? `, but not the last ${LATELY}` : ''}.`;
+}
+
 /** What one cost last, next to the first time in all this. */
 function costWords(those: Bought[]): string {
   const priced = those.filter((one): one is Bought & { price: number } => one.price !== null);
@@ -403,6 +425,7 @@ export function partWords(
       `${often}.`,
       by === 'thing' && lastsWords(lasts),
       by === 'thing' && costWords(those),
+      by === 'thing' && ranOutWords(those),
       by === 'thing' && slowerWords(those),
       by === 'supplier' && those[0]?.supplier && takesWords(those),
       gap,

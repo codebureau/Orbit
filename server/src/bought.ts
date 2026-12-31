@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { daysFrom, todayIn } from '../../shared/src/dates.ts';
 import { type Bought, lastedEach } from '../../shared/src/lookingBack.ts';
+import { hasTiming } from '../../shared/src/past.ts';
 import { acting, type Seen } from './auth.ts';
 import type { Db } from './db.ts';
 import { subjects } from './history.ts';
@@ -26,6 +27,7 @@ function boughtIn(db: Db, household: Seen, now: Date): Bought[] {
   return db
     .prepare(
       `SELECT item_order.*, ${about('price')} AS price, ${about('supplier')} AS supplier,
+         ${about('timing')} AS timing,
          ${answer('topic')} AS topic, ${answer('oneOff')} AS one_off
        FROM item_order JOIN item ON item.id = item_id
        WHERE household_id = ? AND undone_at IS NULL`,
@@ -44,12 +46,14 @@ function boughtIn(db: Db, household: Seen, now: Date): Bought[] {
       const day = service
         ? (said(row.arrived_on) ?? todayIn(household.timeZone, new Date(String(row.arrived_at))))
         : String(row.ordered_on);
+      const timing = hasTiming({ got: row.got === 1 }, of.kind) && said(row.timing);
       return {
         id: String(row.id),
         of: { id: of.id, name: of.name, service, topic: said(row.topic) },
         day,
         price,
         supplier: said(row.supplier),
+        ...(timing && timing !== 'unsure' && { timing: timing as Bought['timing'] }),
         ...(!service &&
           row.got !== 1 &&
           row.arrived_on !== null && { took: daysFrom(day, String(row.arrived_on)) }),

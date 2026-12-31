@@ -194,6 +194,8 @@ built around that moment.
   much longer. Usual is the middle one, and things ordered and arriving on the same days are one delivery. One
   thing says if it has been slower or quicker to arrive lately, from six deliveries on. Days nobody was sure of
   are left out.
+- One thing says how often it had run out before the next one came, out of the times anyone said how that went,
+  and if it hasn't the last three times. Nothing is said if it never has.
 - How often one came after the day it was expected isn't said: that day can be moved, and the first isn't kept.
 - It is only what someone said. How many have no cost given is always said, and none is guessed. A One-off
   without a cost is left out, as most jobs cost nothing.

@@ -189,7 +189,7 @@ export function LookingBackSheet({
                     />
                   )}
                   {isOpen &&
-                    group.those.map(({ id, of, day, price, supplier, took, lasted }) => (
+                    group.those.map(({ id, of, day, price, supplier, took, timing, lasted }) => (
                       <button
                         className="fact under"
                         type="button"
@@ -207,6 +207,7 @@ export function LookingBackSheet({
                             (by === 'thing' || by === 'supplier') &&
                               took !== undefined &&
                               `took ${within(took)}`,
+                            by === 'thing' && timing === 'ranOut' && 'ran out first',
                             by === 'thing' &&
                               lasted !== undefined &&
                               `lasted about ${roughly(lasted)}`,

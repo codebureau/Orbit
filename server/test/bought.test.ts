@@ -346,3 +346,20 @@ test('how long one took to arrive is only known where both days are', async () =
   expect(rest.map(({ id }) => id)).toEqual(expect.arrayContaining([waiting, clean, got.id]));
   expect(rest).toHaveLength(4);
 });
+
+test('how its timing went is only there once someone could say, and not once it is a service', async () => {
+  const tea = await item('Tea');
+  const id = await ordered(tea);
+  await send('PUT', `/orders/${id}/arrived`, { daysAgo: 0, ago: 0 });
+  const says = async (value: string | null) => {
+    await send('PUT', `/orders/${id}/facts/timing`, { value, ago: 0 });
+    return (await bought())[0]?.timing;
+  };
+  expect(await says('ranOut')).toBe('ranOut');
+  expect(await says('unsure')).toBeUndefined();
+  expect(await says(null)).toBeUndefined();
+  expect(await says('early')).toBe('early');
+  await say(tea, 'kind', 'service');
+  expect(await bought()).toMatchObject([{ of: { service: true } }]);
+  expect((await bought())[0]?.timing).toBeUndefined();
+});
