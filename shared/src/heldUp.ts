@@ -13,7 +13,7 @@ export const LONGEST_HELD_UP_DAYS = 365;
 export const WHY_LENGTH = 60;
 
 type HeldUp = NonNullable<Item['heldUp']>;
-type Kept = Pick<Item, 'kind' | 'leadDays' | 'low' | 'ranOut'>;
+type Kept = Pick<Item, 'kind' | 'leadDays' | 'low' | 'ranOut' | 'nextFrom'>;
 
 /** Whether it is still about what is needed now, which it is for as long as what ran out by then is. */
 export const stillMatters = (
@@ -75,22 +75,23 @@ export function adviseHeldUp(
 /** That it may run out, or be late, and for about how long. Only ever what is likely. */
 function whatFollows(item: Kept & { heldUp: HeldUp }, neededBy: DateOnly, today: DateOnly): string {
   const { until, unsure } = item.heldUp;
-  const { kind, leadDays, low, ranOut } = item;
+  const { kind, leadDays, low, ranOut, nextFrom } = item;
+  const due = nextFrom === 'due' ? dayName(neededBy, today) : about(neededBy, today);
   const ready = addDays(until, leadDays ?? 0);
   const past = neededBy < today;
   const short = daysFrom(neededBy, ready);
   // Without a day to count to, that it is likely is all there is to say.
   const vague = unsure || (leadDays === null && kind !== 'service');
   if (kind === 'service' || low?.neededOn) {
-    const due = low?.neededOn
+    const when = low?.neededOn
       ? `${past ? 'Was needed' : 'Needed'} by ${dayName(neededBy, today)}`
-      : `${past ? 'Was due' : 'Due'} ${about(neededBy, today)}`;
+      : `${past ? 'Was due' : 'Due'} ${due}`;
     if (past) {
       const done = kind === 'service' ? 'be done' : 'come';
-      return vague ? `${due}.` : `${due}. It may not ${done} until ${about(ready, today)}.`;
+      return vague ? `${when}.` : `${when}. It may not ${done} until ${about(ready, today)}.`;
     }
-    if (short <= 0) return `${due}.`;
-    return `${due}, so it may be ${vague ? '' : `about ${duration(short)} `}late.`;
+    if (short <= 0) return `${when}.`;
+    return `${when}, so it may be ${vague ? '' : `about ${duration(short)} `}late.`;
   }
   const without = vague ? '' : ` You may be without it until ${about(ready, today)}.`;
   if (ranOut) return `${sentence(ranOutWords(ranOut.on, today))}.${without}`;

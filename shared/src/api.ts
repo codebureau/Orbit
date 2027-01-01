@@ -1,6 +1,7 @@
 /** What the server and the phone app say to each other. */
 
 import type { Count, Use } from './counting.ts';
+import type { DueDay } from './nextDue.ts';
 import type { Facts, Past } from './past.ts';
 import type { Routine } from './routines.ts';
 
@@ -125,9 +126,10 @@ export interface Item {
   /**
    * What Supply is estimated from: on that day there were `left` days' worth, plus `orders` just
    * arrived. Null if nothing has ever been recorded. `count` is instead how many there were, once
-   * known, and is what counts for something a Routine uses.
+   * known, and is what counts for something a Routine uses. `due` is which one was done, for a service
+   * that keeps its day.
    */
-  supply: { on: string; left: number; orders: number; count?: Count } | null;
+  supply: { on: string; left: number; orders: number; count?: Count; due?: DueDay } | null;
   low: {
     id: string;
     noticedOn: string;
@@ -176,6 +178,11 @@ export interface Item {
   oneOff?: 1 | null;
   /** The day a one-off needs doing by, or "any" if any day will do. Missing until someone says. */
   by?: string | null;
+  /**
+   * What the next of a service is counted from: when it was last "done", or the day it was "due", which it then
+   * keeps to. Missing until someone says, which is when it was done.
+   */
+  nextFrom?: 'done' | 'due' | null;
   /** Anything else worth knowing, in someone's own words. Missing if there is nothing. */
   note?: string | null;
   /** What it is to do with, such as Pets. '' if someone said nothing in particular; missing until someone says. */

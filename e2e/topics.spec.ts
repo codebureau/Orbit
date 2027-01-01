@@ -219,7 +219,8 @@ test('it goes along when something turns out to be done on set days', async ({ p
   await page.goto('/');
   await openThing(page, 'Awning check');
   const sent = page.waitForRequest(/\/routines\/[^/]+\/topic$/);
-  await pick(page, 'Something done on set days');
+  await pick(page, 'Something that repeats');
+  await pick(page, 'Set days of the week or month');
   // Someone else may have added the same Routine and said what it is to do with.
   expect((await sent).postDataJSON()).toMatchObject({ value: '', ifNone: true });
 });

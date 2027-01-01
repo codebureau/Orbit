@@ -18,7 +18,7 @@ import {
   sentence,
 } from '../../shared/src/runningLow.ts';
 import { shopFor, supplierFact } from '../../shared/src/shops.ts';
-import { oneOffBy, standing, usually } from '../../shared/src/supply.ts';
+import { asksLead, keepsDay, oneOffBy, standing, usually } from '../../shared/src/supply.ts';
 import { type Type, typeName, typeOf } from '../../shared/src/types.ts';
 import { type Asked, Asks } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
@@ -416,7 +416,7 @@ export function NeedingCard({
   const [ordered, gotIt] = service ? ['Booked', 'Done'] : ['Ordered', 'Got it'];
   const shop = shopFor(item);
   const lead = leadQuestion(item.kind);
-  const unsaid = mayChange && item.leadDays === null;
+  const unsaid = mayChange && asksLead(item);
   const { low, heldUp } = item;
   const isHeldUp = heldUp !== undefined && heldUp.until > today;
   const asksWhy = justHeldUp && isHeldUp && !heldUp.why;
@@ -461,7 +461,7 @@ export function NeedingCard({
       ? [
           {
             id: 'due',
-            fact: 'Due about',
+            fact: keepsDay(item) ? 'Due' : 'Due about',
             known: dayName(item.advice.neededBy, today),
             ask: (done: (next?: string) => void) => (
               <DayAsk
@@ -623,7 +623,7 @@ export function NeedingCard({
       }
       main={local ? got : order}
       // It may still turn out to need booking.
-      actions={local ? item.leadDays === null && order : got}
+      actions={local ? asksLead(item) && order : got}
     />
   );
 }

@@ -1,6 +1,6 @@
 import type { Item } from './api.ts';
 import { type Portion, portionNames } from './counting.ts';
-import { addDays, type Clock, type DateOnly, dayName, daysFrom } from './dates.ts';
+import { addDays, addMonths, type Clock, type DateOnly, dayName, daysFrom } from './dates.ts';
 import { duration, sentence } from './runningLow.ts';
 
 /** Without a Cut-off, it stays this many days after its own, or until the next one comes up. */
@@ -106,15 +106,6 @@ export interface Occurrence {
   was?: DateOnly;
   /** Another day whose occurrence was moved to this one, so both are done together. */
   joined?: DateOnly;
-}
-
-/** A date with no time, so clocks changing never moves it. The 31st is the last day of a short month. */
-function addMonths(date: DateOnly, months: number): DateOnly {
-  const [year = 0, month = 1, day = 1] = date.split('-').map(Number);
-  const last = new Date(Date.UTC(year, month - 1 + months + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(year, month - 1 + months, Math.min(day, last)))
-    .toISOString()
-    .slice(0, 10);
 }
 
 /** Counted from the day it started, so doing one late never moves the next. */

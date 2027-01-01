@@ -11,7 +11,7 @@ import { Choices } from './Choices.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import { useMayChange } from './mayChange.ts';
 import { FromAsk, type Known, PriceAsk } from './OrderFacts.tsx';
-import { EVERY } from './questions.ts';
+import { EVERY, FROM, FROM_LABEL, fromName } from './questions.ts';
 import { Sheet } from './Sheet.tsx';
 import { SeesNew } from './WhoDoes.tsx';
 
@@ -23,6 +23,8 @@ export interface Due {
   says: Says;
   /** About how many days between one and the next. Only asked of something new. */
   every?: number;
+  /** What the next is counted from. Only with how often. */
+  nextFrom?: 'done' | 'due';
 }
 
 /** Something that comes round and needs doing. One that is Booked already has its day. */
@@ -57,6 +59,8 @@ export function DueSheet({ read, items, known, others, today, onDue, onOrder, on
   const [name, setName] = useState('');
   const [justMe, setJustMe] = useState(false);
   const [every, setEvery] = useState<number>();
+  // What is renewed or paid mostly keeps its day.
+  const [nextFrom, setNextFrom] = useState<'done' | 'due'>('due');
   const [on, setOn] = useState(read?.dueOn);
   const [says, setSays] = useState<Says>({ supplier: read?.supplier, price: read?.price });
   const [problem, setProblem] = useState<string>();
@@ -135,6 +139,26 @@ export function DueSheet({ read, items, known, others, today, onDue, onOrder, on
               />
             ),
           } as Asked,
+          ...(every
+            ? [
+                {
+                  id: 'nextFrom',
+                  fact: 'The next is counted from',
+                  known: fromName(nextFrom),
+                  ask: (folded: () => void) => (
+                    <Choices
+                      label={FROM_LABEL}
+                      options={FROM}
+                      chosen={nextFrom}
+                      onChoose={(value) => {
+                        folded();
+                        setNextFrom(value);
+                      }}
+                    />
+                  ),
+                } as Asked,
+              ]
+            : []),
         ]
       : []),
   ];
@@ -147,7 +171,8 @@ export function DueSheet({ read, items, known, others, today, onDue, onOrder, on
         onSubmit={(event) => {
           event.preventDefault();
           const of = item ?? (isNew ? { name, justMe } : undefined);
-          if (of && on) setProblem(onDue({ of, on, says, ...(isNew && every && { every }) }));
+          if (of && on)
+            setProblem(onDue({ of, on, says, ...(isNew && every && { every, nextFrom }) }));
         }}
       >
         {services.length > 0 && (

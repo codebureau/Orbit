@@ -25,7 +25,7 @@ import {
 import { type Advice, FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { supplierFact, undoFact } from '../../shared/src/shops.ts';
 import { deliveryWords, leadChanges } from '../../shared/src/suggest.ts';
-import { attention, isOneOff, isWhenever } from '../../shared/src/supply.ts';
+import { asksLead, attention, isOneOff, isWhenever } from '../../shared/src/supply.ts';
 import { sharing, topicOf, topicsIn } from '../../shared/src/topics.ts';
 import { typeOf } from '../../shared/src/types.ts';
 import { AddSheet } from './AddSheet.tsx';
@@ -732,7 +732,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   }
 
   /** What someone has checked from an email that says something is due. */
-  function dueOn({ of, on, says, every }: Due): string | undefined {
+  function dueOn({ of, on, says, every, nextFrom = 'due' }: Due): string | undefined {
     const known = 'id' in of ? of : named(items ?? [], of.name, of.justMe);
     const name = known?.name ?? cleanName(of.name);
     if (!name) return 'That needs a name.';
@@ -754,7 +754,10 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           // It is due that day, so there is nothing to book ahead.
           { kind: 'lead', itemId, days: 0 },
           ...(every
-            ? [{ kind: 'answer', itemId, question: 'orderLasts', value: every } as const]
+            ? [
+                { kind: 'answer', itemId, question: 'nextFrom', value: nextFrom } as const,
+                { kind: 'answer', itemId, question: 'orderLasts', value: every } as const,
+              ]
             : []),
           { kind: 'lasts', itemId, lowId, days: daysFrom(today, on), on, says },
         ],
@@ -1019,7 +1022,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     if ('parts' in thing) return false;
     const may = mayChangeIt(mayChange, thing);
     const comes = coming.find(({ id }) => id === thing.id);
-    if (!comes) return may && thing.leadDays === null && !isOneOff(thing);
+    if (!comes) return may && asksLead(thing) && !isOneOff(thing);
     const { late } = comes.waiting;
     return (
       late || toAsk(comes, { fresh: comes.id === askedOf, mayChange: may, skipped }).length > 0

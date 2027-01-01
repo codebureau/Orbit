@@ -34,7 +34,7 @@ test('an order runs out after as long as it usually lasts, across months and clo
   expect(runsOutOn({ ...litter, orderLasts: null })).toBeNull();
   expect(runsOutOn({ ...litter, supply: null })).toBeNull();
   const half = { on: '2026-03-02', left: 17, orders: 0 };
-  expect(runsOutOn({ supply: half, orderLasts: null })).toBe('2026-03-19');
+  expect(runsOutOn({ kind: null, supply: half, orderLasts: null })).toBe('2026-03-19');
 });
 
 test('what was left is used before a new order, and never counts as less than nothing', () => {

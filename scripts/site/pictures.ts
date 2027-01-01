@@ -60,7 +60,7 @@ export const PICTURES: Picture[] = [
   },
   {
     id: 'add',
-    says: 'Matches has just been added, and Orbit asks what it is: something to buy, to do now and then, to do once, or done on set days.',
+    says: 'Matches has just been added, and Orbit asks what it is: something to buy, to do once, or that repeats.',
     go: async (on) => {
       await on.tap('Add');
       await on.type('Something to keep track of', 'Matches');

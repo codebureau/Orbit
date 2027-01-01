@@ -21,6 +21,7 @@ async function add(page: Page, name: string, kind: string) {
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await sheet(page).getByLabel('Something to keep track of').fill(name);
   await pick(page, 'Add');
+  if (kind === 'Set days of the week or month') await pick(page, 'Something that repeats');
   await pick(page, kind);
 }
 /** Everything that has this name. */
@@ -67,7 +68,7 @@ test('starting from what is bought reaches the pair', async ({ page }, info) => 
 
 test('starting from what is done reaches the same pair', async ({ page }, info) => {
   await page.goto('/');
-  await add(page, 'Pond care', 'Something done on set days');
+  await add(page, 'Pond care', 'Set days of the week or month');
   await pick(page, 'Always the same');
   await pick(page, 'Every month');
   await say(page, 'When is it next?', day(20));
@@ -128,7 +129,7 @@ test('a new one is kept once anything is said, and not before', async ({ page })
 
 test('no, said from what is done, is not asked again from what is bought', async ({ page }) => {
   await page.goto('/');
-  await add(page, 'Shelf wax', 'Something done on set days');
+  await add(page, 'Shelf wax', 'Set days of the week or month');
   await pick(page, 'Always the same');
   await pick(page, 'Every month');
   await say(page, 'When is it next?', day(20));
@@ -153,7 +154,7 @@ test('two made apart with the same name are offered to each other, and no is kep
   test.setTimeout(20_000);
   await page.goto('/');
   for (const name of ['Vase tabs', 'Lawn feed']) {
-    await add(page, name, 'Something done on set days');
+    await add(page, name, 'Set days of the week or month');
     await pick(page, 'Always the same');
     await pick(page, 'Every month');
     await say(page, 'When is it next?', day(20));

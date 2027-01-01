@@ -25,6 +25,7 @@ export type Answers = Required<
     | 'regular'
     | 'oneOff'
     | 'by'
+    | 'nextFrom'
     | 'note'
     | 'barcode'
     | 'topic'
@@ -49,6 +50,7 @@ const QUESTIONS = [
   'regular',
   'oneOff',
   'by',
+  'nextFrom',
   'note',
   'barcode',
   'topic',
@@ -105,6 +107,7 @@ export function checkAnswer(question: string, value: unknown): string | number |
   if (question === 'kind') return value === 'buy' || value === 'service' ? value : undefined;
   if (question === 'oneOff') return value === 1 ? value : undefined;
   if (question === 'by') return value === 'any' || isDate(value) ? String(value) : undefined;
+  if (question === 'nextFrom') return value === 'done' || value === 'due' ? value : undefined;
   if (question === 'soon') return whole(value, MOST_SOON_DAYS) ? Number(value) : undefined;
   if (question === 'leadKept') return whole(value, 365) ? Number(value) : undefined;
   if (question === 'regular') return value === 'no' ? value : undefined;

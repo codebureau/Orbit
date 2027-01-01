@@ -61,8 +61,13 @@ built around that moment.
   too early? One at a time, never as a notification, and never for something bought there and then.
 - If Arrived isn't recorded a couple of days after it was expected, the Daily summary asks once. If
   ignored, the date stays unknown.
-- Something to do now and then is a Service. It says Done, and Booked too if it may need booking. Until someone
+- Something that repeats is set up by what the next is counted from: when it was last done or the day it was due, which is
+  a Service, or set days of the week or month, which is a Routine.
+- A Service says Done, and Booked too if it may need booking. Until someone
   says it does, the day it is due is its Act by date. The next is due a set time after the last was done, or on a given day.
+- One that keeps its day, such as a renewal, stays on it however early or late it is done. Its months are calendar
+  months. It is not asked whether it needs booking, though that can be said. Done again before the last one was even
+  due is the same one, so none is ever skipped. An email that says something new is due suggests this.
 - An order or booking can be given its own day, which is then used instead of the Lead time.
 
 ### Held up

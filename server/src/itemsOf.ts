@@ -146,6 +146,7 @@ export function itemsOf(
         regular,
         oneOff,
         by,
+        nextFrom,
         note,
         barcode,
         topic,
@@ -194,6 +195,7 @@ export function itemsOf(
         ...(regular && { regular }),
         ...(oneOff && { oneOff }),
         ...(by && { by }),
+        ...(nextFrom && { nextFrom }),
         ...(note && { note }),
         ...(barcode && { barcode }),
         // Said to be nothing in particular is something someone said.
@@ -437,7 +439,7 @@ function pastAnswers(db: Db, householdId: string): Map<string, PastAnswers> {
   for (const { item_id, question, value, set_at } of db
     .prepare(
       `SELECT past_answer.* FROM past_answer JOIN item ON item.id = item_id
-       WHERE household_id = ? AND removed_at IS NULL AND question IN ('orderLasts', 'lastedFrom', 'kind', 'packs', 'holds')
+       WHERE household_id = ? AND removed_at IS NULL AND question IN ('orderLasts', 'lastedFrom', 'kind', 'packs', 'holds', 'oneOff', 'nextFrom')
        ORDER BY set_at`,
     )
     .all(householdId)) {
@@ -451,7 +453,7 @@ function pastAnswers(db: Db, householdId: string): Map<string, PastAnswers> {
 function answersAt(
   past: PastAnswers = [],
   at: string,
-): Pick<Item, 'orderLasts' | 'kind' | 'packs' | 'holds'> {
+): Pick<Item, 'orderLasts' | 'kind' | 'packs' | 'holds' | 'oneOff' | 'nextFrom'> {
   const then = Object.fromEntries(
     past.filter(({ setAt }) => setAt <= at).map(({ question, value }) => [question, value]),
   );
@@ -493,7 +495,14 @@ function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, 
     // It had already been got, so how little there was no longer counted.
     if (low.unaware_got !== null && !low.by_order) continue;
     if (!ranOut.isBeside(String(low.id))) {
-      add(low.item_id, { day, at, kind: 'left', days: lastsDays(low), dealtWith: got });
+      add(low.item_id, {
+        day,
+        at,
+        kind: 'left',
+        days: lastsDays(low),
+        dealtWith: got,
+        ...(low.needed_on !== null && { neededOn: String(low.needed_on) }),
+      });
     }
     if (low.by_order || low.not_got) continue;
     add(low.item_id, { day: dayOf(got), at: got, kind: 'got' });
