@@ -395,7 +395,7 @@ export function registerItems(
           .prepare('SELECT 1 FROM same_as WHERE real_id = ? AND household_id = ? AND withdrawn = 0')
           .get(...own);
         const low = db.prepare(`SELECT * FROM running_low WHERE ${OWN_LOW}`).get(...own);
-        if (shared && !joined) {
+        if (shared && low?.id === request.params.lowId) {
           db.prepare(
             `UPDATE running_low SET given_up = 1 WHERE ${OWN_LOW} AND reported_by = ?`,
           ).run(...own, person.id);
@@ -411,7 +411,7 @@ export function registerItems(
           low &&
           !household.canChange &&
           [person.id, String(low.reported_by)].every((by) => isAddedTo(db, by, 'low', low));
-        if (low?.undone_at === null && (dealtWith || added)) return joined || 'added_since';
+        if (low?.undone_at === null && (dealtWith || added)) return 'added_since';
         const row = db
           .prepare(
             `UPDATE running_low

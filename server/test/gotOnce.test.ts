@@ -1095,6 +1095,10 @@ test('an older report can’t be put back over one made since', async () => {
 
 // Reported by two People, before either phone had heard from the other.
 
+const undoStays = async (lowId: string) => {
+  const url = `/api/households/${home}/running-low/${lowId}`;
+  return (await app.inject({ method: 'DELETE', url, headers: { cookie: sam } })).json();
+};
 const lets = (canChange: boolean) =>
   db
     .prepare("UPDATE household_person SET can_change = ? WHERE person_id = 'sam'")
@@ -1140,7 +1144,8 @@ test('a report both undo stays if one of them got it meanwhile', async () => {
   const theirs = await low(sam);
   await undoLow(mine);
   await gotLow(mine);
-  await undoLow(theirs, sam);
+  // They are told that it stays, as the only one to report it would be.
+  expect(await undoStays(theirs)).toEqual({ error: 'added_since' });
   expect(db.prepare('SELECT undone_at FROM running_low').get()?.undone_at).toBeNull();
   expect(await days()).toEqual(['2026-02-02']);
 });
@@ -1152,8 +1157,21 @@ test('or if someone else said how long it will last, to one who can only use thi
   const theirs = await low(sam);
   db.prepare("UPDATE running_low SET lasts_set_by = 'kim'").run();
   await undoLow(mine);
+  expect(await undoStays(theirs)).toEqual({ error: 'added_since' });
+  expect((await item()).low).not.toBeNull();
+});
+
+test('taking back one of two from one Person, or someone else’s, leaves the rest said', async () => {
+  const mine = await low();
+  const onTablet = await low();
+  const theirs = await low(sam);
+  await undoLow(onTablet);
+  await undoLow(mine, sam);
+  await undoLow(theirs);
   await undoLow(theirs, sam);
   expect((await item()).low).not.toBeNull();
+  await undoLow(mine);
+  expect((await item()).low).toBeNull();
 });
 
 test('with a report both undid gone, an older one is the latest word again', async () => {
