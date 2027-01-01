@@ -578,8 +578,7 @@ button {
   padding: 0;
 }
 
-.photo img,
-.mark {
+.when {
   position: absolute;
   bottom: 0;
   width: 0.375rem;
@@ -589,7 +588,7 @@ button {
 }
 
 /* It happened, but nobody said what it cost. */
-.mark.unsaid {
+.when.unsaid {
   bottom: 0.1875rem;
   width: 0.5rem;
   height: 0.5rem;
@@ -605,6 +604,7 @@ button {
   background: var(--ink-soft);
 }
 
+.photo img,
 .fact img {
   display: block;
   width: 56px;
@@ -1070,6 +1070,21 @@ a.way {
 
 .fact span {
   color: var(--ink-soft);
+}
+
+/* Looks like an answer, as one tap gives it. Its room is taken from the line, which is no taller. */
+.fact .offer {
+  margin: -0.3125rem -0.5rem -0.3125rem 0;
+  padding: 0.3125rem 0.875rem;
+  border-radius: 1rem;
+  background: var(--chip);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* That card has no colour of its own, so these would be lost in it. */
+.waits .fact {
+  background: var(--card);
 }
 
 /* What it is, before where it stands. */

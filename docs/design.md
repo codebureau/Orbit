@@ -18,11 +18,15 @@ If two jobs look alike, a screen turns into a sea of words. Each of these has it
 | **Do the thing** | Solid dark button, bold | Ordered |
 | **Go somewhere else** | Full width, outlined, with an arrow | Everything · 14 things › |
 | **What is known** | Full width, tinted: what it is, softer, then the answer in bold | Cost · 42.50 |
+| **Say it at once** | What is known, ending in a small light button | It has run out · Say so |
 | **Step back or put aside** | No background, softer colour | Change, Skip |
 
 - **Solid dark is only for the thing to do.** One on a card or panel. Never for something chosen.
 - **Orange is only for what needs someone,** and for Running low. It has three steps: see "How much it needs someone".
 - A question sits closer to its answers than to whatever came before it.
+- **A line under Change that asks something ends in words. One that says it in a single tap ends in a light button,**
+  so it isn't read as a fact. It is for what comes up now and then, not for the thing to do next.
+- On a quiet card the lines are tinted the other way, or they would be lost in it.
 - If a new piece of text fits none of these jobs, it probably isn't needed.
 
 The switch between Cards and Orbit is the one exception: a small solid mark shows which it is.

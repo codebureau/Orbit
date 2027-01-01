@@ -7,7 +7,7 @@ export interface Asked {
   fact: string;
   /** What is known. Missing until someone has said. */
   known?: string;
-  /** What tapping it does while nothing is known, if that isn't to add something. */
+  /** What tapping it does at once while nothing is known, rather than asking something. */
   offer?: string;
   /** Read out instead, where the two alone wouldn't say what tapping it does. */
   spoken?: string;
@@ -48,13 +48,13 @@ export function Asks({
   }
   return (
     <div className="asks" ref={lines}>
-      {all.map(({ id, fact, known, offer = 'Add', spoken, ask, onGo }) => (
+      {all.map(({ id, fact, known, offer, spoken, ask, onGo }) => (
         <Fragment key={id}>
           <button
             className="fact"
             type="button"
             aria-expanded={onGo ? undefined : id === open}
-            aria-label={spoken ?? `${fact} ${known ?? `(${offer.toLowerCase()})`}`}
+            aria-label={spoken ?? `${fact} ${known ?? `(${offer?.toLowerCase() ?? 'add'})`}`}
             onClick={
               onGo ??
               (({ currentTarget }) => {
@@ -64,7 +64,11 @@ export function Asks({
             }
           >
             <span>{fact}</span>
-            {known ? <strong>{known}</strong> : <span>{offer}</span>}
+            {known ? (
+              <strong>{known}</strong>
+            ) : (
+              <span className={offer && 'offer'}>{offer ?? 'Add'}</span>
+            )}
           </button>
           {id === open && ask && <div className="asked">{ask(fold)}</div>}
         </Fragment>

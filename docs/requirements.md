@@ -79,7 +79,7 @@ built around that moment.
 ### Ran out
 
 - When there is none left, someone can say so from its card in one tap, whether it is Running low, Held up or
-  On its way. For anything else, it is one of the answers to how much is left.
+  On its way. For anything else, it is with how long it lasts, in everything about it.
 - Only a Person says it. Days passing never do: until then Orbit says that it probably will.
 - Orbit keeps the day it was first said, and says "ran out Monday" instead of guessing. It needs ordering
   now, unless it is Held up or On its way, which stay as they are.
