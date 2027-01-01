@@ -1195,3 +1195,13 @@ test('but not if they said so themselves', async () => {
   await undoLow(theirs, sam);
   expect((await item()).low).toBeNull();
 });
+
+test('nobody can take back what someone else reported as well', async () => {
+  const mine = await low();
+  const theirs = await low(sam);
+  await undoLow(theirs);
+  await undoLow(mine);
+  expect((await item()).low).not.toBeNull();
+  await undoLow(theirs, sam);
+  expect((await item()).low).toBeNull();
+});
