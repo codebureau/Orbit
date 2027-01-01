@@ -30,6 +30,13 @@ async function paste(page: Page, text: string) {
   await wait(page);
 }
 
+/** Only asked straight away if there is no other service it could be. */
+async function call(page: Page, name: string) {
+  const isNew = sheet(page).getByRole('button', { name: 'Something new' });
+  if (await isNew.count()) await isNew.click();
+  await sheet(page).getByLabel('What to call it').fill(name);
+}
+
 test('something new that is due is checked, then comes up, and can be undone', async ({
   page,
 }, info) => {
@@ -44,9 +51,7 @@ test('something new that is due is checked, then comes up, and can be undone', a
   }
   const go = sheet(page).getByRole('button', { name: 'Remind me', exact: true });
   await expect(go).toBeDisabled();
-  const isNew = sheet(page).getByRole('button', { name: 'Something new' });
-  if (await isNew.count()) await isNew.click();
-  await sheet(page).getByLabel('What to call it').fill('Heater service');
+  await call(page, 'Heater service');
   await press(page, /^It comes round every/);
   await wait(page);
   await press(page, 'A year');
@@ -68,8 +73,7 @@ test('something new that is due is checked, then comes up, and can be undone', a
 
   await wait(page);
   await paste(page, email(3, '180.00'));
-  if (await isNew.count()) await isNew.click();
-  await sheet(page).getByLabel('What to call it').fill('Heater service');
+  await call(page, 'Heater service');
   await go.click();
   await expect(heater).toContainText('180.00 this time');
   await page.waitForLoadState('networkidle');
@@ -133,7 +137,7 @@ test('one taken for the other can be put right, and a name in use is refused', a
   // Booked already, so it has its day.
   await paste(page, email(9, '90.00'));
   await expect(sheet(page).getByRole('button', { name: 'Heater service' })).toHaveCount(0);
-  await sheet(page).getByLabel('What to call it').fill('heater service');
+  await call(page, 'heater service');
   await press(page, 'Remind me');
   await expect(sheet(page).getByRole('alert')).toContainText('already here');
 });

@@ -6,7 +6,7 @@ import { applyTo, type Change } from '../../shared/src/changes.ts';
 import { thisTime } from '../../shared/src/past.ts';
 import { buildApp } from '../src/app.ts';
 import { type Db, openDb } from '../src/db.ts';
-import { setUp } from '../src/people.ts';
+import { createDeviceCode, redeemDeviceCode, setUp } from '../src/people.ts';
 
 // What an email said of something due: what it costs and who it is with, until it is done.
 
@@ -16,6 +16,7 @@ let app: FastifyInstance;
 let clock: Date;
 let home: string;
 let alex: string;
+let sam: string;
 let rego: string;
 let lowId: string;
 
@@ -26,6 +27,9 @@ beforeEach(async () => {
   const names = { personName: 'Alex', householdName: 'Sample House', timeZone: zone };
   alex = `orbit_device=${setUp(db, names, clock)}`;
   home = String(db.prepare('SELECT id FROM household').get()?.id);
+  db.exec("INSERT INTO person VALUES ('sam', 'Sam', '2026-02-02')");
+  db.prepare("INSERT INTO household_person (household_id, person_id) VALUES (?, 'sam')").run(home);
+  sam = `orbit_device=${redeemDeviceCode(db, createDeviceCode(db, 'sam', clock).code, clock)}`;
   rego = randomUUID();
   lowId = randomUUID();
   await send('POST', '/items', { id: rego, name: 'Car rego', lowId, ago: 0 });
@@ -36,12 +40,17 @@ afterEach(async () => {
   db.close();
 });
 
-async function send(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, payload?: object) {
+async function send(
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  payload?: object,
+  cookie = alex,
+) {
   const reply = await app.inject({
     method,
     url: `/api/households/${home}${path}`,
     payload,
-    headers: { cookie: alex, 'orbit-answer': 'everything' },
+    headers: { cookie, 'orbit-answer': 'everything' },
   });
   return { status: reply.statusCode, all: reply.json() as Everything };
 }
@@ -113,4 +122,90 @@ test('once done, the next time has none of it', async () => {
   lowId = randomUUID();
   await send('POST', `/items/${rego}/running-low`, { id: lowId, ago: 0 });
   expect((await now())?.low).not.toHaveProperty('says');
+});
+
+/** Takes it back on the server and on a phone that knows the same, which must then agree. */
+async function undo(was: string, days: number, back?: { on: string; says?: object }) {
+  const before = (await send('GET', '/items')).all;
+  const change = {
+    id: randomUUID(),
+    at: clock.getTime(),
+    itemId: rego,
+    kind: 'undoLasts',
+    lowId,
+    was,
+    days,
+    ...(back && { back }),
+  } as Change;
+  const { status, all } = await send('DELETE', `/running-low/${lowId}/lasts`, {
+    was,
+    ...back,
+    ago: 0,
+  });
+  expect(status).toBe(200);
+  expect(applyTo(before, change, zone).items).toEqual(all.items);
+  return all.items[0]?.low;
+}
+
+test('undo goes back to what was there, even to a day that has gone by', async () => {
+  await lasts({ on: '2026-03-14', says });
+  clock = new Date('2026-03-16T09:00:00+11:00');
+  await lasts({ on: '2026-03-28', says: { price: 100 } });
+  const back = { on: '2026-03-14', says };
+  const first = await undo('2026-03-28', 40, back);
+  expect(first).toMatchObject({ neededOn: '2026-03-14', lastsDays: 40, says });
+  // Sent again because the answer was lost.
+  const again = { was: '2026-03-28', ...back, ago: 0 };
+  const { all } = await send('DELETE', `/running-low/${lowId}/lasts`, again);
+  expect(all.items[0]?.low).toEqual(first);
+});
+
+test('with no day before, undo goes back to how long it was to last', async () => {
+  await lasts({ days: 9 });
+  await lasts({ on: '2026-03-14', says });
+  expect(await undo('2026-03-14', 9)).toEqual({
+    id: lowId,
+    noticedOn: '2026-02-02',
+    lastsDays: 9,
+  });
+});
+
+test('undo leaves what someone else has said since', async () => {
+  await lasts({ on: '2026-03-14', says });
+  const theirs = { on: '2026-03-14', says: { price: 24000 }, ago: 0 };
+  await send('PUT', `/running-low/${lowId}/lasts`, theirs, sam);
+  await send('DELETE', `/running-low/${lowId}/lasts`, { was: '2026-03-14', ago: 0 });
+  expect((await now())?.low).toMatchObject({ neededOn: '2026-03-14', says: { price: 24000 } });
+});
+
+test('undo takes the day off a report someone else had already made, which stays', async () => {
+  const mine = randomUUID();
+  await send('POST', `/items/${rego}/running-low`, { id: mine, ago: 0 }, sam);
+  await send('PUT', `/running-low/${mine}/lasts`, { on: '2026-03-14', says, ago: 0 }, sam);
+  expect((await now())?.low).toMatchObject({ id: lowId, says });
+  await send('DELETE', `/running-low/${mine}/lasts`, { was: '2026-03-14', ago: 0 }, sam);
+  await send('DELETE', `/running-low/${mine}`, undefined, sam);
+  expect((await now())?.low).toEqual({ id: lowId, noticedOn: '2026-02-02', lastsDays: 7 });
+});
+
+test('the phone keeps what was said as the server does', async () => {
+  const given: [object, object | undefined][] = [
+    [{ price: 0 }, { price: 0 }],
+    [{ supplier: null, price: 5 }, { price: 5 }],
+    [{ supplier: null, price: null }, undefined],
+  ];
+  for (const [said, kept] of given) {
+    const before = (await send('GET', '/items')).all;
+    const sent = { kind: 'lasts', lowId, days: 40, on: '2026-03-14', says: said };
+    const change = { id: randomUUID(), at: clock.getTime(), itemId: rego, ...sent } as Change;
+    const { all } = await lasts({ on: '2026-03-14', says: said });
+    expect(all.items[0]?.low?.says).toEqual(kept);
+    expect(applyTo(before, change, zone).items).toEqual(all.items);
+  }
+  await lasts({ on: '2026-03-14', says });
+  const before = (await send('GET', '/items')).all;
+  const moved = { kind: 'lasts', lowId, days: 42, on: '2026-03-16' };
+  const change = { id: randomUUID(), at: clock.getTime(), itemId: rego, ...moved } as Change;
+  const { all } = await lasts({ on: '2026-03-16' });
+  expect(applyTo(before, change, zone).items).toEqual(all.items);
 });

@@ -22,7 +22,7 @@ import {
   type Routine,
   turnNow,
 } from '../../shared/src/routines.ts';
-import type { Advice } from '../../shared/src/runningLow.ts';
+import { type Advice, FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { supplierFact, undoFact } from '../../shared/src/shops.ts';
 import { deliveryWords, leadChanges } from '../../shared/src/suggest.ts';
 import { attention, isOneOff, isWhenever } from '../../shared/src/supply.ts';
@@ -756,7 +756,14 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             : []),
           { kind: 'lasts', itemId, lowId, days: daysFrom(today, on), on, says },
         ],
-        { text, undo: () => act({ kind: 'undoReport', itemId, lowId, addedItem: true }) },
+        {
+          text,
+          undo: () =>
+            act([
+              { kind: 'undoLasts', itemId, lowId, was: on, days: FIRST_LASTS_DAYS },
+              { kind: 'undoReport', itemId, lowId, addedItem: true },
+            ]),
+        },
         '',
       );
       return undefined;
@@ -771,18 +778,15 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       ],
       {
         text,
-        undo: () =>
-          act(
-            was
-              ? {
-                  kind: 'lasts',
-                  itemId,
-                  lowId,
-                  days: was.lastsDays,
-                  ...(was.neededOn && { on: was.neededOn, says: was.says ?? {} }),
-                }
-              : { kind: 'undoReport', itemId, lowId, addedItem: false },
-          ),
+        undo: () => {
+          const back = was?.neededOn && { on: was.neededOn, says: was.says };
+          const before = was?.lastsDays ?? known.usualDays;
+          act([
+            { kind: 'undoLasts', itemId, lowId, was: on, days: before, ...(back && { back }) },
+            // If someone else had reported it too, that stands.
+            ...(was ? [] : [{ kind: 'undoReport', itemId, lowId, addedItem: false } as const]),
+          ]);
+        },
       },
       '',
     );

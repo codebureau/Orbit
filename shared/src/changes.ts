@@ -90,6 +90,17 @@ export type ItemChange = Kept & { itemId: string } & (
      * `says` is what came with that day, in a reminder email. Without it, what came before stands.
      */
     | { kind: 'lasts'; lowId: string; days: number; on?: DateOnly; says?: Says }
+    /**
+     * Takes back the day this Person gave, `was`, to what came before. If someone has said something else since,
+     * theirs stands.
+     */
+    | {
+        kind: 'undoLasts';
+        lowId: string;
+        was: DateOnly;
+        back?: { on: DateOnly; says?: Says };
+        days: number;
+      }
     | { kind: 'lead'; days: number }
     /** It can't be ordered until that day. `unsure`: that is only when to ask again. Null: it can be now. */
     | {
@@ -294,8 +305,10 @@ function applyFix(
 }
 
 /** Nothing said is the same as it missing. */
-const saidOf = (says: Says = {}): { says?: Says } =>
-  says.supplier || typeof says.price === 'number' ? { says } : {};
+const saidOf = ({ supplier, price }: Says = {}): { says?: Says } => {
+  const says = { ...(supplier && { supplier }), ...(typeof price === 'number' && { price }) };
+  return Object.keys(says).length > 0 ? { says } : {};
+};
 
 function withPast({ past = [], shop }: Item, one: Past): Pick<Item, 'past' | 'shop'> {
   const all = [one, ...past];
@@ -502,6 +515,15 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
             }
           : item,
       );
+    case 'undoLasts':
+      return edit((item) => {
+        // This phone may know it by the id of a report someone else had made.
+        if (item.low?.neededOn !== change.was) return item;
+        const { id, noticedOn } = item.low;
+        const { on, says } = change.back ?? {};
+        const back = on && { neededOn: on, ...saidOf(says) };
+        return { ...item, low: { id, noticedOn, lastsDays: change.days, ...back } };
+      });
     case 'heldUp': {
       const { heldId: id, until, unsure, by, lowId } = change;
       return edit((item) => ({

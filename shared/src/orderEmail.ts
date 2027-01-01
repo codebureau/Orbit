@@ -297,15 +297,14 @@ export function amountIn(
   return undefined;
 }
 
-/** `also`: other words that come before all of what it costs. */
-export function total(lines: string[], also?: RegExp): number | undefined {
+function total(lines: string[]): number | undefined {
   const sentences = lines.flatMap((line) =>
     line.split(
       /(?<=[.!?]|\d[.,]\d\d)\s+(?=(?:your|order|grand|overall|final|total|amount|you)\b)/i,
     ),
   );
   const all = sentences.flatMap((line, at) => {
-    const label = (TOTAL.exec(line) ?? PAID.exec(line) ?? also?.exec(line))?.[0];
+    const label = (TOTAL.exec(line) ?? PAID.exec(line))?.[0];
     if (!label) return [];
     if (/^\s*\((?:ex|before|without|not)\b/i.test(line.slice(label.length))) return [];
     // "(inc. GST of $3.86)" is about a part of it.
@@ -346,7 +345,7 @@ const OTHER_DAY =
   /\b(?:free|payments?|paid|pay|refund|returns?|returned|cancel\w*|previous(?:ly)?|original(?:ly)?|was|were|offers?|sale|ends?|next|last|no|unable|failed|amount|bill|balance|orders placed before|subscription|address|again|renews?|invoice|if|not)\b/i;
 /** What can stand between those words and the day. */
 const BEFORE_DAY =
-  /^(?:[\s:,|@–-]|\b(?:is|are|on|by|in|date|day|time|window|estimate|between|from|before|at|midnight|for|will|be|to|now|with|you|your|home|arrive|expected|estimated|due|the|today|tomorrow|arriving|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?)\b\.?)*$/i;
+  /^(?:[\s:,|@–-]|\b(?:is|are|on|by|in|date|day|time|window|estimate|between|from|before|at|midnight|no later than|for|will|be|to|now|with|you|your|home|arrive|expected|estimated|due|the|today|tomorrow|arriving|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?)\b\.?)*$/i;
 /** What was to be that day no longer is. */
 const NOT_THEN =
   /^[^,.]{0,20}\b(?:moved|changed|rescheduled|postponed|delayed|failed|missed|cancell?ed)\b/i;
@@ -420,12 +419,12 @@ const DAYS: { pattern: RegExp; read: (found: RegExpExecArray, reading: Reading) 
 const monthOf = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
 
 /** With each day in the text taken out, and the word that led to it. */
-export const withoutDays = (text: string) =>
+export const withoutDays = (text: string, instead = ' ') =>
   DAYS.reduce(
     (left, { pattern }) =>
       left.replace(
         new RegExp(`(?:\\b(?:by|on|before|until)\\s+)?${WEEKDAY}(?:${pattern.source})`, 'gi'),
-        ' ',
+        instead,
       ),
     text,
   );

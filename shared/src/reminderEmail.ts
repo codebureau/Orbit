@@ -11,7 +11,6 @@ import {
   LONGEST_UNSURE_DAYS,
   LONGEST_WAIT_DAYS,
   readingOf,
-  total,
   whatFor,
   whoFrom,
   withoutAdverts,
@@ -32,27 +31,31 @@ export interface ReminderEmail {
 
 type Service = Pick<Item, 'id' | 'name'> & Partial<Pick<Item, 'low' | 'past'>>;
 
-/** What a day it is due comes straight after. */
+/** What a day it is due comes straight after, once any amounts are taken out. */
 const DUE =
-  /\b(?:(?:payment |balance |amount |now )?due(?: date| for (?:payment|renewal))?|(?:pay|paid|payable|renew(?:ed)?|payment)(?: (?:it|this|your \w+(?: \w+)?|in full|now|online|of \p{Sc}?[\d.,]+|\p{Sc}[\d.,]+))?(?= (?:by|before|no later than)\b)|(?:renewal|expiry|expiration)(?: date)?|(?:will |is due to )?(?:automatically |auto-?)?(?:renews?|expires?)|expiring)(?![\p{L}\p{N}])/giu;
+  /\b(?:(?:payment |balance |amount |now )?(?:due|payable|owing)(?: date| for (?:payment|renewal)| to end)?|(?:pay|renew(?:ed)?|payment|received|made)(?: (?:it|this|your \w+(?: \w+)?|in full|now|online|of))?(?= (?:by|before|no later than)\b)|(?:renewal|expiry|expiration)(?: date)?|(?:will )?(?:automatically |auto-?)?(?:renews?|expires?)|expiring|(?:policy|cover|membership) ends)(?![\p{L}\p{N}])/giu;
 /** In the same breath, it is a day for something else. */
 const NOT_DUE =
-  /\b(?:refund\w*|returns?|cancel\w*|previous(?:ly)?|original(?:ly)?|was|were|offers?|sale|discount|voucher|coupon|code|quote|last|no|unable|failed|if|not|card|link|password|trial)\b|\bfrom\W*$/i;
-/** What the whole of it costs, in the words of a renewal. */
-const COSTS =
-  /^(?:your )?(?:(?:new|annual|yearly|renewal|registration|total|plan|subscription) )*(?:premium|price|fee|cost|balance due|payment due|amount to pay)(?![\p{L}\p{N}-])/iu;
-/** About what it would cost to be late, or to save. */
-const NOT_COST = /\b(?:late|penalt\w*|avoid|save|off|discount|extra|excess|up to|was|last)\b/i;
-/** An order can say when it is due too, and so can a booking. */
+  /\b(?:refund\w*|returns?|cancel\w*|previous(?:ly)?|original(?:ly)?|was|were|quote|last|no(?! later than)|unable|failed|if|not|link|password|paid)\b|\bfrom\W*$/i;
+/** Something to use up or take advantage of, rather than to deal with. Often a line before the day is. */
+const PERK =
+  /\b(?:offers?|sale|deals?|discounts?|vouchers?|coupons?|codes?|gift|rewards?|points|promo\w*|trial|switch|early ?bird|save|off|credit of|(?:store|account) credit|(?:credit |debit |gift )?card (?:ending|number))\b|%/i;
+/** Nothing is left to do, or the day it gives is no longer so. */
+const SETTLED =
+  /\b(?:has been|already|now|been) (?:paid|extended|waived|settled|moved|changed)\b|\bpaid in full\b|\bstatus:? paid\b|\bi(?:(?:’|')ve)? paid\b|\bis (?:now )?overdue\b|\bnothing (?:is |to )?(?:due|pay|owing)\b|\b(?:won(?:’|')t|will not|does not|doesn(?:’|')t) (?:\w+ )?renew\b|\bin credit\b/i;
+/** An order can say when it is due too, and so can a booking, a parcel or a visit. */
 const AN_ORDER =
-  /\b(?:your (?:\w+ )?(?:order|parcel|package|delivery|booking|appointment)\b(?! (?:paper|book))|order (?:number|no\b|date|confirm\w*|#)|(?:estimated|expected) (?:delivery|arrival))/i;
+  /\b(?<!\b(?:in|money|standing|postal) )orders?\b|\b(?:parcels?|packages?|shipments?|shipped|dispatched|deliver(?:y|ies|ed|ing)|arriv(?:e|es|ing|al)|booked|bookings?|appointments?|check-?in|on (?:its|their) way|see you)\b|\bshopping with\b/i;
 
 /** Nothing unless it says which day something is due. */
 export function readReminderEmail(
   text: string,
   known: Omit<Known, 'items'> & { services: Service[] },
 ): ReminderEmail | undefined {
-  for (const one of emails(text)) {
+  // Said above a bill that was passed on, it goes for the bill too.
+  const all = emails(text);
+  if (all.flat().some((line) => SETTLED.test(line))) return undefined;
+  for (const one of all) {
     const read = readOne(withoutAdverts(one), known);
     if (read) return read;
   }
@@ -65,7 +68,44 @@ function readOne(
 ): ReminderEmail | undefined {
   if (howGone(lines) || lines.some((line) => AN_ORDER.test(line))) return undefined;
   const { services, suppliers, today } = known;
-  const dueOn = dayAfter(
+  const dueOn = dayDue(lines, known);
+  if (!dueOn || daysFrom(today, dueOn) < 0) return undefined;
+  const price = costs(lines);
+  // Nothing to pay, so nothing is due.
+  if (price === 0) return undefined;
+  const about = lines.filter((line) => !ELSEWHERE.test(line));
+  const supplier = whoFrom(about, suppliers);
+  const named = whatFor(about, services).map(({ itemId }) => itemId);
+  return {
+    dueOn,
+    ...(price !== undefined && { price }),
+    ...(supplier && { supplier }),
+    found: named.length > 0 ? named : withThem(services, supplier),
+  };
+}
+
+/** Where it can be paid, what else they do, and "From: 9am" or "From: 20 March". */
+const ELSEWHERE =
+  /\b(?:in person|at any|pay (?:at|with|by phone)|did you know|we also|also (?:do|offer|cover)|why not|interested in)\b|^from:\s*(?=\S)[^\p{L}"]|^from:\s*(?:mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b[\s,]*\d/iu;
+
+function dayDue(every: string[], known: Pick<Known, 'today' | 'timeZone'>): DateOnly | undefined {
+  const { today } = known;
+  const lines = every.map(withoutAmounts).map((line, at) => {
+    const perk = PERK.test(line) || PERK.test(every[at - 1] ?? '');
+    return perk && line.search(DUE) >= 0 ? '' : line;
+  });
+  // Pasted from a table, which day goes with which heading can't be told.
+  const days = lines.map((line) => {
+    const rest = withoutDays(line, '\u0000');
+    return /\p{L}/u.test(rest) ? 0 : rest.split('\u0000').length - 1;
+  });
+  const inTable = lines.some((line, at) => {
+    const next = days[at + 1] ?? 0;
+    if (next === 0 || line.search(DUE) < 0) return false;
+    return next > 1 || (days[at + 2] ?? 0) > 0 || /\bdate\b.*\bdate\b/i.test(line);
+  });
+  if (inTable) return undefined;
+  return dayAfter(
     lines,
     DUE,
     readingOf(known),
@@ -75,27 +115,59 @@ function readOne(
     },
     NOT_DUE,
   );
-  if (!dueOn) return undefined;
-  const supplier = whoFrom(lines, suppliers);
-  const price = costs(lines);
-  const named = whatFor(lines, services).map(({ itemId }) => itemId);
-  return {
-    dueOn,
-    ...(price !== undefined && { price }),
-    ...(supplier && { supplier }),
-    found: named.length > 0 ? named : withThem(services, supplier),
-  };
 }
 
+/** All that is to be paid, and nothing else it could mean. */
+const TO_PAY =
+  /^(?:(?:your |the )?(?:(?:total|new|full|final) )*(?:amount|balance|total|payment|instalment)(?: now)? (?:due|payable|owing|to pay)(?: now)?|total due|(?:what )?you (?:need to |have to |must )?pay|(?:this year(?:’|')s|your new|your renewal|renewal|your annual|annual|your) (?:annual )?(?:premium|price|fee|cost)|please pay|pay|a? ?payment of)(?![\p{L}\p{N}-])/iu;
+/** What is insured, owed back, only a part, or only if. */
+const NOT_COST =
+  /\b(?:late|penalt\w*|avoid|save|off|discount|extra|excess|up to|was|last|previous|paid|cr|credit|cover|insured|per|each|excluding|ex|excl|before gst|without|deposit|part|or|from|if|month(?:ly)?|week(?:ly)?)\b|[-–−]\s?\p{Sc}/iu;
+
+/** The only amount there is counts too, if it is said of one of these. */
+const OF_COST =
+  /\b(?:bill|invoice|price|fee|charged?|cost|premium|total|pay|payment|renews?|due)\b/i;
+
+/**
+ * Only where it plainly says what there is to pay, and everywhere that does agrees. A renewal often has last
+ * year's, each part, and what it would be by the month.
+ */
 function costs(lines: string[]): number | undefined {
-  const labelled = total(lines.map(withoutDays), COSTS);
-  if (labelled !== undefined) return labelled;
-  // "Please pay $220.50 by 14 March", where nothing else says what it all comes to.
-  const said = lines
-    .filter((line) => line.search(DUE) >= 0 && !NOT_COST.test(line))
-    .flatMap((line) => amountIn(withoutDays(line))?.price ?? []);
-  return agreed(said);
+  const sentences = lines.map((line) => line.split(/(?<=[.!?])\s+/));
+  const fits = (words: string) => !NOT_COST.test(withoutDays(words)) && !PERK.test(words);
+  const plain = sentences.flatMap((those, at) =>
+    those.flatMap((words, n) => {
+      if (!TO_PAY.test(words)) return [];
+      const here = amountsIn(words);
+      // Pasted from a table, it is often on a line of its own. If there are several, whose each is can't be told.
+      const [more = '', after = ''] = n === those.length - 1 ? lines.slice(at + 1, at + 3) : [];
+      const below = here.length > 0 || /\p{L}/u.test(more) ? [] : amountsIn(more);
+      if (here.length + below.length === 0) return [];
+      const alone = below.length === 0 || /\p{L}/u.test(after) || amountsIn(after).length === 0;
+      const [sum, ...others] = [...here, ...below];
+      return [others.length === 0 && alone && fits(words) ? sum : undefined];
+    }),
+  );
+  if (plain.length > 0) return agreed(plain);
+  const all = sentences.flat().flatMap((words) => amountsIn(words).map((sum) => ({ words, sum })));
+  const sure = all.every(({ words }) => OF_COST.test(words) && fits(words));
+  return sure ? agreed(all.map(({ sum }) => sum)) : undefined;
 }
+
+/** Every amount in the text. */
+function amountsIn(text: string): number[] {
+  const all: number[] = [];
+  let rest = withoutDays(text);
+  for (let found = amountIn(rest); found; found = amountIn(rest)) {
+    all.push(found.price);
+    rest = found.after;
+  }
+  return all;
+}
+
+/** So that "pay $30.00 by 14 March" says it as "pay by 14 March" does. */
+const withoutAmounts = (line: string) =>
+  line.replace(/\p{Sc}\s?\d[\d,]*(?:\.\d\d)?/gu, ' ').replace(/\s+/g, ' ');
 
 /** Who it is from says what it is for, if only one thing is with them. */
 function withThem(services: Service[], supplier?: string): string[] {

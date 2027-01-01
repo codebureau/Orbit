@@ -162,6 +162,7 @@ test('someone who can only use things is refused everything not known to be usin
     'DELETE /routine-done/:doneId',
     'DELETE /running-low/:lowId',
     'DELETE /running-low/:lowId/got-it',
+    'DELETE /running-low/:lowId/lasts',
     'POST /invitations',
     'POST /items/:itemId/count',
     'POST /items/:itemId/got',
