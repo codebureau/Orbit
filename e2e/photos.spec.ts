@@ -85,6 +85,8 @@ test('a photo is made small, shows on the card, and opens in full', async ({ pag
   await sheet(page).getByRole('button', { name: 'Close' }).click();
 
   await loaded(page);
+  const small = await card(page, NAME).locator('.photo img').boundingBox();
+  expect(small).toMatchObject({ width: 56, height: 56 });
   await page.screenshot({ path: info.outputPath('card.png'), animations: 'disabled' });
   await wait(page);
   await card(page, NAME)

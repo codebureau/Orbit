@@ -30,6 +30,8 @@ export interface Step {
   /** Shows what is known, instead of words. */
   picture?: ReactNode;
   ask: ReactNode;
+  /** What tapping it says at once while nothing is known, rather than asking something. */
+  offer?: { words: string; onSay: () => void };
 }
 
 /** Those that belong together, under a name. */
@@ -191,9 +193,13 @@ export function Steps({
                 <button
                   className="fact"
                   type="button"
-                  aria-expanded={one.id === at}
+                  aria-expanded={one.offer && !one.known ? undefined : one.id === at}
                   onClick={({ currentTarget }) => {
                     stay(currentTarget);
+                    if (one.offer && !one.known) {
+                      setChosen({ ...chosen, [group.title]: true });
+                      return one.offer.onSay();
+                    }
                     byHand.current = true;
                     // Kept open, though the question may have been all that opened it.
                     setChosen({ ...chosen, [group.title]: true });
@@ -203,7 +209,11 @@ export function Steps({
                 >
                   <span>{one.known ? one.fact : (one.about ?? one.fact)}</span>
                   {one.picture ||
-                    (one.known ? <strong>{sentence(one.known)}</strong> : <span>Add</span>)}
+                    (one.known ? (
+                      <strong>{sentence(one.known)}</strong>
+                    ) : (
+                      <span className={one.offer && 'offer'}>{one.offer?.words ?? 'Add'}</span>
+                    ))}
                 </button>
                 {one.id === at && (
                   <div className="asked" ref={question} tabIndex={-1}>

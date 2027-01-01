@@ -74,6 +74,8 @@ interface Props {
   onRoutine: () => void;
   /** It is for that Routine, or a new one. */
   onRegular: (routine?: Routine) => void;
+  /** The id of what was said, to take it back. Null to say it now. */
+  onRanOut: (taken: string | null) => void;
   onHistory: () => void;
   onRename: (name: string) => string | undefined;
   /** What the server wouldn't accept. */
@@ -98,6 +100,7 @@ export function ItemSheet({
   whose,
   onRoutine,
   onRegular,
+  onRanOut,
   onHistory,
   onRename,
   problem,
@@ -121,6 +124,10 @@ export function ItemSheet({
           today,
           onRoutine,
           onRegular,
+          onRanOut: (taken) => {
+            if (taken) answered();
+            onRanOut(taken);
+          },
           mayAdd,
           say,
         });
@@ -169,7 +176,17 @@ export function ItemSheet({
             },
             {
               title: service ? 'When it needs doing' : 'How long it lasts',
-              steps: these('by', 'every', 'due', 'regular', 'unit', 'holds', 'orderLasts', 'left'),
+              steps: these(
+                'by',
+                'every',
+                'due',
+                'regular',
+                'unit',
+                'holds',
+                'orderLasts',
+                'left',
+                'ranOut',
+              ),
             },
             {
               title: service ? 'Booking it' : 'Buying it',
@@ -212,9 +229,10 @@ function stepsFor({
   today,
   onRoutine,
   onRegular,
+  onRanOut,
   mayAdd,
   say,
-}: Pick<Props, 'item' | 'today' | 'onRoutine' | 'onRegular'> & {
+}: Pick<Props, 'item' | 'today' | 'onRoutine' | 'onRegular' | 'onRanOut'> & {
   mayAdd: boolean;
   /** Those it could be for. */
   routines: Routine[];
@@ -389,9 +407,26 @@ function stepsFor({
         />
       ),
   };
+  const { ranOut } = item;
+  const gone: Step = {
+    id: 'ranOut',
+    fact: 'It ran out',
+    about: 'It has run out',
+    adds: 'that it has run out',
+    known: ranOut && dayName(ranOut.on, today),
+    quiet: true,
+    offer: { words: 'Say so', onSay: () => onRanOut(null) },
+    ask: (
+      <div className="row">
+        <button className="chip" type="button" onClick={() => ranOut && onRanOut(ranOut.id)}>
+          It hasn’t run out
+        </button>
+      </div>
+    ),
+  };
   return [
     kindStep,
-    ...(kind === 'buy' || used ? [regular] : []),
+    ...(kind === 'buy' || used ? [regular, gone] : []),
     ...(used ? amounts : [lasts]),
     // While it is Running low or On its way, that says more than this would.
     ...(!used && orderLasts && !item.low && !item.order

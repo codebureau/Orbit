@@ -312,7 +312,7 @@ function Marks({ of, ticks }: { of: Mark[]; ticks: Tick[] }) {
       {of.map(({ at, high }) => (
         <span
           key={at}
-          className={high === null ? 'mark unsaid' : 'mark'}
+          className={high === null ? 'when unsaid' : 'when'}
           style={{
             insetInlineStart: `${at * 100}%`,
             height: high === null ? undefined : `${Math.max(0.12, high) * 100}%`,

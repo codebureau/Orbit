@@ -1496,6 +1496,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             store.do({ kind: 'share', itemId: shown.id, personId, value })
           }
           onRegular={(routine) => regular(shown, routine)}
+          onRanOut={(taken) => ranOut(shown, taken)}
           today={today}
           only={only}
           onDo={(change) => store.do({ ...change, itemId: shown.id })}
