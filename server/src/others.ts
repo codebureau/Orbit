@@ -165,7 +165,7 @@ function mattersTo(db: Db, all: Everything, personId: string, home: Home, now: D
     db
       .prepare(
         `SELECT item_id FROM running_low WHERE got_at IS NULL AND undone_at IS NULL
-           AND (reported_by = ?1 OR EXISTS (SELECT 1 FROM same_as
+           AND (reported_by = ?1 AND given_up = 0 OR EXISTS (SELECT 1 FROM same_as
              WHERE real_id = running_low.id AND said_by = ?1 AND withdrawn = 0))
          UNION SELECT item_id FROM reminder WHERE person_id = ?1 AND household_id = ?2 AND kind = 'nudge'
            AND EXISTS (SELECT 1 FROM reminder_device WHERE reminder_id = reminder.id)

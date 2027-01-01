@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { ApiError, Everything, Household, Item } from '../../shared/src/api.ts';
+import type { ApiError, Everything, Item } from '../../shared/src/api.ts';
 import { acting, type Seen } from './auth.ts';
 import type { Db } from './db.ts';
 import { everythingOf, itemsOf } from './itemsOf.ts';
@@ -85,10 +85,11 @@ export function changesTo(db: Db, now: () => Date) {
         )
         .run(given, household.id, real, household.viewer),
 
-    /** Takes back something someone else had also done. False if `given` was never that. */
-    withdraw: (given: string, household: Household): boolean =>
+    /** Takes back something of theirs that someone else had also done. False if `given` was never that. */
+    withdraw: (given: string, household: Seen): boolean =>
       db
-        .prepare('UPDATE same_as SET withdrawn = 1 WHERE id = ? AND household_id = ?')
-        .run(given, household.id).changes > 0,
+        .prepare(`UPDATE same_as SET withdrawn = 1 WHERE id = ? AND household_id = ?
+             AND (said_by IS NULL OR said_by = ?)`)
+        .run(given, household.id, household.viewer).changes > 0,
   };
 }
