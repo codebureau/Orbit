@@ -18,7 +18,14 @@ import {
   sentence,
 } from '../../shared/src/runningLow.ts';
 import { shopFor, supplierFact } from '../../shared/src/shops.ts';
-import { asksLead, keepsDay, oneOffBy, standing, usually } from '../../shared/src/supply.ts';
+import {
+  asksLead,
+  isSure,
+  keepsDay,
+  oneOffBy,
+  standing,
+  usually,
+} from '../../shared/src/supply.ts';
 import { type Type, typeName, typeOf } from '../../shared/src/types.ts';
 import { type Asked, Asks } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
@@ -431,8 +438,9 @@ export function NeedingCard({
   ];
   /** How long there is, one way or another. How long it takes follows, if nobody has said. */
   const go = (done: (next?: string) => void) => done(unsaid ? 'lead' : undefined);
+  const keeps = keepsDay(item);
   const lasts: Asked[] = [
-    ...(low
+    ...(low && !keeps
       ? [
           {
             id: 'lasts',
@@ -457,20 +465,23 @@ export function NeedingCard({
           },
         ]
       : []),
-    ...(!low && service
+    ...(service && (!low || keeps)
       ? [
           {
             id: 'due',
-            fact: keepsDay(item) ? 'Due' : 'Due about',
+            fact: isSure(item) || low?.neededOn ? 'Due' : 'Due about',
             known: dayName(item.advice.neededBy, today),
             ask: (done: (next?: string) => void) => (
               <DayAsk
                 label={DUE_LABEL}
                 from={today}
+                // What was noticed can be due no further off than that.
+                to={low ? addDays(low.noticedOn, LONGEST_LASTS_DAYS) : undefined}
                 chosen={item.advice.neededBy}
                 onChoose={(day) => {
                   go(done);
-                  onLeft(daysFrom(today, day));
+                  if (low) onLasts(Math.max(0, daysFrom(low.noticedOn, day)), day);
+                  else onLeft(daysFrom(today, day));
                 }}
               />
             ),

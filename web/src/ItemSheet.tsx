@@ -13,6 +13,7 @@ import { duration, LONGEST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { leadChanges } from '../../shared/src/suggest.ts';
 import {
   isOneOff,
+  isSure,
   keepsDay,
   oneOffBy,
   plan,
@@ -332,7 +333,8 @@ function stepsFor({
   if (kind === 'service') {
     const keeps = keepsDay(item);
     const { low } = item;
-    const due = keeps && low ? (low.neededOn ?? null) : until;
+    const sure = isSure(item);
+    const due = keeps && low ? (low.neededOn ?? (sure ? until : null)) : until;
     return [
       kindStep,
       {
@@ -379,7 +381,7 @@ function stepsFor({
         : [
             {
               id: 'due',
-              fact: keeps ? 'It is next due' : 'It is next due about',
+              fact: sure || (keeps && low) ? 'It is next due' : 'It is next due about',
               about: 'When it is next due',
               known: due && due >= today ? dayName(due, today) : undefined,
               ask: (

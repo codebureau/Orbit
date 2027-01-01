@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { checkAnswer } from '../src/answers.ts';
 import type { Item } from '../src/api.ts';
 import { dueDay, nextDue, whichDone } from '../src/nextDue.ts';
+import { nudge } from '../src/reminders.ts';
 import { afterGetting, attention, plan, runsOutOn, standing, supplyFrom } from '../src/supply.ts';
 
 /** Renewed every three months, next on Monday 2 March. */
@@ -45,6 +46,15 @@ test('said to be done twice, nothing is skipped', () => {
   const twice = done(once, '2026-02-28');
   expect(runsOutOn(twice)).toBe('2026-06-02');
   expect(runsOutOn(done(twice, '2026-03-01'))).toBe('2026-06-02');
+  // Nor if the second is after the day it was due, or the first was late.
+  for (const [first, second] of [
+    ['2026-03-07', '2026-03-12'],
+    ['2026-03-12', '2026-03-15'],
+    ['2026-03-08', '2026-03-20'],
+  ] as const) {
+    const monthly = { ...card, orderLasts: 30, supply: { on: '2026-03-01', left: 9, orders: 0 } };
+    expect(runsOutOn(done(done(monthly, first), second))).toBe('2026-04-10');
+  }
   // Early for the next, but after the last, it is the next that was done.
   expect(runsOutOn(done(once, '2026-05-20'))).toBe('2026-09-02');
 });
@@ -93,9 +103,9 @@ test('a day an email gave is the one that was due, but how soon someone thought 
   // With no day ever given, all there is to count from is when it was done.
   const unsaid = done({ ...card, supply: null, low }, '2026-02-14');
   expect(unsaid.supply).toEqual({ on: '2026-02-14', left: 0, orders: 1 });
-  expect(runsOutOn(unsaid)).toBe('2026-05-15');
-  expect(standing(unsaid, '2026-02-14')).toBe('due about Fri 15 May');
-  expect(runsOutOn(done(unsaid, '2026-05-20'))).toBe('2026-08-15');
+  expect(runsOutOn(unsaid)).toBe('2026-05-14');
+  expect(standing(unsaid, '2026-02-14')).toBe('due about Thu 14 May');
+  expect(runsOutOn(done(unsaid, '2026-05-20'))).toBe('2026-08-14');
 });
 
 test('what was recorded says the same as each tap did', () => {
@@ -122,6 +132,30 @@ test('it is said to be due that day, not about then', () => {
     headline: 'book by Monday',
     detail: 'It needs doing by Mon 2 Mar. Usually booked about a week ahead.',
   });
+});
+
+test('a day given a whole time away is the one that was done', () => {
+  const low = { id: 'low', noticedOn: '2026-02-01', lastsDays: 120, neededOn: '2026-06-01' };
+  const phone = afterGetting({ ...card, supply: null, low }, '2026-02-03');
+  expect(runsOutOn({ ...card, supply: phone })).toBe('2026-09-01');
+  const events = [
+    { kind: 'left', day: '2026-02-01', at: 'a', days: 120, dealtWith: 'b', neededOn: '2026-06-01' },
+    { kind: 'got', day: '2026-02-03', at: 'b', neededOn: '2026-06-01' },
+  ] as const;
+  expect(supplyFrom([...events], () => card)).toEqual(phone);
+});
+
+test('noticing it leaves the day it is due as it was, so its last day is still that one', () => {
+  const low = { id: 'low', noticedOn: '2026-02-12', lastsDays: 7 };
+  const noticed = { ...card, low };
+  expect(attention(noticed, '2026-02-12')).toMatchObject({ neededBy: '2026-03-02', soon: false });
+  expect(nudge(noticed, '2026-02-19')).toBeUndefined();
+  expect(nudge(noticed, '2026-03-02')?.body).toBe('Do it today.');
+  // Nor is it forgotten if how often is no longer known.
+  const unsaid = { ...done(card, '2026-02-01'), low, orderLasts: null };
+  expect(attention(unsaid, '2026-02-12')?.neededBy).toBe('2026-02-19');
+  // With no day to go by, how soon someone thought is all there is.
+  expect(attention({ ...noticed, supply: null }, '2026-02-12')?.neededBy).toBe('2026-02-19');
 });
 
 test('only an answer is kept as one', () => {

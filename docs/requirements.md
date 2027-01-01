@@ -66,8 +66,8 @@ built around that moment.
 - A Service says Done, and Booked too if it may need booking. Until someone
   says it does, the day it is due is its Act by date. The next is due a set time after the last was done, or on a given day.
 - One that keeps its day, such as a renewal, stays on it however early or late it is done. Its months are calendar
-  months. It is not asked whether it needs booking, though that can be said. Done again before the last one was even
-  due is the same one, so none is ever skipped. An email that says something new is due suggests this.
+  months. It is not asked whether it needs booking, though that can be said. Done counts for the nearest day it was
+  due, so two People saying so a few days apart don't skip one. Done very late, it is next due after that day. An email that says something new is due suggests this.
 - An order or booking can be given its own day, which is then used instead of the Lead time.
 
 ### Held up

@@ -480,6 +480,7 @@ function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, 
     const all = events.get(String(item)) ?? [];
     events.set(String(item), [...all, event]);
   };
+  const given = (on: unknown) => (on === null ? {} : { neededOn: String(on) });
   const rows = (from: string) =>
     db.prepare(`${from} AND household_id = ? AND removed_at IS NULL`).all(householdId);
 
@@ -501,15 +502,16 @@ function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, 
         kind: 'left',
         days: lastsDays(low),
         dealtWith: got,
-        ...(low.needed_on !== null && { neededOn: String(low.needed_on) }),
+        ...given(low.needed_on),
       });
     }
     if (low.by_order || low.not_got) continue;
-    add(low.item_id, { day: dayOf(got), at: got, kind: 'got' });
+    add(low.item_id, { day: dayOf(got), at: got, kind: 'got', ...given(low.needed_on) });
   }
   for (const order of rows(
     `SELECT item_order.*, lead_days,
-       (SELECT noticed_on FROM running_low WHERE id = low_id) AS noticed_on
+       (SELECT noticed_on FROM running_low WHERE id = low_id) AS noticed_on,
+       (SELECT needed_on FROM running_low WHERE id = low_id AND undone_at IS NULL) AS needed_on
      FROM item_order JOIN item ON item.id = item_id
      WHERE undone_at IS NULL AND arrived_at IS NOT NULL
        -- Two can be left with one report by undoing a correction. It was only dealt with once.
@@ -531,7 +533,12 @@ function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, 
     );
     // If nobody is sure when, it can't have been before it ran out.
     const gone = order.arrived_on === null && ranOut.before(String(order.item_id), at);
-    add(order.item_id, { day: gone && gone.on > day ? gone.on : day, at, kind: 'got' });
+    add(order.item_id, {
+      day: gone && gone.on > day ? gone.on : day,
+      at,
+      kind: 'got',
+      ...given(order.needed_on),
+    });
   }
   for (const check of rows(
     'SELECT supply_check.* FROM supply_check JOIN item ON item.id = item_id WHERE undone_at IS NULL',

@@ -1,4 +1,4 @@
-import { addDays, addMonths, type DateOnly } from './dates.ts';
+import { addDays, addMonths, type DateOnly, daysFrom } from './dates.ts';
 
 /**
  * A day something was due, and the day of the month it keeps to: what is due on the 31st is due on the
@@ -32,10 +32,10 @@ export function nextDue(was: DueDay, every: number, doneOn: DateOnly): DueDay {
 }
 
 /**
- * Which one was done. If even the one before `due` isn't here yet, that is what was done, again: taking it
- * for the next would skip one that nobody has dealt with.
+ * Which one was done: the nearest. Just after the one before `due`, that is what was done, again, such as by
+ * someone who hadn't heard. Taking it for the next would skip one that nobody has dealt with.
  */
 export function whichDone(due: DueDay, every: number | null, doneOn: DateOnly): DueDay {
   const before = every ? step(due, every, -1) : undefined;
-  return before && doneOn <= before.on ? before : due;
+  return before && daysFrom(before.on, doneOn) <= daysFrom(doneOn, due.on) ? before : due;
 }
