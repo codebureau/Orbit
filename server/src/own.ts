@@ -6,7 +6,10 @@ type Row = Record<string, unknown>;
 /** Whether someone else has said something more about it, which would go with it. */
 export function isAddedTo(db: Db, personId: string, what: 'low' | 'order', row: Row): boolean {
   const byOther = (column: string) => row[column] !== null && row[column] !== personId;
-  if (what === 'low') return byOther('got_by') || byOther('lasts_set_by');
+  // Someone who got it without knowing of the report added nothing to it.
+  if (what === 'low') {
+    return (row.unaware_got === null && byOther('got_by')) || byOther('lasts_set_by');
+  }
   const fact = db
     .prepare('SELECT 1 FROM order_fact WHERE order_id = ? AND value IS NOT NULL AND set_by <> ?')
     .get(String(row.id), personId);

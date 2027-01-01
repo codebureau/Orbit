@@ -50,7 +50,8 @@ export function ranOutOf(db: Db, householdId: string): RanOut {
   }
   const lows = rows(
     `SELECT running_low.id, item_id, reported_at, some_left_at, got_at, not_got,
-       EXISTS (SELECT 1 FROM item_order WHERE low_id = running_low.id AND item_order.undone_at IS NULL) AS by_order
+       EXISTS (SELECT 1 FROM item_order WHERE low_id = running_low.id AND item_order.undone_at IS NULL)
+         OR unaware_got IS NOT NULL AS by_order
      FROM running_low ${kept}`,
   );
   for (const row of lows) {

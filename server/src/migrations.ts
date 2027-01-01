@@ -571,8 +571,10 @@ export const migrations: readonly string[] = [
   ALTER TABLE routine ADD COLUMN emoji_set_at TEXT;
   ALTER TABLE routine ADD COLUMN emoji_set_by TEXT REFERENCES person (id);
   `,
-  // 36: the report a Got it was about, where something that came earlier is what dealt with it
+  // 36: the report a Got it was about, where something that came earlier is what dealt with it. And what
+  // dealt with a report that whoever got it didn't know of.
   `
   ALTER TABLE item_order ADD COLUMN said_of TEXT REFERENCES running_low (id);
+  ALTER TABLE running_low ADD COLUMN unaware_got TEXT;
   `,
 ];

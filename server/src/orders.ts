@@ -19,7 +19,17 @@ import {
 import { type Db, transaction } from './db.ts';
 import { FINISHED, wouldClash } from './finished.ts';
 import { isAddedTo, isJoint } from './own.ts';
-import { type Came, cameOf, correctedBy, handOn, knownTo, sameGot, takeOver } from './sameGot.ts';
+import {
+  type Came,
+  cameOf,
+  giveTo,
+  handOn,
+  type Knew,
+  knownTo,
+  sameGot,
+  takeOver,
+  unawareOf,
+} from './sameGot.ts';
 
 // Every statement below names the Household, so an id from someone else's never matches.
 const HOUSE_ORDER = 'id = ? AND item_id IN (SELECT id FROM item WHERE household_id = ?)';
@@ -91,14 +101,30 @@ export function registerOrders(
       .get(given) !== undefined;
 
   /** Ignored if it has been reported Running low again since, or got again. */
-  const reopen = (lowId: string, person: Person) =>
+  const reopen = (lowId: string, person: Pick<Person, 'id'>) =>
     handOn(db, lowId) ||
     db
       .prepare(
-        `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL
+        `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL, unaware_got = NULL
          WHERE id = ? AND got_by = ? AND ${NOT_REPORTED_SINCE}`,
       )
       .run(lowId, person.id);
+
+  /** Those reported by someone who didn't know `orderId` had been got. */
+  const reopenUnaware = (orderId: string, by?: string) => {
+    for (const { id: lowId, got_by } of unawareOf(db, orderId)) {
+      if (!by || got_by === by) reopen(String(lowId), { id: String(got_by) });
+    }
+  };
+
+  const oneOff = (itemId: string) => {
+    const said = db
+      .prepare(
+        'SELECT json_group_object(question, value) AS all_ FROM item_answer WHERE item_id = ?',
+      )
+      .get(itemId);
+    return isOneOff({ kind: null, ...JSON.parse(String(said?.all_)) });
+  };
 
   /** Takes back a Got it, unless someone else says so too. Answers with why not, if they may not. */
   function undoGot(orderId: string, real: string, at: Date, { person, household }: By) {
@@ -108,7 +134,11 @@ export function registerOrders(
       .prepare(`SELECT item_id FROM item_order WHERE ${HOUSE_ORDER}`)
       .get(real, household.id);
     if (done && wouldClash(db, String(done.item_id), household, now())) return undefined;
-    if (!lastToGo(orderId, real, { person, household })) return undefined;
+    if (!lastToGo(orderId, real, { person, household })) {
+      // Someone else's stands, but that was before this Person reported it.
+      if (orderId !== real) reopenUnaware(real, person.id);
+      return undefined;
+    }
     const undone = db
       .prepare(
         `UPDATE item_order SET undone_at = ?, undone_by = ?
@@ -117,8 +147,9 @@ export function registerOrders(
       )
       .get(at.toISOString(), person.id, real, household.id, person.id, orJustAfter(at));
     if (undone?.low_id) {
-      reopen(String(undone.low_id), { ...person, id: String(undone.arrived_by) });
+      reopen(String(undone.low_id), { id: String(undone.arrived_by) });
     }
+    if (undone) reopenUnaware(real);
     return undefined;
   }
 
@@ -132,8 +163,15 @@ export function registerOrders(
       joined,
       at,
       by,
-      shown,
-    }: { joined: boolean; at: Date; by: By; shown: Map<string, string | null> },
+      knows,
+      saysKnew,
+    }: {
+      joined: boolean;
+      at: Date;
+      by: By;
+      knows: (came: Came) => boolean;
+      saysKnew: boolean;
+    },
   ): Came | undefined {
     const all = cameOf(db, String(low.item_id));
     const own = db.prepare('SELECT low_id, arrived_by FROM item_order WHERE id = ?');
@@ -142,18 +180,17 @@ export function registerOrders(
     const itemId = String(low.item_id);
     const done = db.prepare(`SELECT ${FINISHED} AS finished FROM item WHERE id = ?`).get(itemId);
     if (only && done?.finished) return only;
-    const { timeZone } = by.household;
-    const knows = knownTo(correctedBy(db, by.household, at), shown, todayIn(timeZone, at));
     // While it was still Running low on their phone, they knew of nothing got since.
     const news = all.filter((one) =>
       knows(one)
         ? false
         : joined
           ? own.get(one.id)?.arrived_by !== by.person.id
-          : one.at > String(low.reported_at) &&
-            dealsWith(one.sure ? one.day : null, String(low.noticed_on)),
+          : saysKnew ||
+            (one.at > String(low.reported_at) &&
+              dealsWith(one.sure ? one.day : null, String(low.noticed_on))),
     );
-    return sameGot(news, at, timeZone);
+    return sameGot(news, at, by.household.timeZone);
   }
 
   /** Marks an order as arrived, and with it the report it deals with. */
@@ -445,14 +482,7 @@ export function registerOrders(
    */
   app.post<{
     Params: { itemId: string };
-    Body: {
-      id: string;
-      since: string;
-      orders: number;
-      knew?: string[];
-      knewOn?: (string | null)[];
-      ago: number;
-    };
+    Body: { id: string; since: string; orders: number; ago: number } & Knew;
   }>(
     `${base}/items/:itemId/got`,
     {
@@ -472,7 +502,7 @@ export function registerOrders(
     },
     (request, reply) => {
       const by = acting(request);
-      const { id: given, since, orders, knew = [], knewOn = [], ago: seconds } = request.body;
+      const { id: given, since, orders, ago: seconds } = request.body;
       const saysKnew = request.body.knew !== undefined;
       if (!isDate(since)) return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
       const at = before(seconds);
@@ -480,10 +510,8 @@ export function registerOrders(
       const found = transaction(db, () => {
         const item = db
           .prepare(
-            `SELECT ${FINISHED} AS finished,
-               (SELECT json_group_object(question, value) FROM item_answer
-                WHERE item_id = item.id) AS answers
-             FROM item WHERE id = ? AND household_id = ? AND removed_at IS NULL`,
+            `SELECT ${FINISHED} AS finished FROM item
+             WHERE id = ? AND household_id = ? AND removed_at IS NULL`,
           )
           .get(itemId, by.household.id);
         if (!item) return false;
@@ -499,7 +527,6 @@ export function registerOrders(
           if (done) sameAs(given, by.household, String(done.id));
           return true;
         }
-        const oneOff = isOneOff({ kind: null, ...JSON.parse(String(item.answers)) });
         // What was got the same day is news to the phone only if it knew of none since the last check.
         const checked =
           orders > 0
@@ -514,12 +541,12 @@ export function registerOrders(
         const { timeZone } = by.household;
         const dayOf = (time: string) => todayIn(timeZone, new Date(time));
         const today = todayIn(timeZone, at);
-        const shown = new Map(knew.map((one, n) => [meaning(request, one), knewOn[n]]));
-        const knows = knownTo(correctedBy(db, by.household, at), shown, today);
+        const knows = knownTo(db, by.household, request.body, at, (one) => meaning(request, one));
         const reports = db
           .prepare(
             `SELECT id, got_at AS at FROM running_low
              WHERE item_id = ? AND undone_at IS NULL AND got_at IS NOT NULL AND not_got = 0
+               AND unaware_got IS NULL
                AND NOT EXISTS (SELECT 1 FROM item_order WHERE low_id = running_low.id)`,
           )
           .all(itemId)
@@ -541,7 +568,7 @@ export function registerOrders(
             (saysKnew && !report) || day > since || (day === since && time > checked),
         );
         // Whatever else was done was before it became a One-off.
-        const same = oneOff ? undefined : sameGot(news, at, timeZone);
+        const same = oneOff(itemId) ? undefined : sameGot(news, at, timeZone);
         if (same && !same.report) {
           sameAs(given, by.household, same.id);
           return true;
@@ -569,7 +596,7 @@ export function registerOrders(
    */
   app.put<{
     Params: { lowId: string };
-    Body: { id?: string; knew?: string[]; knewOn?: (string | null)[]; ago: number };
+    Body: { id?: string; ago: number } & Knew;
   }>(
     `${base}/running-low/:lowId/got-it`,
     {
@@ -578,7 +605,7 @@ export function registerOrders(
     },
     (request, reply) => {
       const { person, household } = acting(request);
-      const { id: said, knew = [], knewOn = [], ago: seconds } = request.body;
+      const { id: said, ago: seconds } = request.body;
       const given = said ?? randomUUID();
       const at = before(seconds);
       const found = transaction(db, () => {
@@ -587,15 +614,22 @@ export function registerOrders(
           .get(meaning(request, request.params.lowId), household.id);
         if (!low) return false;
         if (seen(given)) return true;
-        if (low.got_at !== null) {
-          // With no id it can't be told from a repeat.
-          if (!said) return true;
-          const by = { person, household };
-          const shown = new Map(knew.map((one, n) => [meaning(request, one), knewOn[n] ?? null]));
-          const joined = low.id !== request.params.lowId;
-          const same = doneWith(low, { joined, at, by, shown });
+        // With no id it can't be told from a repeat.
+        if (low.got_at !== null && !said) return true;
+        const by = { person, household };
+        const knows = knownTo(db, household, request.body, at, (one) => meaning(request, one));
+        const saysKnew = request.body.knew !== undefined;
+        const joined = low.id !== request.params.lowId;
+        // Theirs may be from before it was reported again, by someone else.
+        const again = said !== undefined && joined && String(low.reported_at) > orJustAfter(at);
+        if (low.got_at !== null || again) {
+          const same = doneWith(low, { joined, at, by, knows, saysKnew });
           if (same) {
             sameAs(given, household, same.id);
+            // Their report was thought to be about what was got after it.
+            if (low.unaware_got !== null && same.at < String(low.reported_at)) {
+              giveTo(db, same, low, { at: at.toISOString(), by: person.id });
+            }
             return true;
           }
           // Got by someone else too, but on another day.
@@ -617,6 +651,20 @@ export function registerOrders(
         }
         const [itemId, day] = [String(low.item_id), todayIn(household.timeZone, at)];
         const gotAt = afterLast(db, itemId, at);
+        // Someone else had got it before they reported it, and they didn't know.
+        const before =
+          saysKnew && !oneOff(itemId)
+            ? sameGot(
+                cameOf(db, itemId).filter((one) => !knows(one)),
+                at,
+                household.timeZone,
+              )
+            : undefined;
+        if (before) {
+          sameAs(given, household, before.id);
+          giveTo(db, before, low, { at: gotAt, by: person.id });
+          return true;
+        }
         db.prepare('UPDATE running_low SET got_at = ?, got_by = ? WHERE id = ?').run(
           gotAt,
           person.id,
@@ -667,7 +715,7 @@ export function registerOrders(
         if (wouldClash(db, String(low.item_id), by.household, now())) return true;
         // One from before a Got it was kept as an order, brought back since.
         db.prepare(
-          `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL
+          `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL, unaware_got = NULL
            WHERE id = ? AND undone_at IS NULL AND got_by = ? AND got_at <= ?
              AND NOT EXISTS (SELECT 1 FROM item_order
                WHERE low_id = running_low.id AND item_order.undone_at IS NULL)
@@ -720,6 +768,7 @@ export function registerOrders(
           .run(String(order.id), person.id, orJustAfter(before(request.body.ago)));
         if (undone.changes > 0) {
           if (order.low_id !== null) reopen(String(order.low_id), person);
+          reopenUnaware(String(order.id));
           db.prepare("DELETE FROM order_fact WHERE order_id = ? AND what = 'timing'").run(
             String(order.id),
           );

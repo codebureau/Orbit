@@ -489,6 +489,8 @@ function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, 
   )) {
     const [day, at] = [String(low.noticed_on), String(low.reported_at)];
     const got = String(low.got_at);
+    // It had already been got, so how little there was no longer counted.
+    if (low.unaware_got !== null && !low.by_order) continue;
     if (!ranOut.isBeside(String(low.id))) {
       add(low.item_id, { day, at, kind: 'left', days: lastsDays(low), dealtWith: got });
     }

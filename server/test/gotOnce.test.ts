@@ -87,9 +87,10 @@ async function low(cookie = alex, ago = 0) {
 /** Got it on something reported. */
 async function gotLow(lowId: string, cookie = alex, ago = 0, phone?: Item) {
   const id = randomUUID();
-  const shown = phone?.past && {
-    knew: phone.past.map((one) => one.id),
-    knewOn: phone.past.map((one) => one.arrivedOn),
+  const { past = [] } = phone ?? {};
+  const shown = phone && {
+    knew: past.map((one) => one.id),
+    knewOn: past.map((one) => one.arrivedOn),
   };
   await send('PUT', `/running-low/${lowId}/got-it`, { id, ...shown, ago }, cookie);
   return id;
@@ -595,4 +596,265 @@ test('what was last done before it was a One-off doesn’t stop it being done', 
     headers: { cookie: sam, 'orbit-answer': 'everything' },
   });
   expect((reply.json() as Everything).items).toEqual([]);
+});
+
+test('“This didn’t happen” again, after it was undone, gives the report to what was got since', async () => {
+  on('2026-02-03');
+  const lowId = await low();
+  on('2026-02-05');
+  const first = await gotLow(lowId);
+  const wrong = await notSo(first);
+  on('2026-02-09');
+  const second = await gotLow(lowId, sam);
+  await unfix(wrong);
+  await notSo(first);
+  expect(await days()).toEqual(['2026-02-09']);
+  // As if only the second had ever been got.
+  expect((await item()).supply).toMatchObject({ on: '2026-02-09', left: 1 });
+  await notSo(second, sam);
+  expect(await item()).toMatchObject({ low: { noticedOn: '2026-02-03' } });
+});
+
+test('two put back on one report each keep it dealt with', async () => {
+  on('2026-02-10');
+  const lowId = await low();
+  on('2026-02-12');
+  const wrong = await notSo(await gotLow(lowId));
+  on('2026-02-13');
+  const second = await gotLow(lowId);
+  await unfix(wrong);
+  await undo(second);
+  expect(await days()).toEqual(['2026-02-12']);
+  expect((await item()).low).toBeNull();
+});
+
+test('a report put back was dealt with by what was got since', async () => {
+  on('2026-02-10');
+  const wrong = await fix(await low(), { kind: 'notSo', what: 'low' }, sam);
+  on('2026-02-12');
+  await got(await item());
+  await unfix(wrong, sam);
+  expect((await item()).low).toBeNull();
+});
+
+test.each([true, false])(
+  'a late report can be taken back, and said how long it lasts, though it was got since (%s)',
+  async (canChange) => {
+    db.prepare("UPDATE household_person SET can_change = ? WHERE person_id = 'sam'").run(
+      canChange ? 1 : 0,
+    );
+    const phone = await item();
+    on('2026-02-05');
+    await got(phone);
+    const { supply } = await item();
+    on('2026-02-06');
+    const lowId = await low(sam, since('2026-02-04'));
+    const lasts = { days: 2, ago: since('2026-02-04', '09:01') };
+    await send('PUT', `/running-low/${lowId}/lasts`, lasts, sam);
+    expect((await item()).usualDays).toBe(2);
+    await send('DELETE', `/running-low/${lowId}`, undefined, sam);
+    expect(await item()).toMatchObject({ low: null, supply });
+    expect(await days()).toEqual(['2026-02-05']);
+  },
+);
+
+test('but not once someone has dealt with it knowingly', async () => {
+  const lowId = await low(sam);
+  await gotLow(lowId);
+  const reply = await app.inject({
+    method: 'DELETE',
+    url: `/api/households/${home}/running-low/${lowId}`,
+    headers: { cookie: sam },
+  });
+  expect(reply.json()).toEqual({ error: 'added_since' });
+});
+
+test.each([
+  ['the same day', '2026-02-05', '10:00'],
+  ['the next day', '2026-02-06', '08:00'],
+])('got before someone who didn’t know reported it %s, it is that one', async (_, day, time) => {
+  const phone = await item();
+  on('2026-02-05');
+  const first = await got(phone);
+  const { supply } = await item();
+  on('2026-02-08');
+  const lowId = await low(sam, since(day, time));
+  const second = await gotLow(lowId, sam, since(day, time) - 300, phone);
+  expect(await days()).toEqual(['2026-02-05']);
+  expect(await item()).toMatchObject({ low: null, supply });
+  // With only theirs taken back it is as they reported it.
+  await undo(second, sam);
+  expect((await item()).low).toMatchObject({ noticedOn: day });
+  expect(await days()).toEqual(['2026-02-05']);
+  await undo(first);
+  expect(await days()).toEqual([]);
+});
+
+test.each([
+  ['undone by both', (one: string, other: string) => undo(one).then(() => undo(other, sam))],
+  ['said not to have happened', (one: string) => notSo(one)],
+])('and it is Running low once that is %s', async (_, takeBack) => {
+  const phone = await item();
+  on('2026-02-05');
+  const first = await got(phone);
+  on('2026-02-06');
+  const lowId = await low(sam, since('2026-02-05', '10:00'));
+  const second = await gotLow(lowId, sam, since('2026-02-05', '10:05'), phone);
+  await takeBack(first, second);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-05' });
+});
+
+test('an order that arrived before they reported it is that one too, until Arrived is undone', async () => {
+  const orderId = randomUUID();
+  await send('POST', `/items/${litter}/orders`, { id: orderId, ago: 0 });
+  const phone = await item();
+  on('2026-02-05');
+  await send('PUT', `/orders/${orderId}/arrived`, { daysAgo: 0, ago: 0 });
+  on('2026-02-06');
+  const lowId = await low(sam, since('2026-02-05', '10:00'));
+  await gotLow(lowId, sam, since('2026-02-05', '10:05'), phone);
+  expect(await days()).toEqual(['2026-02-05']);
+  await send('DELETE', `/orders/${orderId}/arrived`, { ago: 0 });
+  expect(await item()).toMatchObject({ low: { noticedOn: '2026-02-05' }, order: { id: orderId } });
+});
+
+test('but if their phone had shown it, it was got again', async () => {
+  on('2026-02-05');
+  await got(await item());
+  const phone = await item();
+  on('2026-02-06');
+  const lowId = await low(sam, since('2026-02-05', '10:00'));
+  await gotLow(lowId, sam, since('2026-02-05', '10:05'), phone);
+  expect(await days()).toEqual(['2026-02-05', '2026-02-05']);
+});
+
+test('one moved to after the report deals with it, and what was left then still counts', async () => {
+  const first = await got(await item());
+  on('2026-02-09');
+  const lowId = await low();
+  const phone = await item();
+  on('2026-02-14');
+  await fix(first, { kind: 'dates', arrivedOn: '2026-02-13' });
+  await gotLow(lowId, sam, since('2026-02-13'), phone);
+  expect(await days()).toEqual(['2026-02-13']);
+  // 7 days' worth on the 9th.
+  expect(await item()).toMatchObject({ low: null, supply: { on: '2026-02-13', left: 3 } });
+});
+
+test('nor twice if it was got again since, by then', async () => {
+  const phone = await item();
+  on('2026-02-26');
+  const first = await got(phone);
+  on('2026-03-05');
+  await got(await item());
+  const { supply } = await item();
+  on('2026-03-07');
+  const lowId = await low(sam, since('2026-02-27'));
+  const late = await gotLow(lowId, sam, since('2026-02-27', '10:00'), phone);
+  expect(await days()).toEqual(['2026-03-05', '2026-02-26']);
+  expect(await item()).toMatchObject({ low: null, supply });
+  // Without theirs, what was got since is what dealt with it.
+  await undo(late, sam);
+  await undo(first);
+  expect(await days()).toEqual(['2026-03-05']);
+  expect((await item()).low).toBeNull();
+});
+
+test('a late one doesn’t deal with a report made since', async () => {
+  const phone = await item();
+  on('2026-02-14');
+  await got(phone);
+  on('2026-02-21');
+  await low();
+  on('2026-02-22');
+  const lowId = await low(sam, since('2026-02-14', '08:50'));
+  await gotLow(lowId, sam, since('2026-02-14', '09:10'), phone);
+  expect(await days()).toEqual(['2026-02-14']);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-21' });
+});
+
+test('nobody moved one that was only taken for someone else’s', async () => {
+  const phone = await item();
+  on('2026-02-09');
+  await got(phone);
+  on('2026-02-10', '10:00');
+  const first = await got(phone, sam, since('2026-02-08'));
+  // They had said theirs came earlier, which was refused.
+  await send(
+    'POST',
+    `/items/${litter}/got`,
+    {
+      id: randomUUID(),
+      since: '2026-02-08',
+      orders: 1,
+      knew: [first],
+      knewOn: ['2026-02-04'],
+      ago: 0,
+    },
+    sam,
+  );
+  expect(await days()).toEqual(['2026-02-10', '2026-02-09']);
+});
+
+test('nor one whose day is only a guess', async () => {
+  const orderId = randomUUID();
+  await send('POST', `/items/${litter}/orders`, { id: orderId, ago: 0 });
+  on('2026-02-04');
+  const lowId = await low();
+  on('2026-02-06');
+  await send('PUT', `/orders/${orderId}/arrived`, { daysAgo: null, ago: 0 }, sam);
+  const id = randomUUID();
+  const shown = { knew: [orderId], knewOn: ['2026-02-02'] };
+  const ago = since('2026-02-04', '19:40');
+  await send('PUT', `/running-low/${lowId}/got-it`, { id, ...shown, ago });
+  expect(await days()).toHaveLength(2);
+});
+
+test('though one who didn’t know joined it, a third is still the same one', async () => {
+  const phone = await item();
+  on('2026-02-05');
+  await got(phone);
+  on('2026-02-06');
+  const lowId = await low(sam, since('2026-02-05', '10:00'));
+  await gotLow(lowId, sam, since('2026-02-05', '10:05'), phone);
+  await got(phone, alex, since('2026-02-05', '10:06'));
+  expect(await days()).toEqual(['2026-02-05']);
+});
+
+test('one taken for someone else’s, then moved by them to now, is that one', async () => {
+  const phone = await item();
+  on('2026-02-09');
+  const first = await got(phone);
+  on('2026-02-13');
+  const second = await got(phone, sam, since('2026-02-08'));
+  await fix(first, { kind: 'dates', arrivedOn: '2026-02-12' });
+  const id = randomUUID();
+  const shown = { knew: [second], knewOn: ['2026-02-08'] };
+  await send(
+    'POST',
+    `/items/${litter}/got`,
+    { id, since: '2026-02-08', orders: 1, ...shown, ago: 0 },
+    sam,
+  );
+  expect(await days()).toEqual(['2026-02-12']);
+});
+
+test('one got just before it was a One-off doesn’t stop a report of it being done', async () => {
+  const phone = await item();
+  on('2026-02-12');
+  await got(phone);
+  const lowId = await low();
+  await send('PUT', `/items/${litter}/answers/kind`, { value: 'service', ago: 0 });
+  db.prepare(
+    "INSERT INTO item_answer (item_id, question, value, set_at, set_by) SELECT ?, 'oneOff', 1, max(set_at), 'sam' FROM item_answer",
+  ).run(litter);
+  on('2026-02-12', '11:00');
+  const id = randomUUID();
+  await app.inject({
+    method: 'PUT',
+    url: `/api/households/${home}/running-low/${lowId}/got-it`,
+    payload: { id, knew: [], knewOn: [], ago: 0 },
+    headers: { cookie: sam },
+  });
+  expect(db.prepare('SELECT count(*) AS n FROM item_order').get()?.n).toBe(2);
 });

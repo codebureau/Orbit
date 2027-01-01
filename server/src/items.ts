@@ -81,7 +81,12 @@ export function registerItems(
       addedItem ? 1 : 0,
     );
     // It may have been got since by someone who knew of no report.
-    handOn(db, lowId);
+    if (handOn(db, lowId)) {
+      db.prepare(
+        `UPDATE running_low SET unaware_got = (SELECT id FROM item_order
+           WHERE low_id = ?1 AND undone_at IS NULL) WHERE id = ?1`,
+      ).run(lowId);
+    }
     return true;
   }
 
@@ -253,7 +258,8 @@ export function registerItems(
         return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
       }
       const own = [meaning(request, request.params.lowId), household.id];
-      const current = `${OWN_LOW} AND undone_at IS NULL AND got_at IS NULL`;
+      const current = `${OWN_LOW} AND undone_at IS NULL
+        AND (got_at IS NULL OR unaware_got IS NOT NULL)`;
       const low = db.prepare(`SELECT * FROM running_low WHERE ${current}`).get(...own);
       if (low && on === undefined) sayLeft(low, { days: length, by: person.id, at });
       db.prepare(
@@ -391,8 +397,9 @@ export function registerItems(
         if (mine || shared) return true;
         const low = db.prepare(`SELECT * FROM running_low WHERE ${OWN_LOW}`).get(...own);
         if (low && !household.canChange && low.reported_by !== person.id) return 'cannot_change';
-        // Someone has dealt with it since, and that stands.
-        const dealtWith = low && low.got_by !== null && low.got_by !== person.id;
+        // Someone has dealt with it since, and that stands. Unless they knew nothing of it.
+        const unaware = low !== undefined && low.unaware_got !== null;
+        const dealtWith = low && !unaware && low.got_by !== null && low.got_by !== person.id;
         const added = low && !household.canChange && isAddedTo(db, person.id, 'low', low);
         if (low?.undone_at === null && (dealtWith || added)) return 'added_since';
         const row = db
@@ -402,6 +409,9 @@ export function registerItems(
            WHERE ${OWN_LOW} RETURNING item_id, added_item`,
           )
           .get(at, person.id, ...own);
+        if (row && unaware) {
+          db.prepare('UPDATE item_order SET low_id = NULL WHERE low_id = ?').run(String(low.id));
+        }
         if (row?.added_item && household.canChange) {
           db.prepare(
             `UPDATE item SET removed_at = ?1, removed_by = ?2
