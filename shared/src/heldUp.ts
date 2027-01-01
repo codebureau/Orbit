@@ -27,7 +27,7 @@ export const stillMatters = (
 
 /** "order", "buy", "book" or "do". */
 export const verb = ({ kind, leadDays }: Pick<Item, 'kind' | 'leadDays'>) =>
-  kind === 'service' ? (leadDays === 0 ? 'do' : 'book') : leadDays === 0 ? 'buy' : 'order';
+  kind === 'service' ? (leadDays ? 'book' : 'do') : leadDays === 0 ? 'buy' : 'order';
 
 /** What it is called on the card, and asked. */
 export const heldUpWords = (item: Pick<Item, 'kind' | 'leadDays'>) => ({
@@ -80,7 +80,7 @@ function whatFollows(item: Kept & { heldUp: HeldUp }, neededBy: DateOnly, today:
   const past = neededBy < today;
   const short = daysFrom(neededBy, ready);
   // Without a day to count to, that it is likely is all there is to say.
-  const vague = unsure || leadDays === null;
+  const vague = unsure || (leadDays === null && kind !== 'service');
   if (kind === 'service' || low?.neededOn) {
     const due = low?.neededOn
       ? `${past ? 'Was needed' : 'Needed'} by ${dayName(neededBy, today)}`

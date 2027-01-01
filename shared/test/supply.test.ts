@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { checkAnswer } from '../src/answers.ts';
 import type { Item } from '../src/api.ts';
+import { nudge, summary } from '../src/reminders.ts';
 import {
   afterGetting,
   arrivedAbout,
@@ -183,6 +184,26 @@ test('a service comes up a set time after it was last done, in its own words', (
     'It is due about Mon 25 May. Orbit will bring it up about Tue 5 May.',
   );
   expect(standing(windows, '2026-03-02')).toBe('due about Mon 25 May');
+});
+
+test('until someone says it needs booking, it is to be done by the day it is due', () => {
+  for (const leadDays of [null, 0]) {
+    const card = { ...windows, name: 'Library card', leadDays };
+    expect(attention(card, '2026-05-24')).toMatchObject({ actBy: '2026-05-25', detail: '' });
+    expect(attention(card, '2026-05-26')).toMatchObject({
+      headline: 'was due yesterday',
+      detail: '',
+    });
+    expect(nudge(card, '2026-05-24')).toBeUndefined();
+    expect(nudge(card, '2026-05-25')).toEqual({
+      title: 'Last day for Library card',
+      body: 'Due today.',
+    });
+    expect(summary([card], '2026-05-25')).not.toHaveProperty('canOrder');
+    const low = { id: 'low', noticedOn: '2026-05-01', lastsDays: 9, neededOn: '2026-05-10' };
+    expect(nudge({ ...card, low }, '2026-05-10')?.body).toBe('Do it today.');
+  }
+  expect(nudge(windows, '2026-05-11')).toMatchObject({ canOrder: { label: 'Booked' } });
 });
 
 test('done early, the next is due a full time later, with nothing left over', () => {

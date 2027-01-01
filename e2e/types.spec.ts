@@ -53,9 +53,11 @@ test('a pair circles together, and picking it shows both', async ({ page }, info
   // Only one of them is a planet, and it says both.
   const pair = sky(page).getByRole('button', { name: /Bath salts/ });
   await expect(pair).toHaveCount(1);
-  await expect(pair).toHaveAccessibleName(/^Bird bath: .*, repeats\. Bath salts: .*, to buy$/);
+  await expect(pair).toHaveAccessibleName(
+    /^Bird bath: .*, repeats every month\. Bath salts: .*, to buy$/,
+  );
   await pair.click();
-  await expect(card(page, 'Bird bath')).toContainText('Repeats');
+  await expect(card(page, 'Bird bath')).toContainText('Repeats every month');
   await expect(card(page, 'Bath salts')).toContainText('To buy');
   await page.screenshot({
     path: info.outputPath('pair.png'),
@@ -84,13 +86,18 @@ test('each type can be hidden, which never hides that something needs someone', 
   await open(page);
   const pair = sky(page).getByRole('button', { name: /^Bird bath/ });
   await expect(show(page, 'All')).toHaveAttribute('aria-pressed', 'true');
+  // All in one row, even on a narrow phone.
+  const tops = await page
+    .locator('.every-type .type')
+    .evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
   await show(page, 'To buy').click();
   await expect(show(page, 'All')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByText(/^\d+ hidden, and .* needs? you\.$/)).toBeVisible();
   await expect(sky(page).getByRole('button', { name: /to buy/ })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('hidden.png'), animations: 'disabled' });
   await page.waitForTimeout(450);
-  for (const name of ['Service', 'Once', 'Repeats']) {
+  for (const name of ['Once', 'Repeats']) {
     await show(page, name).click();
     await page.waitForTimeout(450);
   }

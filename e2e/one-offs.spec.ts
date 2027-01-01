@@ -53,7 +53,7 @@ test('one with a day comes up in time, and can be booked first', async ({ page }
   await page.goto('/');
   await add(page, 'Mend the side fence');
   await pick(page, 'In a week');
-  await pick(page, 'I do it myself');
+  await pick(page, 'No');
   await pick(page, 'Close');
   const fence = card(page, 'Mend the side fence');
   await expect(fence).toContainText('do it by');

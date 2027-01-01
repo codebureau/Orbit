@@ -34,6 +34,7 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 ## What each thing is
 
 - **The same symbol and word everywhere:** on its card, in Everything and in Orbit.
+- What repeats says how often, if it is always the same: Repeats every 12 weeks.
 - **Every type has a button that shows or hides it,** in Orbit and in Everything. All of them are always
   there, so they also say what Orbit is for. A new type gets a new button.
 - One that is hidden is an empty, dashed outline, struck through. All brings everything back, or
@@ -134,9 +135,8 @@ faintly, so it is clear there is more to see. What Orbit has just done, with Und
 | Arrow down | More of this, here. It turns over once open |
 | Arrow right | Goes somewhere else |
 | Trolley | Something to buy |
-| Person | A Service, which someone comes or goes to do |
 | 1 | A One-off, done once |
-| Turning arrow | A Routine, which repeats |
+| Turning arrow | A Service or a Routine, which repeats |
 
 - A small set, each with one meaning, in `web/src/Glyph.tsx`. Add one only for something common that is
   already done in several places.

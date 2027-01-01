@@ -61,7 +61,8 @@ built around that moment.
   too early? One at a time, never as a notification, and never for something bought there and then.
 - If Arrived isn't recorded a couple of days after it was expected, the Daily summary asks once. If
   ignored, the date stays unknown.
-- Services say Booked and Done. The next is due a set time after the last was done, or on a given day.
+- Something to do now and then is a Service. It says Done, and Booked too if it may need booking. Until someone
+  says it does, the day it is due is its Act by date. The next is due a set time after the last was done, or on a given day.
 - An order or booking can be given its own day, which is then used instead of the Lead time.
 
 ### Held up
@@ -130,8 +131,7 @@ built around that moment.
 
 - A One-off is something to do once. It can be Booked, or just Done.
 - It asks one thing: when it needs doing by. "When I have time" is as good an answer as a day.
-- With a day, it comes up and reminds like any other Service. Until someone says it needs booking, that day is
-  its Act by date.
+- With a day, it comes up and reminds like any other Service.
 - With no day, it waits under "When you have time" at the end of the home screen. It is never put in a
   notification, never called overdue, and doesn't stop the screen being quiet. Only a booking is asked
   about, once, as for any Service. A few show, and the rest are in Everything.
@@ -373,7 +373,7 @@ a task.
   closer as it becomes urgent. What needs nothing is left out and counted. Both offer the same actions.
 - **What belongs together is shown together.** An Item that only one Routine uses is its moon in Orbit,
   and is under it in Everything. Picking either shows both.
-- **Each type can be shown or hidden,** in Orbit and in Everything: to buy, Service, done once and repeats.
+- **Each type can be shown or hidden,** in Orbit and in Everything: to buy, once and repeats.
 - **Each thing can be to do with one Topic,** such as Pets or the Car, in the Household's own words. It is
   asked last and can be skipped. A One-off never asks, but it can be added. Orbit offers the likeliest
   first, from what was said of similar things, what its name usually means and where it is from, and

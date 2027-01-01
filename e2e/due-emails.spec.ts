@@ -91,7 +91,7 @@ test('done keeps what it cost, and the next email knows what it is for', async (
   await expect(page.getByText('Done: Heater service')).toBeVisible();
   // Both are known already, so neither is asked.
   await expect(page.getByText('What did Heater service cost?')).toHaveCount(0);
-  await expect(page.getByText('Who did Heater service?')).toHaveCount(0);
+  await expect(page.getByText('Who was Heater service with?')).toHaveCount(0);
   await wait(page);
 
   // Only who it is from says what it is for.
@@ -123,7 +123,7 @@ test('done keeps what it cost, and the next email knows what it is for', async (
   await unfold(heater);
   await heater.getByRole('button', { name: 'Change: Heater service' }).click();
   await wait(page);
-  await heater.getByRole('button', { name: /^Usually booked ahead/ }).click();
+  await heater.getByRole('button', { name: /^Booked ahead/ }).click();
   await wait(page);
   await heater.getByRole('button', { name: 'A few days' }).click();
   await wait(page);

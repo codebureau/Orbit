@@ -297,9 +297,9 @@ function stepsFor({
   const lead = leadQuestion(kind);
   const ahead: Step = {
     id: 'lead',
-    fact: leadDays === 0 ? 'You do it' : 'You book it ahead by about',
-    about: 'How far ahead you book it',
-    known: known(leadDays, (days) => (days === 0 ? 'yourself' : duration(days))),
+    fact: leadDays === 0 ? 'It needs' : 'You book it ahead by about',
+    about: 'Whether it needs booking',
+    known: known(leadDays, (days) => (days === 0 ? 'no booking' : duration(days))),
     ask: <Choices {...lead} chosen={leadDays} onChoose={(days) => say({ kind: 'lead', days })} />,
   };
   if (once) {

@@ -204,10 +204,7 @@ const isNear = (item: Item, { actBy, neededBy }: Advice, today: DateOnly) =>
 function estimate(item: Item, today: DateOnly): Advice | undefined {
   if (isOneOff(item)) {
     const on = oneOffBy(item);
-    // Until someone says it needs booking, the day it needs doing is the day to act.
-    return on
-      ? adviseDue({ noticedOn: on, lastsDays: 0 }, item.leadDays ?? 0, today, true)
-      : undefined;
+    return on ? adviseDue({ noticedOn: on, lastsDays: 0 }, item.leadDays, today, true) : undefined;
   }
   const until = runsOutOn(item);
   if (!until || !item.supply) return undefined;

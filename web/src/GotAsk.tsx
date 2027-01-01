@@ -37,7 +37,7 @@ export function GotAsk({ item: { name, kind }, one, asks, known, onFact, onSkip 
       >
         {question === 'from' ? (
           <FromAsk
-            label={service ? `Who did ${name}?` : `Where did you get ${name}?`}
+            label={service ? `Who was ${name} with?` : `Where did you get ${name}?`}
             service={service}
             folded
             known={known}

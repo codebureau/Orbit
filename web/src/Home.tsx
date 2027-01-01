@@ -222,10 +222,12 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     };
   }, [household.timeZone]);
 
-  // When the button just used has gone, carry on from the top instead of losing the reader's place.
+  // When the button just used has gone, a keyboard or screen reader carries on from the top. What is in
+  // view stays there.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only after the Items have changed
   useEffect(() => {
-    if (acted.current && document.activeElement === document.body) heading.current?.focus();
+    if (acted.current && document.activeElement === document.body)
+      heading.current?.focus({ preventScroll: true });
     acted.current = false;
   }, [items, routines]);
 

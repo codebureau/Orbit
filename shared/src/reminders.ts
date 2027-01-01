@@ -332,10 +332,11 @@ export const takenOn = (name: string, by: string): Message => ({
   body: '',
 });
 
-/** Not for something bought locally, or already On its way. */
+/** Not for something bought locally or that needs no booking, or already On its way. */
 function canOrder(item: Item, today: DateOnly): Pick<Message, 'canOrder' | 'canFinish'> {
   if (item.order) return {};
   if (isOneOff(item) && !item.leadDays) return { canFinish: { itemId: item.id, on: today } };
-  if (item.leadDays === 0) return {};
-  return { canOrder: { itemId: item.id, label: item.kind === 'service' ? 'Booked' : 'Ordered' } };
+  const service = item.kind === 'service';
+  if (item.leadDays === 0 || (service && !item.leadDays)) return {};
+  return { canOrder: { itemId: item.id, label: service ? 'Booked' : 'Ordered' } };
 }

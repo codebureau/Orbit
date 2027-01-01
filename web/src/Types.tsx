@@ -5,10 +5,13 @@ import { Glyph } from './Glyph.tsx';
 /** What a thing is, and who has taken it on, in the same few words and symbols everywhere. */
 export function Cue({
   type,
+  name,
   whose,
   marked = false,
 }: {
   type: Type;
+  /** From `typeName`. */
+  name: string;
   whose?: string;
   /** Its symbol is already beside it. */
   marked?: boolean;
@@ -16,7 +19,7 @@ export function Cue({
   return (
     <span className="cue">
       {!marked && <Glyph of={type} />}
-      <span className="cue-name">{TYPE_NAMES[type]}</span>
+      <span className="cue-name">{name}</span>
       {whose && <span className="whose">{whose}</span>}
     </span>
   );
