@@ -111,7 +111,7 @@ export function itemsOf(
   return db
     .prepare(
       `SELECT item.id, item.name, item.lead_days, item.photo_id, item.only_for,
-         low.id AS low_id, low.noticed_on, low.lasts_days, low.needed_on,
+         low.id AS low_id, low.noticed_on, low.lasts_days, low.needed_on, low.says,
          item_order.id AS order_id, item_order.ordered_on, item_order.expected_on,
          (SELECT lasts_days FROM running_low
           WHERE item_id = item.id AND undone_at IS NULL
@@ -174,6 +174,7 @@ export function itemsOf(
                 noticedOn: String(row.noticed_on),
                 lastsDays: lastsDays(row),
                 ...(row.needed_on !== null && { neededOn: String(row.needed_on) }),
+                ...(row.says !== null && { says: JSON.parse(String(row.says)) }),
               },
         ...(held.has(id) && { heldUp: held.get(id) }),
         ...(ranOut.before(id) && { ranOut: ranOut.before(id) }),

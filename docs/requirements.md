@@ -13,6 +13,8 @@ built around that moment.
 - Remembers and suggests. People decide whether, when and where to buy.
 - Quick to capture, forgiving when not kept up to date, never stocktaking.
 - No mailbox access.
+- **Orbit keeps what someone needs to decide, and what they decided.** Whoever provides it keeps the account. So
+  Orbit has no policy numbers, sign-ins, plan details or documents.
 
 ## How it behaves
 
@@ -182,6 +184,19 @@ built around that moment.
 - For an Item already On its way, it adds to that order rather than making another. Who it is from and the
   cost stay as they are if someone has said them, unless they are changed there.
 - The email is read on the phone. It is never kept, sent to the server or put in a log.
+
+### Emails that say something is due
+
+- A Person can hand Orbit the words of a renewal or a bill in the same way. It is read on the phone, and never
+  kept or sent.
+- It is read only if it is plainly about something paid for or renewed, not a perk, an order or a visit.
+- It suggests the day it is due, what it costs and who it is with, for a Service already here or a new one.
+  Nothing is recorded until the Person has checked it, and what it can't tell for certain is left out.
+- If it was taken for an order, or an order for this, they can say so there.
+- That day is when it is Needed by, this time only, so it comes up and reminds like any other.
+- What it costs this time is shown next to what it cost last time, and who that was with if it was someone else. Done, or Booked, records it with who it is
+  with, and it can be put right like any other.
+- How often it comes round is offered for something new, and can be skipped. The next email then says the day.
 
 ### Notifications
 

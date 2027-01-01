@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import type { ApiError, Person } from '../../shared/src/api.ts';
+import type { ApiError, Person, Says } from '../../shared/src/api.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { LONGEST_HELD_UP_DAYS, WHY_LENGTH } from '../../shared/src/heldUp.ts';
 import { cleanName } from '../../shared/src/names.ts';
 import { named } from '../../shared/src/pairs.ts';
+import { checkFact } from '../../shared/src/past.ts';
 import { LONGEST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { acting, adding, body, type Seen, text, USE } from './auth.ts';
 import {
@@ -25,6 +26,15 @@ const days = (minimum: number) => ({ type: 'integer', minimum, maximum: 365 });
 // Every statement below names the Household, so an id from someone else's never matches.
 const OWN_ITEM = 'id = ? AND household_id = ? AND removed_at IS NULL';
 const OWN_LOW = 'id = ? AND item_id IN (SELECT id FROM item WHERE household_id = ?)';
+
+/** As it is kept: null if it says nothing, and undefined if any of it isn't an answer. */
+function checkSays(says: Partial<Record<keyof Says, unknown>> = {}): string | null | undefined {
+  const supplier = checkFact('supplier', says.supplier ?? null);
+  const price = checkFact('price', says.price ?? null);
+  if (supplier === undefined || price === undefined) return undefined;
+  const said = { ...(supplier && { supplier }), ...(price !== null && { price }) };
+  return Object.keys(said).length > 0 ? JSON.stringify(said) : null;
+}
 
 /** Items, and reporting them Running low. Every change answers with the Household's current Items. */
 export function registerItems(
@@ -240,18 +250,28 @@ export function registerItems(
   }
 
   /** About how long it will last, which is then usual, or the day it is Needed by, this time only. */
-  app.put<{ Params: { lowId: string }; Body: { days?: number; on?: string; ago: number } }>(
+  app.put<{
+    Params: { lowId: string };
+    Body: { days?: number; on?: string; says?: Record<keyof Says, unknown>; ago: number };
+  }>(
     `${base}/running-low/:lowId/lasts`,
     {
       config: USE,
       schema: {
-        body: { ...body({ ago }).body, properties: { days: days(1), on: { type: 'string' }, ago } },
+        body: {
+          ...body({ ago }).body,
+          properties: { days: days(1), on: { type: 'string' }, says: { type: 'object' }, ago },
+        },
       },
     },
     (request, reply) => {
       const { person, household } = acting(request);
       const at = before(request.body.ago);
-      const { days: length, on } = request.body;
+      const { days: length, on, says } = request.body;
+      const said = checkSays(says);
+      if (said === undefined) {
+        return reply.code(400).send({ error: 'not_an_answer' } satisfies ApiError);
+      }
       const ahead = isDate(on) ? daysFrom(todayIn(household.timeZone, at), on) : undefined;
       const fits = ahead !== undefined && ahead >= 0 && ahead <= LONGEST_LASTS_DAYS;
       if (on === undefined ? length === undefined : !fits) {
@@ -264,18 +284,70 @@ export function registerItems(
       if (low && on === undefined) sayLeft(low, { days: length, by: person.id, at });
       db.prepare(
         `UPDATE running_low SET lasts_days = coalesce(?, lasts_days), needed_on = ?,
+           -- It came with that day, so it goes if there is no longer one.
+           says = CASE WHEN ? IS NULL THEN NULL WHEN ? THEN ? ELSE says END,
            lasts_set_by = ?,
            lasts_set_at = max(coalesce(lasts_set_at, ''), ?)
          WHERE ${current} AND (lasts_set_at IS NULL OR lasts_set_at <= ?)`,
       ).run(
         on ? null : (length ?? null),
         on ?? null,
+        on ?? null,
+        says ? 1 : 0,
+        said,
         person.id,
         at.toISOString(),
         ...own,
         orJustAfter(at),
       );
       return answer(request, reply, low !== undefined);
+    },
+  );
+
+  /**
+   * Takes back the day they gave, to the one before if there was one, which may have gone by. How long it
+   * lasts otherwise was never replaced. What anyone has said since stands.
+   */
+  app.delete<{
+    Params: { lowId: string };
+    Body: { was: string; on?: string; says?: Record<keyof Says, unknown>; ago: number };
+  }>(
+    `${base}/running-low/:lowId/lasts`,
+    {
+      config: USE,
+      schema: {
+        body: {
+          ...body({ was: {}, ago }).body,
+          properties: {
+            was: { type: 'string' },
+            on: { type: 'string' },
+            says: { type: 'object' },
+            ago,
+          },
+        },
+      },
+    },
+    (request, reply) => {
+      const { person, household } = acting(request);
+      const { was, on, says } = request.body;
+      if (on !== undefined && !isDate(on)) {
+        return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
+      }
+      const said = checkSays(says);
+      if (said === undefined) {
+        return reply.code(400).send({ error: 'not_an_answer' } satisfies ApiError);
+      }
+      const at = before(request.body.ago);
+      const lowId = meaning(request, request.params.lowId);
+      const found = db
+        .prepare(`SELECT 1 FROM running_low WHERE ${OWN_LOW}`)
+        .get(lowId, household.id);
+      db.prepare(
+        `UPDATE running_low SET needed_on = ?, says = ?
+         WHERE ${OWN_LOW} AND undone_at IS NULL AND (got_at IS NULL OR unaware_got IS NOT NULL)
+           AND needed_on = ? AND lasts_set_by = ? AND lasts_set_at <= ?`,
+      ).run(on ?? null, on ? said : null, lowId, household.id, was, person.id, orJustAfter(at));
+      return answer(request, reply, found !== undefined);
     },
   );
 

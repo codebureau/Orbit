@@ -1,6 +1,7 @@
 import type { Item } from './api.ts';
 import { addDays, type DateOnly } from './dates.ts';
 import { cleanName, sameName } from './names.ts';
+import { sentence } from './runningLow.ts';
 
 // What past orders were like. Nobody has to say any of it, and Orbit never fills it in.
 
@@ -161,6 +162,32 @@ export const stop = (words: string) => (/\.\u2069?$/u.test(words) ? words : `${w
 /** "from Example Pets", or who a service is with. */
 export const fromWords = (supplier: string | null | undefined, kind: string | null) =>
   supplier ? `${kind === 'service' ? 'with' : 'from'} ${supplierName(supplier)}` : '';
+
+/** The same, as what is said of it once it is done. */
+export const saysFacts = ({
+  supplier,
+  price,
+}: Pick<Facts, 'supplier' | 'price'> = {}): SaidFact[] => [
+  ...(supplier ? [{ what: 'supplier' as const, value: supplier }] : []),
+  ...(typeof price === 'number' ? [{ what: 'price' as const, value: price }] : []),
+];
+
+/** What it is to cost this time, next to last time. Nothing if nobody has said anything of this time. */
+export function thisTime({ low, kind, past = [] }: Pick<Item, 'low' | 'kind' | 'past'>): string {
+  const { supplier, price } = low?.says ?? {};
+  const from = supplier && stop(sentence(fromWords(supplier, kind)));
+  if (typeof price !== 'number') return from ? `${from} ${lastFrom({ past, kind })}`.trim() : '';
+  const last = past.find((one) => typeof one.price === 'number');
+  const before = typeof last?.price === 'number' ? `, ${priceName(last.price)} last time` : '';
+  // With someone else, that is worth knowing next to what they asked.
+  const other =
+    last?.supplier && supplier && !sameName(last.supplier, supplier)
+      ? ` ${fromWords(last.supplier, kind)}`
+      : '';
+  return [stop(`${priceName(price)} this time${before}${before && other}`), from]
+    .filter(Boolean)
+    .join(' ');
+}
 
 /** Where it last came from and what it last cost, as far as anyone has said. */
 export function lastFrom({ past = [], kind }: Pick<Item, 'past' | 'kind'>): string {

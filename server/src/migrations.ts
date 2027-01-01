@@ -581,4 +581,8 @@ export const migrations: readonly string[] = [
   `
   ALTER TABLE running_low ADD COLUMN given_up INTEGER NOT NULL DEFAULT 0;
   `,
+  // 38: what a reminder email said something due is to cost, and who it is with, until it is done
+  `
+  ALTER TABLE running_low ADD COLUMN says TEXT;
+  `,
 ];

@@ -8,6 +8,7 @@ import {
   priceName,
   readPrice,
   suppliers,
+  thisTime,
 } from '../src/past.ts';
 
 const past = (orderedOn: string, facts: Partial<Past> = {}): Past => ({
@@ -115,4 +116,26 @@ test('a Supplier’s name never spoils the sentence it is in', () => {
     lastFrom({ past: [past('2026-02-01', { supplier })], kind: 'buy' });
   expect(said('Example Co.')).toBe('Last from Example Co.');
   expect(said('متجر المثال')).toBe('Last from \u2068متجر المثال\u2069.');
+});
+
+test('what something due costs this time is next to last time', () => {
+  const low = { id: 'low', noticedOn: '2026-03-02', lastsDays: 12, neededOn: '2026-03-14' };
+  const before = (supplier?: string) => [
+    { id: 'a', orderedOn: '2025-03-10', arrivedOn: '2025-03-10', price: 20500, supplier },
+  ];
+  const says = { price: 22050, supplier: 'Example Roads' };
+  const of = (said: object | undefined, past?: ReturnType<typeof before>) =>
+    thisTime({ low: { ...low, says: said }, kind: 'service', past });
+  expect(of(undefined, before())).toBe('');
+  expect(of(says)).toBe('220.50 this time. With Example Roads.');
+  expect(of(says, before('example roads'))).toBe(
+    '220.50 this time, 205.00 last time. With Example Roads.',
+  );
+  expect(of(says, before('Example Lanes'))).toBe(
+    '220.50 this time, 205.00 last time with Example Lanes. With Example Roads.',
+  );
+  expect(of({ price: 22050 }, before('Example Lanes'))).toBe('220.50 this time, 205.00 last time.');
+  expect(of({ supplier: 'Example Roads' }, before('Example Lanes'))).toBe(
+    'With Example Roads. Last with Example Lanes, 205.00.',
+  );
 });

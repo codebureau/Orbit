@@ -24,9 +24,9 @@ export interface OrderEmail {
 const MOST_TEXT = 60_000;
 const MOST_LINES = 2000;
 const MOST_LINE = 300;
-const LONGEST_WAIT_DAYS = 180;
+export const LONGEST_WAIT_DAYS = 180;
 /** For a day in numbers alone, which may have been written the other way round. */
-const LONGEST_UNSURE_DAYS = 45;
+export const LONGEST_UNSURE_DAYS = 45;
 const LONGEST_AGO_DAYS = 90;
 
 /** What comes after is about things nobody ordered. */
@@ -61,7 +61,7 @@ const PARTLY =
 const OLDER = /\bwrote:$|^[-_\s]*(?:original|forwarded) message\b|^begin forwarded message\b/i;
 
 /** Each email in the text by itself. */
-function emails(text: string): string[][] {
+export function emails(text: string): string[][] {
   const all: string[][] = [[]];
   let depth = 0;
   const lines = text
@@ -81,7 +81,7 @@ function emails(text: string): string[][] {
   return all.filter((one) => one.length > 0);
 }
 
-interface Known {
+export interface Known {
   items: Pick<Item, 'id' | 'name'>[];
   suppliers: string[];
   today: DateOnly;
@@ -98,9 +98,14 @@ export function readOrderEmail(text: string, known: Known): OrderEmail {
   );
 }
 
-function readOne(every: string[], { items, suppliers, today, timeZone }: Known): OrderEmail {
+/** Those before anything about what nobody asked for. */
+export function withoutAdverts(every: string[]): string[] {
   const end = every.findIndex((line) => ADVERTS.test(line));
-  const lines = end < 0 ? every : every.slice(0, end);
+  return end < 0 ? every : every.slice(0, end);
+}
+
+/** What it says of itself being cancelled or refunded: all of it, only some, or nothing. */
+export function howGone(lines: string[]): 'all' | 'partly' | undefined {
   const sentences = lines.flatMap((line) => line.split(/(?<=[.!?])\s+/));
   const gone = sentences.filter((line) => {
     const said = CANCELLED.exec(line);
@@ -109,10 +114,22 @@ function readOne(every: string[], { items, suppliers, today, timeZone }: Known):
   const partly = sentences.some(
     (line) => /\bcancell?ed\b|\brefund/i.test(line) && PARTLY.test(line),
   );
-  if (!partly && gone.length > 0) return { found: [], cancelled: true };
-  const reading = { today, monthFirst: MONTH_FIRST.test(timeZone) };
+  return partly ? 'partly' : gone.length > 0 ? 'all' : undefined;
+}
+
+export const readingOf = ({ today, timeZone }: Pick<Known, 'today' | 'timeZone'>): Reading => ({
+  today,
+  monthFirst: MONTH_FIRST.test(timeZone),
+});
+
+function readOne(every: string[], known: Known): OrderEmail {
+  const { items, suppliers, today } = known;
+  const lines = withoutAdverts(every);
+  const gone = howGone(lines);
+  if (gone === 'all') return { found: [], cancelled: true };
+  const reading = readingOf(known);
   const supplier = whoFrom(lines, suppliers);
-  const price = partly ? undefined : total(lines);
+  const price = gone ? undefined : total(lines);
   const orderedOn = dayAfter(lines, ORDERED, reading, ({ on }) => {
     const ago = daysFrom(on, today);
     return ago >= 0 && ago <= LONGEST_AGO_DAYS;
@@ -133,7 +150,7 @@ function readOne(every: string[], { items, suppliers, today, timeZone }: Known):
 const PIECES = new RegExp(`.{1,${MOST_LINE}}(?:\\s|$)|.{1,${MOST_LINE}}`, 'gu');
 
 /** The only one there is, or none if they disagree. */
-function agreed<T>(all: T[]): T | undefined {
+export function agreed<T>(all: T[]): T | undefined {
   return new Set(all).size === 1 ? all[0] : undefined;
 }
 
@@ -172,7 +189,7 @@ const NOT_ORDERED =
  * Items with every word of their name in one line. "Tea" isn't in "Tea towels", whether or not both are
  * kept, or in the name of who sent it.
  */
-function whatFor(
+export function whatFor(
   lines: string[],
   items: Pick<Item, 'id' | 'name'>[],
   supplier = '',
@@ -225,7 +242,14 @@ const SENDER = /^from:\s*"?([^"<@]+?)"?\s*(?:<|$)/i;
 const NOT_WHO =
   /^(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|order|orders|confidence|ease|visa|mastercard|amex|american express|paypal|apple pay|google pay|no[- ]?reply|do not reply|customer (?:service|support|care)|support|(?:our|your|us|the)$)(?![\p{L}\p{N}])/iu;
 
-function whoFrom(lines: string[], suppliers: string[]): string | undefined {
+const right = (name = '') =>
+  name && name.length <= SUPPLIER_LENGTH && !NOT_WHO.test(name) ? name : undefined;
+
+/** Who sent it, in their own words. One forwarded says who passed it on first. */
+export const senderOf = (lines: string[]) =>
+  lines.map((line) => right(SENDER.exec(line)?.[1]?.trim())).findLast(Boolean);
+
+export function whoFrom(lines: string[], suppliers: string[]): string | undefined {
   const known = (line: string) => {
     const all = ` ${words(line).join(' ')} `;
     return suppliers.filter((name) => {
@@ -233,14 +257,11 @@ function whoFrom(lines: string[], suppliers: string[]): string | undefined {
       return own && all.includes(` ${own} `);
     });
   };
-  const right = (name = '') =>
-    name && name.length <= SUPPLIER_LENGTH && !NOT_WHO.test(name) ? name : undefined;
   const thanked = lines
     .map((line) => right(THANKS.exec(line)?.[1]?.replace(/\s+(?:&|and|of|the)$/, '')))
     .find(Boolean);
   if (thanked) return known(thanked)[0] ?? thanked;
-  // One forwarded says who passed it on first.
-  const sent = lines.map((line) => right(SENDER.exec(line)?.[1]?.trim())).findLast(Boolean);
+  const sent = senderOf(lines);
   if (sent) return known(sent)[0] ?? sent;
   // Someone known, unless there are several, such as whoever delivers it.
   return agreed(lines.flatMap(known));
@@ -265,7 +286,9 @@ const AMOUNT = new RegExp(
 );
 
 /** The first amount in the text, and what comes before it. */
-function amountIn(text: string): { before: string; price: number; after: string } | undefined {
+export function amountIn(
+  text: string,
+): { before: string; price: number; after: string } | undefined {
   for (const found of text.matchAll(AMOUNT)) {
     const [whole, sign, number = '', after] = found;
     // Without a sign, only something to the hundredth is surely money.
@@ -326,7 +349,7 @@ const OTHER_DAY =
   /\b(?:free|payments?|paid|pay|refund|returns?|returned|cancel\w*|previous(?:ly)?|original(?:ly)?|was|were|offers?|sale|ends?|next|last|no|unable|failed|amount|bill|balance|orders placed before|subscription|address|again|renews?|invoice|if|not)\b/i;
 /** What can stand between those words and the day. */
 const BEFORE_DAY =
-  /^(?:[\s:,|@–-]|\b(?:is|are|on|by|in|date|day|time|window|estimate|between|from|before|for|will|be|to|now|with|you|your|home|arrive|expected|estimated|due|the|today|tomorrow|arriving|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?)\b\.?)*$/i;
+  /^(?:[\s:,|@–-]|\b(?:is|are|on|by|in|date|day|time|window|estimate|between|from|before|at|midnight|no later than|for|will|be|to|now|with|you|your|home|arrive|expected|estimated|due|the|today|tomorrow|arriving|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?)\b\.?)*$/i;
 /** What was to be that day no longer is. */
 const NOT_THEN =
   /^[^,.]{0,20}\b(?:moved|changed|rescheduled|postponed|delayed|failed|missed|cancell?ed)\b/i;
@@ -399,6 +422,17 @@ const DAYS: { pattern: RegExp; read: (found: RegExpExecArray, reading: Reading) 
 
 const monthOf = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
 
+/** With each day in the text taken out, and the word that led to it. */
+export const withoutDays = (text: string, instead = ' ') =>
+  DAYS.reduce(
+    (left, { pattern }) =>
+      left.replace(
+        new RegExp(`(?:\\b(?:by|on|before|until)\\s+)?${WEEKDAY}(?:${pattern.source})`, 'gi'),
+        instead,
+      ),
+    text,
+  );
+
 /** The first day in the text, what comes before it, and what comes after. */
 function dayIn(
   text: string,
@@ -424,11 +458,12 @@ function dayIn(
 }
 
 /** The day that comes straight after such words, if every place that says one agrees. */
-function dayAfter(
+export function dayAfter(
   lines: string[],
   about: RegExp,
   reading: Reading,
   fits: (day: Day) => boolean,
+  other = OTHER_DAY,
 ): DateOnly | undefined {
   const breaths = lines.map((line) =>
     line
@@ -447,7 +482,7 @@ function dayAfter(
         const day = dayIn(`${rest} ${more}`, reading);
         if (!day || !BEFORE_DAY.test(day.before)) continue;
         const said = breath.slice(0, found.index).split(',').at(-1) + found[0] + day.before;
-        if (OTHER_DAY.test(said.replace(/\bwas placed\b/i, ''))) continue;
+        if (other.test(said.replace(/\bwas placed\b/i, ''))) continue;
         // Or one of two, for whoever pays more.
         if (NOT_THEN.test(day.after) || /^\s*or\b/i.test(line[n + 2] ?? '')) continue;
         // "Wed 4 March – Fri 6 March" is one answer.

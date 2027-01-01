@@ -34,7 +34,7 @@ async function add(page: Page, name: string) {
 }
 async function paste(page: Page, text: string) {
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await press(page, 'From an order email');
+  await press(page, 'From an email');
   await sheet(page).getByLabel('Paste the words of the email').fill(text);
   await press(page, 'Read it');
   await wait(page);

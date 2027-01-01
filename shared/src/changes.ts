@@ -1,5 +1,5 @@
 import type { Answers, Question } from './answers.ts';
-import type { Everything, Item, Person } from './api.ts';
+import type { Everything, Item, Person, Says } from './api.ts';
 import { changesFrom, countOn, inUse, type Portion, usesOf } from './counting.ts';
 import { type DateOnly, todayIn } from './dates.ts';
 import { stillMatters } from './heldUp.ts';
@@ -85,8 +85,22 @@ export interface SaidOrder {
 export type ItemChange = Kept & { itemId: string } & (
     | { kind: 'add'; name: string; lowId: string; justMe?: true }
     | { kind: 'report'; lowId: string }
-    /** `on` is the very day it is Needed by, for this time only. Without it, `days` is the usual from now on. */
-    | { kind: 'lasts'; lowId: string; days: number; on?: DateOnly }
+    /**
+     * `on` is the very day it is Needed by, for this time only. Without it, `days` is the usual from now on.
+     * `says` is what came with that day, in a reminder email. Without it, what came before stands.
+     */
+    | { kind: 'lasts'; lowId: string; days: number; on?: DateOnly; says?: Says }
+    /**
+     * Takes back the day this Person gave, `was`, to what came before. If someone has said something else since,
+     * theirs stands.
+     */
+    | {
+        kind: 'undoLasts';
+        lowId: string;
+        was: DateOnly;
+        back?: { on: DateOnly; says?: Says };
+        days: number;
+      }
     | { kind: 'lead'; days: number }
     /** It can't be ordered until that day. `unsure`: that is only when to ask again. Null: it can be now. */
     | {
@@ -290,6 +304,12 @@ function applyFix(
   });
 }
 
+/** Nothing said is the same as it missing. */
+const saidOf = ({ supplier, price }: Says = {}): { says?: Says } => {
+  const says = { ...(supplier && { supplier }), ...(typeof price === 'number' && { price }) };
+  return Object.keys(says).length > 0 ? { says } : {};
+};
+
 function withPast({ past = [], shop }: Item, one: Past): Pick<Item, 'past' | 'shop'> {
   const all = [one, ...past];
   const older = olderShop([...all, ...(shop ? [shop] : [])]);
@@ -490,11 +510,20 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
                 id: item.low.id,
                 noticedOn: item.low.noticedOn,
                 lastsDays: change.days,
-                ...(change.on && { neededOn: change.on }),
+                ...(change.on && { neededOn: change.on, ...saidOf(change.says ?? item.low.says) }),
               },
             }
           : item,
       );
+    case 'undoLasts':
+      return edit((item) => {
+        // This phone may know it by the id of a report someone else had made.
+        if (item.low?.neededOn !== change.was) return item;
+        const { id, noticedOn } = item.low;
+        const { on, says } = change.back ?? {};
+        const back = on && { neededOn: on, ...saidOf(says) };
+        return { ...item, low: { id, noticedOn, lastsDays: change.days, ...back } };
+      });
     case 'heldUp': {
       const { heldId: id, until, unsure, by, lowId } = change;
       return edit((item) => ({

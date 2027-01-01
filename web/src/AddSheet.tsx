@@ -25,7 +25,7 @@ export function AddSheet({ shared, onName, onScan, onEmail, onClose }: Props) {
     <Sheet title="Add something" onClose={onClose}>
       {/* Above, because the phone's keyboard may cover what is below. */}
       <Way onGo={() => onScan(justMe)}>Scan a barcode</Way>
-      <Way onGo={onEmail}>From an order email</Way>
+      <Way onGo={onEmail}>From an email</Way>
       <form className="add" onSubmit={submit}>
         <label className="field">
           Something to keep track of

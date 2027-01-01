@@ -2,7 +2,7 @@ import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from
 import type { Item } from '../../shared/src/api.ts';
 import { addDays, type Clock, dayName, daysFrom } from '../../shared/src/dates.ts';
 import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
-import { lastFrom, type Past, type SaidFact } from '../../shared/src/past.ts';
+import { lastFrom, type Past, type SaidFact, thisTime } from '../../shared/src/past.ts';
 import type { Pressing } from '../../shared/src/pressing.ts';
 import {
   type Doing,
@@ -572,7 +572,7 @@ export function NeedingCard({
         item.advice.detail,
         isHeldUp && heldUpBy && `Said by ${heldUpBy}.`,
         usually(item),
-        !common.open && lastFrom(item),
+        thisTime(item) || (!common.open && lastFrom(item)),
       ]
         .filter(Boolean)
         .join(' ')}
