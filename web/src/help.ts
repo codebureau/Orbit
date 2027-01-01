@@ -170,7 +170,7 @@ export const PAGES: Page[] = [
     for: (reader) => changes(reader) && together(reader),
     says: [
       'Tap the pencil, open *Who does it*, and pick someone: *Every time*, or *Just this once*.',
-      'Only they are reminded, though everyone is told on the last day to order or book something, unless you choose otherwise.',
+      'Only they are reminded, though everyone is told on the last day to order, book or do something, unless you choose otherwise.',
       'Anything nobody has taken on reminds everyone, until one of you deals with it.',
     ],
   },

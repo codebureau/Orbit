@@ -80,7 +80,7 @@ function whatFollows(item: Kept & { heldUp: HeldUp }, neededBy: DateOnly, today:
   const past = neededBy < today;
   const short = daysFrom(neededBy, ready);
   // Without a day to count to, that it is likely is all there is to say.
-  const vague = unsure || leadDays === null;
+  const vague = unsure || (leadDays === null && kind !== 'service');
   if (kind === 'service' || low?.neededOn) {
     const due = low?.neededOn
       ? `${past ? 'Was needed' : 'Needed'} by ${dayName(neededBy, today)}`
