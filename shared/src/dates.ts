@@ -70,6 +70,11 @@ export function isDate(value: unknown): value is DateOnly {
   return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
 }
 
+/** So far off that only a mistake would say it. What follows from such a day may be past the end of the calendar. */
+const TOO_FAR_DAYS = 3650;
+export const isNearDate = (value: unknown, today: DateOnly): value is DateOnly =>
+  isDate(value) && Math.abs(daysFrom(today, value)) <= TOO_FAR_DAYS;
+
 export function daysFrom(from: DateOnly, to: DateOnly): number {
   return Math.round((Date.parse(to) - Date.parse(from)) / DAY);
 }

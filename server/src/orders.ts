@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { ApiError, Person } from '../../shared/src/api.ts';
 import type { SaidOrder } from '../../shared/src/changes.ts';
-import { isDate, todayIn } from '../../shared/src/dates.ts';
+import { isDate, isNearDate, todayIn } from '../../shared/src/dates.ts';
 import { arrivalDay, dealsWith } from '../../shared/src/onItsWay.ts';
 import { checkFact, MOST_PAST } from '../../shared/src/past.ts';
 import { arrivedAbout, isOneOff } from '../../shared/src/supply.ts';
@@ -209,7 +209,7 @@ export function registerOrders(
   const doneFor = (orderId: string, dueOn: string | undefined) =>
     db
       .prepare('UPDATE item_order SET due_on = ? WHERE id = ?')
-      .run(isDate(dueOn) ? dueOn : null, orderId);
+      .run(isNearDate(dueOn, todayIn('UTC', now())) ? dueOn : null, orderId);
 
   /** Marks an order as arrived, and with it the report it deals with. */
   function arrive(orderId: string, daysAgo: number | null, at: Date, { person, household }: By) {

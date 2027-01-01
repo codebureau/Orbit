@@ -31,15 +31,9 @@ export function nextDue(was: DueDay, every: number, doneOn: DateOnly): DueDay {
   return step(was, every, times);
 }
 
-/**
- * Which one was done: `said` is the day it was due, as whoever did it saw it. If that is no later than the last
- * that was done, it is that one again, said by someone who hadn't heard. So none is skipped.
- */
-export function whichDone(
-  last: DueDay | undefined,
-  next: DueDay | undefined,
-  said: DateOnly | undefined,
-): DueDay | undefined {
-  if (!said || next?.on === said) return next;
-  return last && said <= last.on ? last : dueDay(said);
+/** The one due on a day someone gave. At the end of a short month, it still keeps to the day it did. */
+export function dueOnDay(on: DateOnly, next?: DueDay): DueDay {
+  const own = dueDay(on);
+  const ends = addDays(on, 1).endsWith('-01');
+  return next && ends && next.day > own.day ? { on, day: next.day } : own;
 }

@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest';
 import { checkAnswer } from '../src/answers.ts';
 import type { Item } from '../src/api.ts';
-import { dueDay, nextDue, whichDone } from '../src/nextDue.ts';
+import { dueDay, dueOnDay, nextDue } from '../src/nextDue.ts';
 import { nudge } from '../src/reminders.ts';
 import {
   afterGetting,
+  afterSaying,
   attention,
   dueShown,
   plan,
@@ -65,6 +66,24 @@ test('two People who each say the same one is done skip nothing, however far apa
   }
 });
 
+test('a day given since the last was done stands, when someone who hadn’t heard says it is done', () => {
+  const monthly = { ...card, orderLasts: 30, supply: { on: '2026-03-01', left: 9, orders: 0 } };
+  const moved = done(monthly, '2026-03-12');
+  const supply = afterSaying(32, [], '2026-03-13', moved.supply?.due);
+  expect(runsOutOn({ ...moved, supply })).toBe('2026-04-14');
+  expect(runsOutOn(done({ ...moved, supply }, '2026-03-15', '2026-03-10'))).toBe('2026-04-14');
+  expect(runsOutOn(done({ ...moved, supply }, '2026-04-10'))).toBe('2026-05-14');
+  // Brought forward to before the last one, it can still be done.
+  const sooner = { ...moved, supply: afterSaying(2, [], '2026-03-05', moved.supply?.due) };
+  expect(runsOutOn(sooner)).toBe('2026-03-07');
+  expect(runsOutOn(done(sooner, '2026-03-06'))).toBe('2026-04-07');
+  const low = { id: 'low', noticedOn: '2026-03-13', lastsDays: 0, neededOn: '2026-03-10' };
+  expect(runsOutOn(done({ ...moved, low }, '2026-03-13'))).toBe('2026-04-10');
+  // Put off before it was done at all, it is that one that was done.
+  const off = { ...monthly, supply: { on: '2026-03-05', left: 15, orders: 0 } };
+  expect(runsOutOn(done(off, '2026-03-06', '2026-03-10'))).toBe('2026-04-20');
+});
+
 test('Done always moves on from the one that was showing, however early', () => {
   const weekly = { ...card, orderLasts: 7, supply: { on: '2026-03-02', left: 5, orders: 0 } };
   const first = done(weekly, '2026-03-02');
@@ -98,8 +117,13 @@ test('months are those of the calendar, and it goes back to the 31st after a sho
   // Weeks are weeks, across clock changes too.
   expect(nextDue(dueDay('2026-03-30'), 84, '2026-03-30').on).toBe('2026-06-22');
   expect(nextDue(dueDay('2026-03-02'), 364, '2026-03-02').on).toBe('2027-03-01');
-  const last = { on: '2026-02-28', day: 31 };
-  expect(whichDone(last, { on: '2026-03-31', day: 31 }, '2026-02-28')).toEqual(last);
+  // Said by a phone as only a day, it still belongs to the 31st.
+  expect(dueOnDay('2026-02-28', { on: '2026-01-31', day: 31 })).toEqual({
+    on: '2026-02-28',
+    day: 31,
+  });
+  expect(dueOnDay('2026-02-28')).toEqual({ on: '2026-02-28', day: 28 });
+  expect(dueOnDay('2026-03-28', { on: '2026-01-31', day: 31 }).day).toBe(28);
 });
 
 test('changing how often, or what it is counted from, counts again from the same one', () => {

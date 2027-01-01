@@ -10,7 +10,14 @@ import { type Facts, latest, type Past, ranOutFirst, type SaidFact } from './pas
 import { newRoutine, type Once, type Part, type Remind, type Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
 import { olderShop } from './shops.ts';
-import { afterCounting, afterGetting, afterSaying, arrivedAbout, isOneOff } from './supply.ts';
+import {
+  afterCounting,
+  afterGetting,
+  afterSaying,
+  arrivedAbout,
+  isOneOff,
+  keepsDay,
+} from './supply.ts';
 
 interface Kept {
   id: string;
@@ -706,7 +713,8 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
       );
     case 'left':
       return edit((item) => {
-        const supply = afterSaying(change.days, item.uses ?? [], day);
+        const last = keepsDay(item) ? item.supply?.due : undefined;
+        const supply = afterSaying(change.days, item.uses ?? [], day, last);
         return said(item, change.checkId, change.days === 0, supply);
       });
     case 'count':

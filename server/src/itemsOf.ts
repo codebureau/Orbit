@@ -480,7 +480,7 @@ function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, 
     const all = events.get(String(item)) ?? [];
     events.set(String(item), [...all, event]);
   };
-  const dueOn = (on: unknown) => (on === null ? {} : { dueOn: String(on) });
+  const given = (on: unknown) => (on === null ? {} : { neededOn: String(on) });
   const rows = (from: string) =>
     db.prepare(`${from} AND household_id = ? AND removed_at IS NULL`).all(householdId);
 
@@ -502,11 +502,11 @@ function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, 
         kind: 'left',
         days: lastsDays(low),
         dealtWith: got,
-        ...(low.needed_on !== null && { neededOn: String(low.needed_on) }),
+        ...given(low.needed_on),
       });
     }
     if (low.by_order || low.not_got) continue;
-    add(low.item_id, { day: dayOf(got), at: got, kind: 'got', ...dueOn(low.needed_on) });
+    add(low.item_id, { day: dayOf(got), at: got, kind: 'got', ...given(low.needed_on) });
   }
   for (const order of rows(
     `SELECT item_order.*, lead_days,
@@ -537,8 +537,8 @@ function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, 
       day: gone && gone.on > day ? gone.on : day,
       at,
       kind: 'got',
-      // A day someone gave for it may have been changed since that phone last heard.
-      ...dueOn(order.needed_on ?? order.due_on),
+      ...given(order.needed_on),
+      ...(order.due_on !== null && { dueOn: String(order.due_on) }),
     });
   }
   for (const check of rows(

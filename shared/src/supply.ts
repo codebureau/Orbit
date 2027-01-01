@@ -14,7 +14,7 @@ import {
 import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
 import { adviseDue } from './due.ts';
 import { adviseHeldUp, stillMatters } from './heldUp.ts';
-import { dueDay, nextDue, whichDone } from './nextDue.ts';
+import { type DueDay, dueDay, dueOnDay, nextDue } from './nextDue.ts';
 import { onItsWay } from './onItsWay.ts';
 import {
   type Advice,
@@ -69,9 +69,10 @@ function counted({ supply, uses = [] }: Pick<Item, 'supply' | 'uses'>) {
 function comesDue({ supply, orderLasts }: Pick<Item, 'supply' | 'orderLasts'>) {
   // How many there were says nothing about a day.
   if (!supply || supply.count) return undefined;
-  const { on, left, orders, due = dueDay(addDays(on, left)) } = supply;
-  if (!orders) return due;
-  return orderLasts ? nextDue(due, orderLasts, on) : undefined;
+  const { on, left, orders, due } = supply;
+  const said = dueDay(addDays(on, left));
+  if (!orders) return said;
+  return orderLasts ? nextDue(due ?? said, orderLasts, on) : undefined;
 }
 
 /** The day it is due, if it keeps one, as it is shown to whoever says it is done. */
@@ -111,15 +112,35 @@ export function afterGetting(
   const item = ranOut ? { ...known, low: null } : known;
   const { low } = item;
   if (item.kind === 'service') {
-    // How soon someone thought it was needed isn't when it was due. A day they gave is.
-    const due = keepsDay(item)
-      ? whichDone(item.supply?.due, comesDue(item), low?.neededOn ?? dueOn)
-      : undefined;
+    if (keepsDay(item) && alreadyDone(item, item.supply, dueOn)) return item.supply;
+    const due = keepsDay(item) ? whichDone(item, dueOn) : undefined;
     return { on: day, left: 0, orders: 1, ...(due && { due }) };
   }
   const until = low ? addDays(low.noticedOn, low.lastsDays) : runsOutOn(item);
   const left = until ? Math.max(0, daysFrom(day, until)) : 0;
   return { on: day, left, orders: 1, ...withCount(countAfterGetting(item, day)) };
+}
+
+/** That one had been done already, and whoever says so hadn't heard. What was said since stands. */
+function alreadyDone(
+  { low }: Pick<Item, 'low'>,
+  supply: Item['supply'],
+  dueOn: DateOnly | undefined,
+): supply is Supply {
+  const last = supply?.due?.on;
+  if (!last || !dueOn || dueOn > last) return false;
+  // Unless that is the day someone has given since.
+  return !low?.neededOn || low.neededOn > last;
+}
+
+/** Missing if nobody has said when it was due. How soon someone thought it was needed isn't that. */
+function whichDone(item: Known & Pick<Item, 'low'>, dueOn?: DateOnly): DueDay | undefined {
+  const { supply, low } = item;
+  const next = comesDue(item);
+  // Someone has since put it off, which whoever did it hadn't heard.
+  const later = supply?.orders === 0 && next && dueOn && dueOn < next.on;
+  const said = low?.neededOn ?? (later ? next.on : dueOn);
+  return !said || said === next?.on ? next : dueOnDay(said, next);
 }
 
 const withCount = (count: Count | undefined) => (count ? { count } : {});
@@ -134,10 +155,17 @@ function countAfterGetting(item: Known & Pick<Item, 'low'>, day: DateOnly): Coun
 }
 
 /** After someone said how many days' worth there is. */
-export const afterSaying = (days: number, uses: Use[], day: DateOnly): Supply => ({
+export const afterSaying = (
+  days: number,
+  uses: Use[],
+  day: DateOnly,
+  /** The last one done, which a later day for the next doesn't change. */
+  due?: DueDay,
+): Supply => ({
   on: day,
   left: days,
   orders: 0,
+  ...(due && due.on < addDays(day, days) && { due }),
   ...withCount(lasting(days, uses, day)),
 });
 
@@ -149,8 +177,8 @@ export const afterCounting = (halves: number, uses: Use[], day: DateOnly): Suppl
   count: countedAs(halves, uses, day),
 });
 
-/** `dueOn` is the day it was due, as whoever did it saw it. */
-type Got = { kind: 'got'; dueOn?: DateOnly };
+/** `dueOn` is the day it was due, as whoever did it saw it. `neededOn`: the one given in what it dealt with. */
+type Got = { kind: 'got'; dueOn?: DateOnly; neededOn?: DateOnly };
 
 /** Something recorded that says how much there was. `at` settles the order within a day. */
 export type SupplyEvent = { day: DateOnly; at: string } & (
@@ -177,21 +205,23 @@ export function supplyFrom(
     .reduce<Supply | null>((supply, event) => {
       if (event.kind === 'left') {
         const { dealtWith, neededOn } = event;
-        const known = dealtWith && knownAt(dealtWith);
+        const known = knownAt(dealtWith ?? event.at);
+        const keeps = keepsDay(known);
         // Noticing it doesn't move the day it was due. Only giving another does.
-        if (known && keepsDay(known)) {
+        if (dealtWith && keeps) {
           const same = supply && runsOutOn({ ...known, supply, uses: [] }) === neededOn;
           if (!neededOn || same) return supply;
         }
-        return afterSaying(event.days, usesAt(event.dealtWith ?? event.at), event.day);
+        const uses = usesAt(dealtWith ?? event.at);
+        return afterSaying(event.days, uses, event.day, keeps ? supply?.due : undefined);
       }
       const uses = usesAt(event.at);
       if (event.kind === 'count') return afterCounting(event.halves, uses, event.day);
-      return afterGetting(
-        { ...knownAt(event.at), supply, uses, low: null },
-        event.day,
-        event.dueOn,
-      );
+      const { day, dueOn, neededOn } = event;
+      const known = knownAt(event.at);
+      const given = neededOn && keepsDay(known);
+      const low = given ? { id: '', noticedOn: day, lastsDays: 0, neededOn } : null;
+      return afterGetting({ ...known, supply, uses, low }, day, dueOn);
     }, null);
 }
 

@@ -428,3 +428,41 @@ test('two People each saying one is done, however far apart, don’t skip the ne
     db.prepare('SELECT due_on FROM item_order WHERE id = ?').get(wrong.id)?.due_on ?? null,
   ).toBeNull();
 });
+
+test('what someone hadn’t heard of stands, when theirs comes late', async () => {
+  await send('PUT', `/items/${rego}/answers/nextFrom`, { value: 'due', ago: 0 });
+  await send('PUT', `/items/${rego}/answers/orderLasts`, { value: 30, ago: 0 });
+  await lasts({ on: '2026-03-10' });
+  const dueOn = '2026-03-10';
+  const at = (day: string) => {
+    clock = new Date(`${day}T09:00:00+11:00`);
+  };
+  at('2026-03-12');
+  await send('PUT', `/running-low/${lowId}/got-it`, { id: randomUUID(), dueOn, ago: 0 });
+  at('2026-03-13');
+  const next = randomUUID();
+  await send('POST', `/items/${rego}/running-low`, { id: next, ago: 0 });
+  await send('PUT', `/running-low/${next}/lasts`, { on: '2026-04-10', ago: 0 });
+  at('2026-03-16');
+  const late = { id: randomUUID(), since: '2026-02-02', orders: 0, knew: [], dueOn, ago: 86400 };
+  expect((await send('POST', `/items/${rego}/got`, late, sam)).status).toBe(200);
+  expect(runsOutOn((await now()) as Item)).toBe('2026-04-10');
+  // The same with only the day it is next due.
+  await send('POST', `/items/${rego}/supply`, { id: randomUUID(), days: 29, ago: 0 });
+  expect(runsOutOn((await now()) as Item)).toBe('2026-04-14');
+  at('2026-03-20');
+  await send('POST', `/items/${rego}/got`, { ...late, id: randomUUID(), ago: 0 }, sam);
+  expect(runsOutOn((await now()) as Item)).toBe('2026-04-14');
+});
+
+test('a day too far off to be meant is never kept', async () => {
+  await send('PUT', `/items/${rego}/answers/nextFrom`, { value: 'due', ago: 0 });
+  await send('PUT', `/items/${rego}/answers/orderLasts`, { value: 30, ago: 0 });
+  await lasts({ on: '2026-03-10' });
+  const back = { was: '2026-03-10', on: '9999-12-31', ago: 0 };
+  expect((await send('DELETE', `/running-low/${lowId}/lasts`, back)).status).toBe(400);
+  const far = { id: randomUUID(), since: '2026-02-02', orders: 0, dueOn: '9999-12-31', ago: 0 };
+  expect((await send('POST', `/items/${rego}/got`, far)).status).toBe(200);
+  clock = new Date('2026-06-02T09:00:00+10:00');
+  expect(runsOutOn((await now()) as Item)).toBe('2026-04-10');
+});
