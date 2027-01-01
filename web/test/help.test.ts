@@ -32,6 +32,7 @@ test('every name the help gives is on the screen as written', () => {
 test('someone who can only use things is not told how to do what they can’t', () => {
   expect(titles(useOnly)).toEqual([
     'Say what’s running low',
+    'Use an email',
     'Read the colours and order',
     'Fit more on the screen',
     'Change or correct things',

@@ -1,5 +1,5 @@
 import type { Answers, Question } from './answers.ts';
-import type { Everything, Item, Person } from './api.ts';
+import type { Everything, Item, Person, Says } from './api.ts';
 import { changesFrom, countOn, inUse, type Portion, usesOf } from './counting.ts';
 import { type DateOnly, todayIn } from './dates.ts';
 import { stillMatters } from './heldUp.ts';
@@ -85,8 +85,11 @@ export interface SaidOrder {
 export type ItemChange = Kept & { itemId: string } & (
     | { kind: 'add'; name: string; lowId: string; justMe?: true }
     | { kind: 'report'; lowId: string }
-    /** `on` is the very day it is Needed by, for this time only. Without it, `days` is the usual from now on. */
-    | { kind: 'lasts'; lowId: string; days: number; on?: DateOnly }
+    /**
+     * `on` is the very day it is Needed by, for this time only. Without it, `days` is the usual from now on.
+     * `says` is what came with that day, in a reminder email. Without it, what came before stands.
+     */
+    | { kind: 'lasts'; lowId: string; days: number; on?: DateOnly; says?: Says }
     | { kind: 'lead'; days: number }
     /** It can't be ordered until that day. `unsure`: that is only when to ask again. Null: it can be now. */
     | {
@@ -290,6 +293,10 @@ function applyFix(
   });
 }
 
+/** Nothing said is the same as it missing. */
+const saidOf = (says: Says = {}): { says?: Says } =>
+  says.supplier || typeof says.price === 'number' ? { says } : {};
+
 function withPast({ past = [], shop }: Item, one: Past): Pick<Item, 'past' | 'shop'> {
   const all = [one, ...past];
   const older = olderShop([...all, ...(shop ? [shop] : [])]);
@@ -490,7 +497,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
                 id: item.low.id,
                 noticedOn: item.low.noticedOn,
                 lastsDays: change.days,
-                ...(change.on && { neededOn: change.on }),
+                ...(change.on && { neededOn: change.on, ...saidOf(change.says ?? item.low.says) }),
               },
             }
           : item,

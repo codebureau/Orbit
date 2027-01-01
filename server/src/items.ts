@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import type { ApiError, Person } from '../../shared/src/api.ts';
+import type { ApiError, Person, Says } from '../../shared/src/api.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
 import { LONGEST_HELD_UP_DAYS, WHY_LENGTH } from '../../shared/src/heldUp.ts';
 import { cleanName } from '../../shared/src/names.ts';
 import { named } from '../../shared/src/pairs.ts';
+import { checkFact } from '../../shared/src/past.ts';
 import { LONGEST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { acting, adding, body, type Seen, text, USE } from './auth.ts';
 import {
@@ -240,18 +241,30 @@ export function registerItems(
   }
 
   /** About how long it will last, which is then usual, or the day it is Needed by, this time only. */
-  app.put<{ Params: { lowId: string }; Body: { days?: number; on?: string; ago: number } }>(
+  app.put<{
+    Params: { lowId: string };
+    Body: { days?: number; on?: string; says?: Record<keyof Says, unknown>; ago: number };
+  }>(
     `${base}/running-low/:lowId/lasts`,
     {
       config: USE,
       schema: {
-        body: { ...body({ ago }).body, properties: { days: days(1), on: { type: 'string' }, ago } },
+        body: {
+          ...body({ ago }).body,
+          properties: { days: days(1), on: { type: 'string' }, says: { type: 'object' }, ago },
+        },
       },
     },
     (request, reply) => {
       const { person, household } = acting(request);
       const at = before(request.body.ago);
-      const { days: length, on } = request.body;
+      const { days: length, on, says } = request.body;
+      const supplier = checkFact('supplier', says?.supplier ?? null);
+      const price = checkFact('price', says?.price ?? null);
+      if (supplier === undefined || price === undefined) {
+        return reply.code(400).send({ error: 'not_an_answer' } satisfies ApiError);
+      }
+      const said = { ...(supplier && { supplier }), ...(price !== null && { price }) };
       const ahead = isDate(on) ? daysFrom(todayIn(household.timeZone, at), on) : undefined;
       const fits = ahead !== undefined && ahead >= 0 && ahead <= LONGEST_LASTS_DAYS;
       if (on === undefined ? length === undefined : !fits) {
@@ -264,12 +277,17 @@ export function registerItems(
       if (low && on === undefined) sayLeft(low, { days: length, by: person.id, at });
       db.prepare(
         `UPDATE running_low SET lasts_days = coalesce(?, lasts_days), needed_on = ?,
+           -- It came with that day, so it goes if there is no longer one.
+           says = CASE WHEN ? IS NULL THEN NULL WHEN ? THEN ? ELSE says END,
            lasts_set_by = ?,
            lasts_set_at = max(coalesce(lasts_set_at, ''), ?)
          WHERE ${current} AND (lasts_set_at IS NULL OR lasts_set_at <= ?)`,
       ).run(
         on ? null : (length ?? null),
         on ?? null,
+        on ?? null,
+        says ? 1 : 0,
+        Object.keys(said).length > 0 ? JSON.stringify(said) : null,
         person.id,
         at.toISOString(),
         ...own,

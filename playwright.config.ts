@@ -7,7 +7,7 @@ import { defineConfig, devices } from '@playwright/test';
  * the shortest part. One in none of them runs first in part 1, so it must leave Home calm.
  */
 const PARTS = [
-  ['phone', 'running-low', 'offline', 'orders', 'setting-up', 'orbit', 'barcodes'],
+  ['phone', 'running-low', 'offline', 'orders', 'setting-up', 'orbit', 'barcodes', 'due-emails'],
   ['routines', 'portions', 'history', 'corrections'],
   // Timing clears everything away, so it goes first.
   ['timing', 'compact', 'notes', 'panels', 'one-offs', 'needed-by', 'pairs'],

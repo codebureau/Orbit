@@ -4,8 +4,10 @@ import { addDays, type DateOnly, dayName } from '../../shared/src/dates.ts';
 import { readOrderEmail } from '../../shared/src/orderEmail.ts';
 import { toldApart } from '../../shared/src/pairs.ts';
 import type { SaidFact } from '../../shared/src/past.ts';
+import { readReminderEmail } from '../../shared/src/reminderEmail.ts';
 import { type Asked, Asks } from './Asks.tsx';
 import { DayAsk } from './DayAsk.tsx';
+import { canBeDue, type Due, DueSheet } from './DueSheet.tsx';
 import { factAsks, type Known } from './OrderFacts.tsx';
 import { Sheet } from './Sheet.tsx';
 
@@ -30,16 +32,20 @@ interface Props {
   known: Known;
   today: DateOnly;
   timeZone: string;
+  /** Who else would see something new, if there is anyone. */
+  others: string | false;
   onOrdered: (order: Checked) => void;
+  /** Answers with what is wrong with it, if anything. */
+  onDue: (due: Due) => string | undefined;
   onClose: () => void;
 }
 
-/** Reads an order email on this phone, then asks whether that is right. The email goes no further. */
+/** Reads an email on this phone, then asks whether that is right. The email goes no further. */
 export function OrderSheet({ shared, ...props }: Props) {
   const [text, setText] = useState(shared);
-  if (text) return <Check key={text} text={text} {...props} />;
+  if (text) return <Read key={text} text={text} {...props} />;
   return (
-    <Sheet title="From an order email" onClose={props.onClose}>
+    <Sheet title="From an email" onClose={props.onClose}>
       <form
         className="add"
         onSubmit={(event) => {
@@ -50,8 +56,9 @@ export function OrderSheet({ shared, ...props }: Props) {
         <label className="field">
           Paste the words of the email
           <span className="hint">
-            It is read on this device, and never kept or sent. On a phone, you can also select them
-            and share them to Orbit.
+            Something you ordered or booked, or that is due, such as a renewal. It is read on this
+            device, and never kept or sent. On a phone, you can also select them and share them to
+            Orbit.
           </span>
           <textarea name="email" rows={5} required data-first />
         </label>
@@ -63,6 +70,33 @@ export function OrderSheet({ shared, ...props }: Props) {
   );
 }
 
+/** An order, or something due. Whoever shared it can say which, if it was taken for the other. */
+function Read({ others, onDue, ...props }: Omit<Props, 'shared'> & { text: string }) {
+  const { text, about, items, known, today, timeZone, onClose } = props;
+  const [due] = useState(() =>
+    readReminderEmail(text, {
+      services: items.filter(canBeDue),
+      suppliers: known.names,
+      today,
+      timeZone,
+    }),
+  );
+  const [isDue, setIsDue] = useState(!about && due !== undefined);
+  if (!isDue) return <Check {...props} onIsDue={about ? undefined : () => setIsDue(true)} />;
+  return (
+    <DueSheet
+      read={due}
+      items={items}
+      known={known}
+      others={others}
+      today={today}
+      onOrder={() => setIsDue(false)}
+      onDue={onDue}
+      onClose={onClose}
+    />
+  );
+}
+
 function Check({
   text,
   about,
@@ -71,8 +105,9 @@ function Check({
   today,
   timeZone,
   onOrdered,
+  onIsDue,
   onClose,
-}: Omit<Props, 'shared'> & { text: string }) {
+}: Omit<Props, 'shared' | 'others' | 'onDue'> & { text: string; onIsDue?: () => void }) {
   const [read] = useState(() =>
     readOrderEmail(text, { items, suppliers: known.names, today, timeZone }),
   );
@@ -241,6 +276,11 @@ function Check({
       >
         {fresh || picked.length === 0 ? did : 'Save'}
       </button>
+      {onIsDue && (
+        <button className="quiet" type="button" onClick={onIsDue}>
+          It says something is due
+        </button>
+      )}
     </Sheet>
   );
 }

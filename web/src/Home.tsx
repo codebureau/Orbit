@@ -4,14 +4,14 @@ import type { BackupState, Household, Item, Person } from '../../shared/src/api.
 import { isShared, justOnce, sayTurn, someoneElse, usuallyFor } from '../../shared/src/assigned.ts';
 import type { Change, SaidOrder } from '../../shared/src/changes.ts';
 import { inUse } from '../../shared/src/counting.ts';
-import { clockIn, dayName } from '../../shared/src/dates.ts';
+import { clockIn, dayName, daysFrom } from '../../shared/src/dates.ts';
 import { sameThing } from '../../shared/src/emoji.ts';
 import { verb } from '../../shared/src/heldUp.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
 import { orbit, type Planet } from '../../shared/src/orbit.ts';
 import { clashes, comesRound, named, usedBy } from '../../shared/src/pairs.ts';
-import { type SaidFact, suppliers } from '../../shared/src/past.ts';
+import { type SaidFact, saysFacts, suppliers } from '../../shared/src/past.ts';
 import { howPressing, inOrder } from '../../shared/src/pressing.ts';
 import {
   adviseRoutine,
@@ -44,6 +44,7 @@ import {
 } from './Cards.tsx';
 import { Choices } from './Choices.tsx';
 import { useCompact } from './Compact.tsx';
+import { canBeDue, type Due } from './DueSheet.tsx';
 import { GotAsk, gotAsks } from './GotAsk.tsx';
 import { HistorySheet } from './HistorySheet.tsx';
 import { ItemSheet } from './ItemSheet.tsx';
@@ -119,7 +120,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   const [open, setOpen] = useState<string>();
   const [reporting, setReporting] = useState(false);
   const [adding, setAdding] = useState(false);
-  /** An order email being checked. Empty until its words are pasted. */
+  /** An email being checked. Empty until its words are pasted. */
   const [email, setEmail] = useState<{ text?: string; about?: Item }>();
   /** The last order made here, which is the one to ask about. */
   const [orderedLast, setOrderedLast] = useState<string>();
@@ -609,10 +610,15 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     },
   });
 
-  function ordered({ id: itemId, name, kind }: Item) {
+  function ordered({ id: itemId, name, kind, low }: Item) {
     const orderId = crypto.randomUUID();
+    const { supplier, price } = low?.says ?? {};
+    const said: SaidOrder = {
+      ...(supplier && { supplier }),
+      ...(typeof price === 'number' && { price }),
+    };
     act(
-      { kind: 'ordered', itemId, orderId },
+      { kind: 'ordered', itemId, orderId, ...(low?.says && { said }) },
       {
         text: `${kind === 'service' ? 'Booked' : 'Ordered'}: ${name}`,
         ordered: { orderId, itemId, name },
@@ -721,6 +727,66 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       },
       '',
     );
+  }
+
+  /** What someone has checked from an email that says something is due. */
+  function dueOn({ of, on, says, every }: Due): string | undefined {
+    const known = 'id' in of ? of : named(items ?? [], of.name, of.justMe);
+    const name = known?.name ?? cleanName(of.name);
+    if (!name) return 'That needs a name.';
+    if (known && !canBeDue(known)) {
+      return `${name} is already here, as ${known.order ? 'something booked or on its way' : 'something else'}. Use another name.`;
+    }
+    if (!known && named(routines, name, of.justMe)) {
+      return `${name} is already here, done on set days. Use another name.`;
+    }
+    setEmail(undefined);
+    const text = `${name}: due ${dayName(on, today)}`;
+    if (!known) {
+      const itemId = crypto.randomUUID();
+      const lowId = crypto.randomUUID();
+      act(
+        [
+          { kind: 'add', itemId, name, lowId, ...(of.justMe && { justMe: true }) },
+          { kind: 'answer', itemId, question: 'kind', value: 'service' },
+          // It is due that day, so there is nothing to book ahead.
+          { kind: 'lead', itemId, days: 0 },
+          ...(every
+            ? [{ kind: 'answer', itemId, question: 'orderLasts', value: every } as const]
+            : []),
+          { kind: 'lasts', itemId, lowId, days: daysFrom(today, on), on, says },
+        ],
+        { text, undo: () => act({ kind: 'undoReport', itemId, lowId, addedItem: true }) },
+        '',
+      );
+      return undefined;
+    }
+    const { id: itemId, low: was } = known;
+    const lowId = was?.id ?? crypto.randomUUID();
+    const days = daysFrom(was?.noticedOn ?? today, on);
+    act(
+      [
+        ...(was ? [] : [{ kind: 'report', itemId, lowId } as const]),
+        { kind: 'lasts', itemId, lowId, days, on, says },
+      ],
+      {
+        text,
+        undo: () =>
+          act(
+            was
+              ? {
+                  kind: 'lasts',
+                  itemId,
+                  lowId,
+                  days: was.lastsDays,
+                  ...(was.neededOn && { on: was.neededOn, says: was.says ?? {} }),
+                }
+              : { kind: 'undoReport', itemId, lowId, addedItem: false },
+          ),
+      },
+      '',
+    );
+    return undefined;
   }
 
   /**
@@ -896,7 +962,18 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       const lowId = low.id;
       const back = { itemId, lowId, orderId, low, supply, heldUp, ranOut, assignedOnce };
       act(
-        { kind: 'gotIt', itemId, lowId, orderId, ...shown },
+        [
+          { kind: 'gotIt', itemId, lowId, orderId, ...shown },
+          // If someone else had already said, theirs stands.
+          ...saysFacts(low.says).map((fact) => ({
+            kind: 'fact' as const,
+            itemId,
+            orderId,
+            ...fact,
+            was: null,
+            ...(fact.what === 'supplier' && { wasLink: null }),
+          })),
+        ],
         { text, undo: () => act({ kind: 'undoGotIt', ...back }) },
       );
       return;
@@ -1722,7 +1799,9 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           known={knownFor({ id: email.about?.id ?? '' })}
           today={today}
           timeZone={household.timeZone}
+          others={isShared(all) && everyone(all, person.id)}
           onOrdered={orderedBy}
+          onDue={dueOn}
           onClose={() => setEmail(undefined)}
         />
       )}

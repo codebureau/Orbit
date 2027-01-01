@@ -96,6 +96,9 @@ export interface ApiError {
   name?: string;
 }
 
+/** What something due is to cost, and who it is with, before it is done. */
+export type Says = Pick<Facts, 'supplier' | 'price'>;
+
 export interface Item {
   id: string;
   name: string;
@@ -125,7 +128,14 @@ export interface Item {
    * known, and is what counts for something a Routine uses.
    */
   supply: { on: string; left: number; orders: number; count?: Count } | null;
-  low: { id: string; noticedOn: string; lastsDays: number; neededOn?: string } | null;
+  low: {
+    id: string;
+    noticedOn: string;
+    lastsDays: number;
+    neededOn?: string;
+    /** What a reminder email said of it this time, with the day it is due. Missing if nobody has said. */
+    says?: Says;
+  } | null;
   /**
    * Someone said it can't be ordered until that day. Nothing about when it is Needed by changes. `unsure`:
    * they don't know, so that is only when to ask again. Missing once it has been got. While it is On its

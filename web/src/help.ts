@@ -50,6 +50,17 @@ export const PAGES: Page[] = [
     ],
   },
   {
+    id: 'email',
+    title: 'Use an email',
+    says: [
+      'An order, a renewal or a bill can fill itself in. On a phone, select the words of the email and share them to Orbit.',
+      { for: changes, say: 'Or copy them, tap *Add*, then *From an email*.' },
+      'Orbit says what it read. Put right anything that is wrong, then tap *Ordered*, *Booked* or *Remind me*. Nothing is kept until you do.',
+      'For something due, such as a yearly heater service, its card shows what it costs this time next to last time. Tap *Done* once it is dealt with.',
+      'The email is read on this device. Orbit never keeps it, sends it or looks in your mailbox.',
+    ],
+  },
+  {
     id: 'colours',
     title: 'Read the colours and order',
     says: [
