@@ -3,7 +3,15 @@ import { checkAnswer } from '../src/answers.ts';
 import type { Item } from '../src/api.ts';
 import { dueDay, nextDue, whichDone } from '../src/nextDue.ts';
 import { nudge } from '../src/reminders.ts';
-import { afterGetting, attention, plan, runsOutOn, standing, supplyFrom } from '../src/supply.ts';
+import {
+  afterGetting,
+  attention,
+  dueShown,
+  plan,
+  runsOutOn,
+  standing,
+  supplyFrom,
+} from '../src/supply.ts';
 
 /** Renewed every three months, next on Monday 2 March. */
 const card: Item = {
@@ -20,9 +28,9 @@ const card: Item = {
   low: null,
   order: null,
 };
-const done = (item: Item, on: string): Item => ({
+const done = (item: Item, on: string, dueOn = dueShown(item)): Item => ({
   ...item,
-  supply: afterGetting(item, on),
+  supply: afterGetting(item, on, dueOn),
   low: null,
 });
 
@@ -41,22 +49,30 @@ test('one missed altogether is left behind, so the next is never already past', 
   expect(runsOutOn(done(card, '2027-01-20'))).toBe('2027-03-02');
 });
 
-test('said to be done twice, nothing is skipped', () => {
-  const once = done(card, '2026-02-25');
-  const twice = done(once, '2026-02-28');
-  expect(runsOutOn(twice)).toBe('2026-06-02');
-  expect(runsOutOn(done(twice, '2026-03-01'))).toBe('2026-06-02');
-  // Nor if the second is after the day it was due, or the first was late.
+test('two People who each say the same one is done skip nothing, however far apart', () => {
+  const monthly = { ...card, orderLasts: 30, supply: { on: '2026-03-01', left: 9, orders: 0 } };
   for (const [first, second] of [
     ['2026-03-07', '2026-03-12'],
-    ['2026-03-12', '2026-03-15'],
     ['2026-03-08', '2026-03-20'],
+    ['2026-03-12', '2026-03-26'],
+    ['2026-03-28', '2026-03-30'],
+    ['2026-03-12', '2026-03-12'],
   ] as const) {
-    const monthly = { ...card, orderLasts: 30, supply: { on: '2026-03-01', left: 9, orders: 0 } };
-    expect(runsOutOn(done(done(monthly, first), second))).toBe('2026-04-10');
+    // Whoever was second had not heard, so theirs still showed the same day.
+    const twice = done(done(monthly, first), second, '2026-03-10');
+    expect(runsOutOn(twice), second).toBe('2026-04-10');
+    expect(runsOutOn(done(twice, '2026-04-09'))).toBe('2026-05-10');
   }
-  // Early for the next, but after the last, it is the next that was done.
-  expect(runsOutOn(done(once, '2026-05-20'))).toBe('2026-09-02');
+});
+
+test('Done always moves on from the one that was showing, however early', () => {
+  const weekly = { ...card, orderLasts: 7, supply: { on: '2026-03-02', left: 5, orders: 0 } };
+  const first = done(weekly, '2026-03-02');
+  expect(runsOutOn(first)).toBe('2026-03-14');
+  expect(runsOutOn(done(first, '2026-03-02'))).toBe('2026-03-21');
+  expect(runsOutOn(done({ ...card, orderLasts: 365 }, '2025-06-01'))).toBe('2027-03-02');
+  // A phone that doesn't say which means the next.
+  expect(runsOutOn({ ...card, supply: afterGetting(card, '2026-02-20') })).toBe('2026-06-02');
 });
 
 test('months are those of the calendar, and it goes back to the 31st after a short one', () => {
@@ -82,10 +98,8 @@ test('months are those of the calendar, and it goes back to the 31st after a sho
   // Weeks are weeks, across clock changes too.
   expect(nextDue(dueDay('2026-03-30'), 84, '2026-03-30').on).toBe('2026-06-22');
   expect(nextDue(dueDay('2026-03-02'), 364, '2026-03-02').on).toBe('2027-03-01');
-  expect(whichDone({ on: '2026-02-28', day: 31 }, 30, '2026-01-30')).toEqual({
-    on: '2026-01-31',
-    day: 31,
-  });
+  const last = { on: '2026-02-28', day: 31 };
+  expect(whichDone(last, { on: '2026-03-31', day: 31 }, '2026-02-28')).toEqual(last);
 });
 
 test('changing how often, or what it is counted from, counts again from the same one', () => {
@@ -111,12 +125,14 @@ test('a day an email gave is the one that was due, but how soon someone thought 
 test('what was recorded says the same as each tap did', () => {
   const low = { kind: 'left', day: '2026-02-12', at: 'b', days: 7, dealtWith: 'c' } as const;
   const said = { kind: 'left', day: '2026-02-10', at: 'a', days: 20 } as const;
-  const got = { kind: 'got', day: '2026-02-14', at: 'c' } as const;
+  const got = { kind: 'got', day: '2026-02-14', at: 'c', dueOn: '2026-03-02' } as const;
   const known = () => card;
   expect(supplyFrom([said, low, got], known)).toEqual(afterGetting(card, '2026-02-14'));
-  expect(supplyFrom([said, { ...low, days: 20, neededOn: '2026-03-04' }, got], known)?.due).toEqual(
-    { on: '2026-03-04', day: 4 },
-  );
+  const given = { ...low, days: 20, neededOn: '2026-03-04' };
+  expect(supplyFrom([said, given, { ...got, dueOn: '2026-03-04' }], known)?.due).toEqual({
+    on: '2026-03-04',
+    day: 4,
+  });
   // It wasn't got after all.
   expect(supplyFrom([said, low], known)).toEqual(card.supply);
 });
@@ -140,7 +156,7 @@ test('a day given a whole time away is the one that was done', () => {
   expect(runsOutOn({ ...card, supply: phone })).toBe('2026-09-01');
   const events = [
     { kind: 'left', day: '2026-02-01', at: 'a', days: 120, dealtWith: 'b', neededOn: '2026-06-01' },
-    { kind: 'got', day: '2026-02-03', at: 'b', neededOn: '2026-06-01' },
+    { kind: 'got', day: '2026-02-03', at: 'b', dueOn: '2026-06-01' },
   ] as const;
   expect(supplyFrom([...events], () => card)).toEqual(phone);
 });

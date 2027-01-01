@@ -25,7 +25,7 @@ import {
 import { type Advice, FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { supplierFact, undoFact } from '../../shared/src/shops.ts';
 import { deliveryWords, leadChanges } from '../../shared/src/suggest.ts';
-import { asksLead, attention, isOneOff, isWhenever } from '../../shared/src/supply.ts';
+import { asksLead, attention, dueShown, isOneOff, isWhenever } from '../../shared/src/supply.ts';
 import { sharing, topicOf, topicsIn } from '../../shared/src/topics.ts';
 import { typeOf } from '../../shared/src/types.ts';
 import { AddSheet } from './AddSheet.tsx';
@@ -630,15 +630,12 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     );
   }
 
-  function arrived(
-    { id: itemId, name, kind, order, low, supply, heldUp, ranOut, assignedOnce }: ComingItem,
-    daysAgo: number | null,
-    once: boolean,
-  ) {
+  function arrived(item: ComingItem, daysAgo: number | null, once: boolean) {
+    const { id: itemId, name, kind, order, low, supply, heldUp, ranOut, assignedOnce } = item;
     if (once) return finish(itemId, daysAgo);
     setCameLast(itemId);
     act(
-      { kind: 'arrived', itemId, orderId: order.id, daysAgo },
+      { kind: 'arrived', itemId, orderId: order.id, daysAgo, dueOn: dueShown(item) },
       {
         text: `${kind === 'service' ? 'Done' : 'Arrived'}: ${name}`,
         undo: () =>
@@ -966,6 +963,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     const shown = {
       knew: past.map(({ id }) => id),
       knewOn: past.map(({ arrivedOn }) => arrivedOn),
+      dueOn: dueShown(item),
     };
     if (low) {
       const lowId = low.id;

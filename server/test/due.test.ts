@@ -290,8 +290,9 @@ test('one that keeps its day is next due then, however it was done, and the phon
   at('2026-02-20');
   const was = phone.items[0] as Item;
   const gotIt = (orderId: string) =>
-    both({ kind: 'gotIt', lowId, orderId }, 'PUT', `/running-low/${lowId}/got-it`, {
+    both({ kind: 'gotIt', lowId, orderId, dueOn: on }, 'PUT', `/running-low/${lowId}/got-it`, {
       id: orderId,
+      dueOn: on,
       ago: 0,
     });
   const orderId = randomUUID();
@@ -310,12 +311,18 @@ test('one that keeps its day is next due then, however it was done, and the phon
   at('2026-06-10');
   const second = randomUUID();
   const { on: since, orders } = phone.items[0]?.supply ?? { on: '', orders: 0 };
-  await both({ kind: 'got', orderId: second, since, orders }, 'POST', `/items/${rego}/got`, {
-    id: second,
-    since,
-    orders,
-    ago: 0,
-  });
+  await both(
+    { kind: 'got', orderId: second, since, orders, dueOn: '2026-05-28' },
+    'POST',
+    `/items/${rego}/got`,
+    {
+      id: second,
+      dueOn: '2026-05-28',
+      since,
+      orders,
+      ago: 0,
+    },
+  );
   expect(dueOn()).toBe('2026-08-28');
 
   // Noticed, with no day given, then booked and done.
@@ -330,10 +337,16 @@ test('one that keeps its day is next due then, however it was done, and the phon
     ago: 0,
   });
   at('2026-09-03');
-  await both({ kind: 'arrived', orderId: third, daysAgo: 1 }, 'PUT', `/orders/${third}/arrived`, {
-    daysAgo: 1,
-    ago: 0,
-  });
+  await both(
+    { kind: 'arrived', orderId: third, daysAgo: 1, dueOn: '2026-08-28' },
+    'PUT',
+    `/orders/${third}/arrived`,
+    {
+      daysAgo: 1,
+      dueOn: '2026-08-28',
+      ago: 0,
+    },
+  );
   expect(dueOn()).toBe('2026-11-28');
 
   // What it is counted from can be changed, and changed back.
@@ -390,15 +403,28 @@ test('a day given a whole month away is the one that was done, got or booked', a
   expect(next).toBe('2026-04-14');
 });
 
-test('two People each saying one is done, days apart, don’t skip the next', async () => {
+test('two People each saying one is done, however far apart, don’t skip the next', async () => {
   await send('PUT', `/items/${rego}/answers/nextFrom`, { value: 'due', ago: 0 });
   await send('PUT', `/items/${rego}/answers/orderLasts`, { value: 30, ago: 0 });
   await lasts({ on: '2026-03-10' });
+  const dueOn = '2026-03-10';
   clock = new Date('2026-03-12T09:00:00+11:00');
-  await send('PUT', `/running-low/${lowId}/got-it`, { id: randomUUID(), ago: 0 });
-  clock = new Date('2026-03-16T09:00:00+11:00');
-  // Sam's phone was out of touch.
-  const late = { id: randomUUID(), ago: 24 * 60 * 60 };
-  expect((await send('PUT', `/running-low/${lowId}/got-it`, late, sam)).status).toBe(200);
+  const first = { id: randomUUID(), dueOn, ago: 0 };
+  await send('PUT', `/running-low/${lowId}/got-it`, first);
+  clock = new Date('2026-03-27T09:00:00+11:00');
+  // Sam's phone was out of touch, and says so twice.
+  const late = { id: randomUUID(), dueOn, ago: 24 * 60 * 60 };
+  for (const _ of [1, 2]) {
+    expect((await send('PUT', `/running-low/${lowId}/got-it`, late, sam)).status).toBe(200);
+  }
   expect(runsOutOn((await now()) as Item)).toBe('2026-04-10');
+  // Done days early, the next one that was showing is the one that is done.
+  const next = { id: randomUUID(), since: '2026-03-26', orders: 1, dueOn: '2026-04-10', ago: 0 };
+  await send('POST', `/items/${rego}/got`, next);
+  expect(runsOutOn((await now()) as Item)).toBe('2026-05-10');
+  const wrong = { id: randomUUID(), since: '2026-03-26', orders: 1, dueOn: 7, ago: 0 };
+  await send('POST', `/items/${rego}/got`, { ...wrong, dueOn: 'soon' });
+  expect(
+    db.prepare('SELECT due_on FROM item_order WHERE id = ?').get(wrong.id)?.due_on ?? null,
+  ).toBeNull();
 });

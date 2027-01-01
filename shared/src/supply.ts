@@ -21,7 +21,6 @@ import {
   advise,
   adviseRanOut,
   inShort,
-  type RunningLow,
   ranOutWords,
   SOON_DAYS,
   sentence,
@@ -60,7 +59,6 @@ export type Supply = NonNullable<Item['supply']>;
 type Told = Pick<Item, 'orderLasts' | 'kind' | 'holds'> &
   Partial<Pick<Item, 'packs' | 'oneOff' | 'nextFrom'>>;
 type Known = Told & Pick<Item, 'supply' | 'uses'>;
-type Noticed = { low: RunningLow | null };
 
 /** Set once how many there are is known, and a Routine uses them. */
 function counted({ supply, uses = [] }: Pick<Item, 'supply' | 'uses'>) {
@@ -69,11 +67,16 @@ function counted({ supply, uses = [] }: Pick<Item, 'supply' | 'uses'>) {
 
 /** When one that keeps its day is next due. With no day ever given, that is counted from when it was done. */
 function comesDue({ supply, orderLasts }: Pick<Item, 'supply' | 'orderLasts'>) {
-  if (!supply) return undefined;
+  // How many there were says nothing about a day.
+  if (!supply || supply.count) return undefined;
   const { on, left, orders, due = dueDay(addDays(on, left)) } = supply;
   if (!orders) return due;
   return orderLasts ? nextDue(due, orderLasts, on) : undefined;
 }
+
+/** The day it is due, if it keeps one, as it is shown to whoever says it is done. */
+export const dueShown = (item: Item): DateOnly | undefined =>
+  keepsDay(item) ? (item.low?.neededOn ?? comesDue(item)?.on) : undefined;
 
 /** When it is estimated to run out, if enough is known to say. */
 export function runsOutOn(
@@ -99,14 +102,19 @@ export function runsOutOn(
  * left over: the next is due that long after this one, or after this one was due.
  */
 export function afterGetting(
-  { ranOut, ...known }: Known & Noticed & Pick<Item, 'ranOut'>,
+  { ranOut, ...known }: Known & Pick<Item, 'low' | 'ranOut'>,
   day: DateOnly,
+  /** The day it was due, as whoever did it saw it. */
+  dueOn?: DateOnly,
 ): Supply {
   // What there is none of is what the Supply says by then, not the report from before.
   const item = ranOut ? { ...known, low: null } : known;
   const { low } = item;
   if (item.kind === 'service') {
-    const due = keepsDay(item) ? dueDone(item, day) : undefined;
+    // How soon someone thought it was needed isn't when it was due. A day they gave is.
+    const due = keepsDay(item)
+      ? whichDone(item.supply?.due, comesDue(item), low?.neededOn ?? dueOn)
+      : undefined;
     return { on: day, left: 0, orders: 1, ...(due && { due }) };
   }
   const until = low ? addDays(low.noticedOn, low.lastsDays) : runsOutOn(item);
@@ -114,19 +122,10 @@ export function afterGetting(
   return { on: day, left, orders: 1, ...withCount(countAfterGetting(item, day)) };
 }
 
-/** Missing if nobody has said when it was due. How soon someone thought it was needed isn't that. */
-function dueDone(item: Known & Noticed, day: DateOnly) {
-  const { orderLasts, low } = item;
-  const known = comesDue(item);
-  const said = low?.neededOn;
-  if (said) return known && known.on === said ? known : dueDay(said);
-  return known ? whichDone(known, orderLasts, day) : undefined;
-}
-
 const withCount = (count: Count | undefined) => (count ? { count } : {});
 
 /** Only if how many there were, and how many came, are both known. */
-function countAfterGetting(item: Known & Noticed, day: DateOnly): Count | undefined {
+function countAfterGetting(item: Known & Pick<Item, 'low'>, day: DateOnly): Count | undefined {
   const { low, supply, holds, packs, uses = [] } = item;
   const before = low ? lasting(low.lastsDays, uses, low.noticedOn) : supply?.count;
   if (!before || !holds || !inUse(uses)) return undefined;
@@ -150,8 +149,8 @@ export const afterCounting = (halves: number, uses: Use[], day: DateOnly): Suppl
   count: countedAs(halves, uses, day),
 });
 
-/** `neededOn` is the day given for what it dealt with, if one was: that is the one that is done. */
-type Got = { kind: 'got'; neededOn?: DateOnly };
+/** `dueOn` is the day it was due, as whoever did it saw it. */
+type Got = { kind: 'got'; dueOn?: DateOnly };
 
 /** Something recorded that says how much there was. `at` settles the order within a day. */
 export type SupplyEvent = { day: DateOnly; at: string } & (
@@ -188,11 +187,11 @@ export function supplyFrom(
       }
       const uses = usesAt(event.at);
       if (event.kind === 'count') return afterCounting(event.halves, uses, event.day);
-      const known = knownAt(event.at);
-      const { neededOn } = event;
-      const low =
-        neededOn && keepsDay(known) ? { noticedOn: event.day, lastsDays: 0, neededOn } : null;
-      return afterGetting({ ...known, supply, uses, low }, event.day);
+      return afterGetting(
+        { ...knownAt(event.at), supply, uses, low: null },
+        event.day,
+        event.dueOn,
+      );
     }, null);
 }
 

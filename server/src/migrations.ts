@@ -585,4 +585,8 @@ export const migrations: readonly string[] = [
   `
   ALTER TABLE running_low ADD COLUMN says TEXT;
   `,
+  // 39: the day something that keeps its day was due, as whoever did it saw it
+  `
+  ALTER TABLE item_order ADD COLUMN due_on TEXT;
+  `,
 ];

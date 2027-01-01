@@ -45,6 +45,9 @@ const NONE_SINCE = `NOT EXISTS (SELECT 1 FROM item_order AS newer
     AND newer.undone_at IS NULL AND newer.ordered_at > item_order.ordered_at
     AND NOT (newer.got = 1 AND coalesce(newer.low_id, newer.said_of) IS NOT NULL))`;
 
+/** The day it was due, as the phone showed it. Only for what keeps its day. */
+const DUE_ON = { type: 'string' };
+
 /** What the phone showed had been got, and the day each came. */
 const KNEW = {
   knew: { type: 'array', items: id, maxItems: 2 * MOST_PAST },
@@ -201,6 +204,12 @@ export function registerOrders(
     );
     return sameGot(news, at, by.household.timeZone);
   }
+
+  /** Keeps which one was done, if it keeps its day. */
+  const doneFor = (orderId: string, dueOn: string | undefined) =>
+    db
+      .prepare('UPDATE item_order SET due_on = ? WHERE id = ?')
+      .run(isDate(dueOn) ? dueOn : null, orderId);
 
   /** Marks an order as arrived, and with it the report it deals with. */
   function arrive(orderId: string, daysAgo: number | null, at: Date, { person, household }: By) {
@@ -460,14 +469,23 @@ export function registerOrders(
   );
 
   /** The first Person to say so is the one remembered. It also deals with the Item Running low. */
-  app.put<{ Params: { orderId: string }; Body: { daysAgo: number | null; ago: number } }>(
+  app.put<{
+    Params: { orderId: string };
+    Body: { daysAgo: number | null; dueOn?: string; ago: number };
+  }>(
     `${base}/orders/:orderId/arrived`,
     {
       config: USE,
-      schema: body({
-        daysAgo: { type: 'integer', minimum: 0, maximum: 365, nullable: true },
-        ago,
-      }),
+      schema: {
+        body: {
+          ...body({ daysAgo: {}, ago }).body,
+          properties: {
+            daysAgo: { type: 'integer', minimum: 0, maximum: 365, nullable: true },
+            dueOn: DUE_ON,
+            ago,
+          },
+        },
+      },
     },
     (request, reply) => {
       const by = acting(request);
@@ -476,7 +494,10 @@ export function registerOrders(
         const order = db.prepare(`SELECT * FROM item_order WHERE ${OWN_ORDER}`).get(...own);
         if (!order) return false;
         const { daysAgo, ago: seconds } = request.body;
-        if (order.arrived_at === null) arrive(String(order.id), daysAgo, before(seconds), by);
+        if (order.arrived_at === null) {
+          arrive(String(order.id), daysAgo, before(seconds), by);
+          doneFor(String(order.id), request.body.dueOn);
+        }
         return true;
       });
       return answer(request, reply, found);
@@ -491,7 +512,7 @@ export function registerOrders(
    */
   app.post<{
     Params: { itemId: string };
-    Body: { id: string; since: string; orders: number; ago: number } & Knew;
+    Body: { id: string; since: string; orders: number; dueOn?: string; ago: number } & Knew;
   }>(
     `${base}/items/:itemId/got`,
     {
@@ -503,6 +524,7 @@ export function registerOrders(
             id,
             since: { type: 'string' },
             orders: { type: 'integer' },
+            dueOn: DUE_ON,
             ...KNEW,
             ago,
           },
@@ -588,6 +610,7 @@ export function registerOrders(
            VALUES (?, ?, ?, ?, ?, ?, 1)`,
         ).run(given, itemId, today, at.toISOString(), by.person.id, at.toISOString());
         arrive(given, 0, at, by);
+        doneFor(given, request.body.dueOn);
         takeOver(db, given);
         if (same) {
           // Both dealt with the same report, so together they count once, and either can be undone.
@@ -605,12 +628,12 @@ export function registerOrders(
    */
   app.put<{
     Params: { lowId: string };
-    Body: { id?: string; ago: number } & Knew;
+    Body: { id?: string; dueOn?: string; ago: number } & Knew;
   }>(
     `${base}/running-low/:lowId/got-it`,
     {
       config: { ...USE, makes: { id: 'order' } },
-      schema: { body: { ...body({ ago }).body, properties: { id, ...KNEW, ago } } },
+      schema: { body: { ...body({ ago }).body, properties: { id, dueOn: DUE_ON, ...KNEW, ago } } },
     },
     (request, reply) => {
       const { person, household } = acting(request);
@@ -655,6 +678,7 @@ export function registerOrders(
             at.toISOString(),
           );
           arrive(given, 0, at, by);
+          doneFor(given, request.body.dueOn);
           takeOver(db, given);
           return true;
         }
@@ -694,6 +718,7 @@ export function registerOrders(
           person.id,
           String(low.id),
         );
+        doneFor(given, request.body.dueOn);
         return true;
       });
       return answer(request, reply, found);
