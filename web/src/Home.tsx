@@ -888,11 +888,15 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     const some = { mine, others, later }[among];
     const next = some.slice(some.findIndex(({ id }) => id === itemId) + 1).map(({ id }) => id);
     setGotLast({ itemId, orderId, among, next });
+    const shown = {
+      knew: past.map(({ id }) => id),
+      knewOn: past.map(({ arrivedOn }) => arrivedOn),
+    };
     if (low) {
       const lowId = low.id;
       const back = { itemId, lowId, orderId, low, supply, heldUp, ranOut, assignedOnce };
       act(
-        { kind: 'gotIt', itemId, lowId, orderId },
+        { kind: 'gotIt', itemId, lowId, orderId, ...shown },
         { text, undo: () => act({ kind: 'undoGotIt', ...back }) },
       );
       return;
@@ -904,8 +908,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
         orderId,
         since: supply?.on ?? today,
         orders: supply?.orders ?? 0,
-        knew: past.map(({ id }) => id),
-        knewOn: past.map(({ arrivedOn }) => arrivedOn),
+        ...shown,
       },
       {
         text,

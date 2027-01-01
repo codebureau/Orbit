@@ -280,6 +280,8 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
     case 'gotIt':
       return send('PUT', `/running-low/${change.lowId}/got-it`, {
         id: change.orderId,
+        knew: change.knew,
+        knewOn: change.knewOn,
         ago,
       });
     case 'undoGotIt':

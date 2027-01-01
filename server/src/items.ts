@@ -18,6 +18,7 @@ import {
 import { type Db, transaction } from './db.ts';
 import { itemsOf } from './itemsOf.ts';
 import { isAddedTo } from './own.ts';
+import { handOn } from './sameGot.ts';
 
 const days = (minimum: number) => ({ type: 'integer', minimum, maximum: 365 });
 
@@ -79,6 +80,8 @@ export function registerItems(
       who.person.id,
       addedItem ? 1 : 0,
     );
+    // It may have been got since by someone who knew of no report.
+    handOn(db, lowId);
     return true;
   }
 

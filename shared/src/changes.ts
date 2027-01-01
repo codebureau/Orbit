@@ -103,7 +103,14 @@ export type ItemChange = Kept & { itemId: string } & (
     /** `was`: what had been said before. */
     | { kind: 'undoHeldUp'; heldId: string; was?: Item['heldUp'] }
     /** `orderId`: the order it is kept as, which arrived at once. Phones before v0.14 didn't say. */
-    | { kind: 'gotIt'; lowId: string; orderId?: string }
+    /** `knew` and `knewOn` are as for `got`. */
+    | {
+        kind: 'gotIt';
+        lowId: string;
+        orderId?: string;
+        knew?: string[];
+        knewOn?: (string | null)[];
+      }
     | {
         kind: 'undoGotIt';
         lowId: string;

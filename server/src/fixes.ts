@@ -12,6 +12,7 @@ import { type Db, transaction } from './db.ts';
 import { backToTwo, FINISHED, wouldClash } from './finished.ts';
 import { yoursOf } from './own.ts';
 import { ranOutOf } from './ranOut.ts';
+import { nextFor, settle } from './sameGot.ts';
 import { partIfSeenApart } from './seen.ts';
 import { sightOf } from './sight.ts';
 
@@ -147,6 +148,20 @@ export function registerFixes(
     );
   }
 
+  /** With what dealt with a report gone, something else got since may have. If not, it is open again. */
+  function release(lowId: string, since: string): (Edit | undefined)[] {
+    const next = nextFor(db, lowId);
+    if (!next) return [reopen(lowId, since)];
+    return [
+      edit('item_order', String(next.id), { low_id: lowId }),
+      edit('running_low', lowId, {
+        got_at: String(next.arrived_at),
+        got_by: String(next.arrived_by),
+        not_got: 0,
+      }),
+    ];
+  }
+
   /** With what was newer gone, an earlier report may be the latest word again. */
   function reopenLast(itemId: string): Edit | undefined {
     const low = db
@@ -169,9 +184,9 @@ export function registerFixes(
       if (dealsWith(arrivedOn, String(low.noticed_on))) return [];
       return [
         edit('item_order', orderId, { low_id: null }),
-        low.got_by === order.arrived_by
-          ? reopen(String(low.id), String(order.arrived_at))
-          : undefined,
+        ...(low.got_by === order.arrived_by
+          ? release(String(low.id), String(order.arrived_at))
+          : []),
       ];
     }
     const open = db
@@ -308,7 +323,7 @@ export function registerFixes(
         const low = row.low_id ? get('running_low', String(row.low_id)) : undefined;
         // If someone else said they got it, that stands.
         if (low && !already && low.got_by === row.arrived_by) {
-          edits.push(reopen(String(low.id), String(row.arrived_at)));
+          edits.push(...release(String(low.id), String(row.arrived_at)));
         }
         if (fix.what !== 'low' && !already) edits.push(reopenLast(String(row.item_id)));
         return all(...edits);
@@ -563,6 +578,8 @@ export function registerFixes(
         const later = all.filter(({ order }) => order > fix.order);
         putBack(fix.edits, later, household);
         if (fix.kind === 'dates') estimateArrival(fix.about, household.timeZone);
+        const order = get('item_order', fix.about);
+        if (order) settle(db, String(order.item_id), household.timeZone);
       };
       return orRefused(reply, () => {
         transaction(db, undo);
