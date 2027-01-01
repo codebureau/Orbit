@@ -343,19 +343,10 @@ export function registerItems(
         .prepare(`SELECT 1 FROM running_low WHERE ${OWN_LOW}`)
         .get(lowId, household.id);
       db.prepare(
-        `UPDATE running_low SET needed_on = ?, says = ?, lasts_set_at = max(lasts_set_at, ?)
+        `UPDATE running_low SET needed_on = ?, says = ?
          WHERE ${OWN_LOW} AND undone_at IS NULL AND (got_at IS NULL OR unaware_got IS NOT NULL)
            AND needed_on = ? AND lasts_set_by = ? AND lasts_set_at <= ?`,
-      ).run(
-        on ?? null,
-        on ? said : null,
-        at.toISOString(),
-        lowId,
-        household.id,
-        was,
-        person.id,
-        orJustAfter(at),
-      );
+      ).run(on ?? null, on ? said : null, lowId, household.id, was, person.id, orJustAfter(at));
       return answer(request, reply, found !== undefined);
     },
   );

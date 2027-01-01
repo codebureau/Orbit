@@ -37,7 +37,7 @@ test('a renewal says what is due, when, what it costs and who it is with', () =>
 test.each([
   ['Your registration expires on 14 March 2026.'],
   ['Your policy will automatically renew on 14 March.'],
-  ['It renews 14/03/2026'],
+  ['Your plan is nearly up. It renews 14/03/2026'],
   ['Renewal date\n14 March 2026'],
   ['Please renew by Saturday 14 March.'],
   ['Payment is due on 14 March 2026'],
@@ -48,8 +48,8 @@ test.each([
   ['Amount due: $182.10 by 14 March 2026'],
   ['Your policy is due to end on 14 March 2026'],
   ['Payment must be received by 14 March 2026'],
-  ['Expires at midnight on 14 March 2026'],
-  ['Expires at 11:59pm on 14 March 2026'],
+  ['Your policy expires at midnight on 14 March 2026'],
+  ['Your policy expires at 11:59pm on 14 March 2026'],
   ['Pay your renewal before 14 March'],
   ['Due date: 14 March 2026\nYour policy expires on 14 March 2026'],
 ])('the day it is due: %s', (text) => {
@@ -82,6 +82,20 @@ test.each([
   ['a reply above it', 'I paid this last night\nOn 1 March Alex wrote:\n> Due date: 14 March 2026'],
   ['two days in a table', 'Issue date\nDue date\n2 March 2026\n16 March 2026'],
   ['a row of them', 'Issue date | Due date\n2 March 2026 | 16 March 2026'],
+  ['a perk in no usual words', 'Coffee on us\nShow this in store.\nExpires 14 March 2026'],
+  ['a sign-in', 'This request expires 14 March 2026'],
+  ['a visit', 'Your technician is due on 14 March 2026 from 8am.'],
+  ['an item', 'Your item is due 14 March 2026'],
+  ['a receipt', 'Receipt\nPremium $482.00\nPayment due date 14 March 2026'],
+  ['a payment received', 'Payment received $94.00\nDue date: 14 March 2026'],
+  [
+    'a correction to what was paid',
+    'Payments made before 14 March 2026 may not appear on this bill.',
+  ],
+  [
+    'days with headings after them',
+    'Payment due\n2 March 2026 Statement date\n20 March 2026 Last day',
+  ],
   ['a booking', 'Your booking is confirmed. Balance due 14 March 2026'],
 ])('nothing is said to be due from %s', (_, text) => {
   expect(read(text)).toBeUndefined();
@@ -103,6 +117,12 @@ test.each([
   ['Amount due: $35.20 CR', undefined],
   ['Fee: $0.50 per day after that', undefined],
   ['Amount due\n$220.50', 22050],
+  ['Your premium has gone up by $44.00.', undefined],
+  ['Average yearly cost for a home like yours: $1,850.00', undefined],
+  ['Paper bills cost $2.50 a bill.', undefined],
+  ['Your premium $148.50\n12 instalments', undefined],
+  ['Amount due: $220.50\nTotal due: $210.00', undefined],
+  ['Opening balance $80.00\nPayment received $80.00\nAmount due $90.00', 9000],
   ['Amount due\n$220.50\n$30.00', undefined],
   ['Your plan renews then for $18.99.', 1899],
   ['Renewal price is $99', 9900],
@@ -117,7 +137,7 @@ test.each([
 });
 
 test('one it doesn’t name is found by who it is with, if that is the only one', () => {
-  const email = 'Your next visit from Example Panes is due 14 March 2026';
+  const email = 'Your next service from Example Panes is due 14 March 2026';
   expect(read(email)).toMatchObject({ supplier: 'Example Panes', found: ['window'] });
   expect(read('Your policy is due 14 March 2026')?.found).toEqual([]);
 });
@@ -125,7 +145,7 @@ test('one it doesn’t name is found by who it is with, if that is the only one'
 test('one that names several times what it is for, or only what else they do, isn’t sure', () => {
   const two = { ...services[2], id: 'gutter', name: 'Gutter clean' } as (typeof services)[number];
   const known = { suppliers: ['Example Panes'], today: '2026-03-02', timeZone: 'Australia/Sydney' };
-  const email = 'Example Panes\nYour next visit is due 14 March 2026';
+  const email = 'Example Panes\nYour next service is due 14 March 2026';
   expect(readReminderEmail(email, { ...known, services: [...services, two] })?.found).toEqual([]);
   const ad = 'Your pet policy is due 14 March 2026\nDid you know we do home insurance?';
   expect(read(ad)?.found).toEqual([]);
@@ -155,6 +175,16 @@ test('one that was set from an email before is known by who that was with', () =
   expect(readReminderEmail(email, { ...known, services: [service] })?.found).toEqual(['car']);
 });
 
+test('a longer name is not someone known by a shorter one', () => {
+  const text = 'From: Example Pane Repairs <a@example.com>\nInvoice due 14 March 2026';
+  expect(read(text)?.supplier).toBe('Example Pane Repairs');
+});
+
+test('what comes after the day is often about something else they do', () => {
+  const text = 'Your car policy renews 14 March 2026.\nCombine it with home insurance.';
+  expect(read(text)?.found).toEqual([]);
+});
+
 test('due today still counts', () => {
   expect(read('Due date: 2 March 2026')?.dueOn).toBe('2026-03-02');
 });
@@ -166,7 +196,7 @@ test('a day written in numbers is read as it is there, and not trusted far ahead
 });
 
 test('the year is the nearest, across the end of one', () => {
-  expect(read('Due 5 January', { today: '2026-12-20' })?.dueOn).toBe('2027-01-05');
+  expect(read('Invoice due 5 January', { today: '2026-12-20' })?.dueOn).toBe('2027-01-05');
 });
 
 test('only the newest email in a conversation that says so is read', () => {

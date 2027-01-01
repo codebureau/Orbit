@@ -189,6 +189,7 @@ built around that moment.
 
 - A Person can hand Orbit the words of a renewal or a bill in the same way. It is read on the phone, and never
   kept or sent.
+- It is read only if it is plainly about something paid for or renewed, not a perk, an order or a visit.
 - It suggests the day it is due, what it costs and who it is with, for a Service already here or a new one.
   Nothing is recorded until the Person has checked it, and what it can't tell for certain is left out.
 - If it was taken for an order, or an order for this, they can say so there.

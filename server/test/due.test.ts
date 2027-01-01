@@ -209,3 +209,42 @@ test('the phone keeps what was said as the server does', async () => {
   const { all } = await lasts({ on: '2026-03-16' });
   expect(applyTo(before, change, zone).items).toEqual(all.items);
 });
+
+test('what someone said before an undo, but sent after it, stands', async () => {
+  const start = clock.getTime();
+  const at = (minutes: number) => {
+    clock = new Date(start + minutes * 60_000);
+  };
+  await lasts({ on: '2026-03-20', says });
+  at(10);
+  await send('DELETE', `/running-low/${lowId}/lasts`, { was: '2026-03-20', ago: 0 });
+  at(15);
+  const theirs = { on: '2026-03-25', says: { price: 24000 }, ago: 10 * 60 };
+  await send('PUT', `/running-low/${lowId}/lasts`, theirs, sam);
+  expect((await now())?.low).toMatchObject({ neededOn: '2026-03-25', says: { price: 24000 } });
+});
+
+test('undo does nothing to another day, or to one already dealt with', async () => {
+  await lasts({ on: '2026-03-14', says });
+  await lasts({ on: '2026-03-20' });
+  const undoing = { was: '2026-03-14', ago: 0 };
+  await send('DELETE', `/running-low/${lowId}/lasts`, undoing);
+  expect((await now())?.low).toMatchObject({ neededOn: '2026-03-20', says });
+  const before = (await send('GET', '/items')).all;
+  const change = {
+    ...{ id: 'undo', at: clock.getTime(), itemId: rego, kind: 'undoLasts', lowId },
+    ...{ was: '2026-03-14', days: 7 },
+  } as Change;
+  expect(applyTo(before, change, zone).items).toEqual(before.items);
+
+  await send('PUT', `/running-low/${lowId}/got-it`, {
+    id: randomUUID(),
+    knew: [],
+    knewOn: [],
+    ago: 0,
+  });
+  const kept = () => db.prepare('SELECT needed_on, says FROM running_low').get();
+  const was = kept();
+  await send('DELETE', `/running-low/${lowId}/lasts`, { was: '2026-03-20', ago: 0 });
+  expect(kept()).toEqual(was);
+});

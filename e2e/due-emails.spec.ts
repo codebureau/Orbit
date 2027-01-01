@@ -106,6 +106,18 @@ test('done keeps what it cost, and the next email knows what it is for', async (
   await expect(heater).toContainText('205.00 this time, 180.00 last time. With Example Heaters.');
   await page.screenshot({ path: info.outputPath('both.png'), animations: 'disabled' });
 
+  // A newer one replaces it, and Undo brings back all that was said.
+  await wait(page);
+  await paste(page, email(12, '230.00'));
+  await press(page, 'Remind me');
+  await expect(heater).toContainText('230.00 this time');
+  await wait(page);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(heater).toContainText('205.00 this time, 180.00 last time. With Example Heaters.');
+  await page.waitForLoadState('networkidle');
+  await page.reload();
+  await expect(heater).toContainText('205.00 this time');
+
   // Booked keeps both too.
   await wait(page);
   await unfold(heater);

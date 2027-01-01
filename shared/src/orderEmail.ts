@@ -242,6 +242,13 @@ const SENDER = /^from:\s*"?([^"<@]+?)"?\s*(?:<|$)/i;
 const NOT_WHO =
   /^(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|order|orders|confidence|ease|visa|mastercard|amex|american express|paypal|apple pay|google pay|no[- ]?reply|do not reply|customer (?:service|support|care)|support|(?:our|your|us|the)$)(?![\p{L}\p{N}])/iu;
 
+const right = (name = '') =>
+  name && name.length <= SUPPLIER_LENGTH && !NOT_WHO.test(name) ? name : undefined;
+
+/** Who sent it, in their own words. One forwarded says who passed it on first. */
+export const senderOf = (lines: string[]) =>
+  lines.map((line) => right(SENDER.exec(line)?.[1]?.trim())).findLast(Boolean);
+
 export function whoFrom(lines: string[], suppliers: string[]): string | undefined {
   const known = (line: string) => {
     const all = ` ${words(line).join(' ')} `;
@@ -250,14 +257,11 @@ export function whoFrom(lines: string[], suppliers: string[]): string | undefine
       return own && all.includes(` ${own} `);
     });
   };
-  const right = (name = '') =>
-    name && name.length <= SUPPLIER_LENGTH && !NOT_WHO.test(name) ? name : undefined;
   const thanked = lines
     .map((line) => right(THANKS.exec(line)?.[1]?.replace(/\s+(?:&|and|of|the)$/, '')))
     .find(Boolean);
   if (thanked) return known(thanked)[0] ?? thanked;
-  // One forwarded says who passed it on first.
-  const sent = lines.map((line) => right(SENDER.exec(line)?.[1]?.trim())).findLast(Boolean);
+  const sent = senderOf(lines);
   if (sent) return known(sent)[0] ?? sent;
   // Someone known, unless there are several, such as whoever delivers it.
   return agreed(lines.flatMap(known));
