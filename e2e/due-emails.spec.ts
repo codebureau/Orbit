@@ -108,7 +108,7 @@ test('done keeps what it cost, and the next email knows what it is for', async (
 
   // A newer one replaces it, and Undo brings back all that was said.
   await wait(page);
-  await paste(page, email(12, '230.00'));
+  await paste(page, email(6, '230.00'));
   await press(page, 'Remind me');
   await expect(heater).toContainText('230.00 this time');
   await wait(page);
