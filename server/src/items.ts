@@ -18,7 +18,7 @@ import {
 import { type Db, transaction } from './db.ts';
 import { itemsOf } from './itemsOf.ts';
 import { isAddedTo } from './own.ts';
-import { handOn } from './sameGot.ts';
+import { handOn, reopenLost } from './sameGot.ts';
 
 const days = (minimum: number) => ({ type: 'integer', minimum, maximum: 365 });
 
@@ -412,6 +412,8 @@ export function registerItems(
         if (row && unaware) {
           db.prepare('UPDATE item_order SET low_id = NULL WHERE low_id = ?').run(String(low.id));
         }
+        // With the newer one gone, an older one may be the latest word again.
+        if (row && low?.undone_at === null) reopenLost(db, String(row.item_id));
         if (row?.added_item && household.canChange) {
           db.prepare(
             `UPDATE item SET removed_at = ?1, removed_by = ?2

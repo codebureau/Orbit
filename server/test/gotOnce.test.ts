@@ -858,3 +858,237 @@ test('one got just before it was a One-off doesn’t stop a report of it being d
   });
   expect(db.prepare('SELECT count(*) AS n FROM item_order').get()?.n).toBe(2);
 });
+
+// An older report, once what was said after it is taken back.
+
+/** Reported on the 3rd and got, reported again on the 5th, then the first never happened. */
+async function twoReports() {
+  on('2026-02-03');
+  const first = await gotLow(await low());
+  on('2026-02-05');
+  const second = await low(sam);
+  on('2026-02-06');
+  await notSo(first);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-05' });
+  return second;
+}
+const undoLow = (id: string, cookie = alex) =>
+  send('DELETE', `/running-low/${id}`, undefined, cookie);
+const lowNotSo = (id: string, cookie = alex) => fix(id, { kind: 'notSo', what: 'low' }, cookie);
+
+test('the older report is the latest word again once the newer is undone', async () => {
+  const second = await twoReports();
+  await undoLow(second, sam);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+  await undoLow(second, sam);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+});
+
+test('or said not to have happened, until that is undone', async () => {
+  const wrong = await lowNotSo(await twoReports());
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+  await unfix(wrong);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-05' });
+  await lowNotSo((await item()).low?.id ?? '');
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+});
+
+test('and if it was got meanwhile, putting the newer back leaves it got', async () => {
+  const wrong = await lowNotSo(await twoReports());
+  on('2026-02-07');
+  const again = await gotLow((await item()).low?.id ?? '');
+  await unfix(wrong);
+  expect(await item()).toMatchObject({ low: null, supply: { on: '2026-02-07' } });
+  expect(await days()).toEqual(['2026-02-07']);
+  await undo(again);
+  expect((await item()).low).not.toBeNull();
+});
+
+test('undoing a Got it after it was reported again leaves only the older one not got', async () => {
+  on('2026-02-03');
+  const first = await gotLow(await low());
+  on('2026-02-05');
+  const second = await low(sam);
+  await undo(first);
+  expect(await item()).toMatchObject({ low: { noticedOn: '2026-02-05' } });
+  expect(await days()).toEqual([]);
+  await undoLow(second, sam);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+});
+
+test('but not once someone has said how much is left', async () => {
+  const second = await twoReports();
+  await send('POST', `/items/${litter}/supply`, { id: randomUUID(), days: 20, ago: 0 });
+  await undoLow(second, sam);
+  expect(await item()).toMatchObject({ low: null, supply: { on: '2026-02-06', left: 20 } });
+});
+
+test('an older report put back was dealt with by what was got for a newer one', async () => {
+  on('2026-02-03');
+  const first = await low(sam);
+  const wrong = await lowNotSo(first, sam);
+  on('2026-02-05');
+  const second = await low();
+  const mine = await gotLow(second);
+  const { supply } = await item();
+  await unfix(wrong, sam);
+  expect(await item()).toMatchObject({ low: null, supply });
+  expect(await days()).toEqual(['2026-02-05']);
+  // With that taken back, one of them is open, and the other once that is gone too.
+  await undo(mine);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-05' });
+  await undoLow(second);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+});
+
+test('but one got before it, the same day, leaves it Running low', async () => {
+  on('2026-02-03');
+  await got(await item());
+  on('2026-02-03', '12:00');
+  const wrong = await lowNotSo(await low());
+  await unfix(wrong);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+});
+
+test.each([
+  ['the newer report', undoLow],
+  ['a correction of it', lowNotSo],
+])('an older report got by someone sent late stays got without %s', async (_, takeBack) => {
+  on('2026-02-03');
+  const first = await low();
+  const phone = await item();
+  on('2026-02-04', '12:00');
+  const mine = await gotLow(first);
+  on('2026-02-06');
+  const second = await low();
+  await undo(mine);
+  const late = await gotLow(first, sam, since('2026-02-04'), phone);
+  await takeBack(second);
+  expect(await item()).toMatchObject({ low: null, supply: { on: '2026-02-04' } });
+  await undo(late, sam);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+});
+
+test.each([
+  ['undone', (id: string) => undoLow(id)],
+  ['said not to have happened', lowNotSo],
+])('the newest of three can be put back with the one before it %s', async (_, takeBack) => {
+  const second = await twoReports();
+  await notSo(await gotLow(second));
+  const again = await gotLow(second);
+  on('2026-02-07');
+  const third = await low();
+  await notSo(again);
+  const wrong = await lowNotSo(third);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-05' });
+  await takeBack(second);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+  await unfix(wrong);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-07' });
+});
+
+test('a newer report is put back though the older was opened by another correction', async () => {
+  on('2026-02-03');
+  const first = await gotLow(await low());
+  on('2026-02-05');
+  const wrong = await lowNotSo(await low());
+  await notSo(first);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+  await unfix(wrong);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-05' });
+});
+
+test('or by taking back how much was left', async () => {
+  const second = await twoReports();
+  const id = randomUUID();
+  await send('POST', `/items/${litter}/supply`, { id, days: 20, ago: 0 });
+  const wrong = await lowNotSo(second);
+  expect((await item()).low).toBeNull();
+  await fix(id, { kind: 'notSo', what: 'left' });
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+  await unfix(wrong);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-05' });
+});
+
+test('an older report stays got by what was got for a newer one that is then gone', async () => {
+  on('2026-02-03');
+  const wrong = await lowNotSo(await low(sam), sam);
+  on('2026-02-05');
+  const second = await low();
+  on('2026-02-06');
+  const mine = await gotLow(second);
+  await unfix(wrong, sam);
+  await lowNotSo(second);
+  expect(await item()).toMatchObject({ low: null, supply: { on: '2026-02-06' } });
+  await undo(mine);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+});
+
+test('put back after the newer one was corrected too, an older report is Running low', async () => {
+  on('2026-02-03');
+  const first = await low();
+  const mine = await gotLow(first);
+  on('2026-02-05');
+  const second = await low();
+  await notSo(mine);
+  const wrong = await lowNotSo(first);
+  await lowNotSo(second);
+  await unfix(wrong);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+});
+
+test('a report put back is not got if its Got it was undone meanwhile', async () => {
+  on('2026-02-03');
+  const first = await low();
+  const mine = await gotLow(first);
+  const wrong = await lowNotSo(first);
+  on('2026-02-05');
+  const second = await low();
+  await undo(mine);
+  await unfix(wrong);
+  await lowNotSo(second);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+});
+
+test('nor if its Got it, since moved back to after it, still didn’t happen', async () => {
+  on('2026-02-03');
+  const mine = await gotLow(await low());
+  on('2026-02-05');
+  const move = { kind: 'dates', orderedOn: '2026-02-02', arrivedOn: '2026-02-02' } as const;
+  const moved = await fix(mine, move);
+  const wrong = await notSo(mine);
+  await unfix(moved);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+  await unfix(wrong);
+  expect((await item()).low).toBeNull();
+});
+
+test('nor does it stay got once the order that came is undone', async () => {
+  const id = await order();
+  on('2026-02-03');
+  const wrong = await lowNotSo(await low(sam), sam);
+  on('2026-02-05');
+  const second = await low();
+  on('2026-02-06');
+  await arrive(id);
+  await unfix(wrong, sam);
+  await lowNotSo(second);
+  expect((await item()).low).toBeNull();
+  await send('DELETE', `/orders/${id}/arrived`, { ago: 0 });
+  expect(await item()).toMatchObject({ low: { noticedOn: '2026-02-03' }, order: { id } });
+});
+
+test('an older report can’t be put back over one made since', async () => {
+  on('2026-02-03');
+  const wrong = await lowNotSo(await low());
+  on('2026-02-05');
+  await low();
+  const reply = await app.inject({
+    method: 'DELETE',
+    url: `/api/households/${home}/fixes/${wrong}`,
+    payload: { ago: 0 },
+    headers: { cookie: alex },
+  });
+  expect(reply.json()).toEqual({ error: 'newer_since' });
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-05' });
+});

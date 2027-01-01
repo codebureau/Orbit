@@ -12,7 +12,15 @@ import { type Db, transaction } from './db.ts';
 import { backToTwo, FINISHED, wouldClash } from './finished.ts';
 import { yoursOf } from './own.ts';
 import { ranOutOf } from './ranOut.ts';
-import { nextFor, settle, unawareOf } from './sameGot.ts';
+import {
+  closeOlder,
+  lostReport,
+  NOTHING_SINCE,
+  nextFor,
+  reopenLost,
+  settle,
+  unawareOf,
+} from './sameGot.ts';
 import { partIfSeenApart } from './seen.ts';
 import { sightOf } from './sight.ts';
 
@@ -45,11 +53,7 @@ const RECORDS = {
   ranOut: 'supply_check',
 } as const;
 const KEPT = ['item', 'routine'] as const;
-/** Nothing newer says how much there was, so a report can still be the latest word. */
-const NOTHING_SINCE = `NOT EXISTS (SELECT 1 FROM supply_check
-    WHERE item_id = running_low.item_id AND undone_at IS NULL AND said_at > ?1)
-  AND NOT EXISTS (SELECT 1 FROM item_order
-    WHERE item_id = running_low.item_id AND undone_at IS NULL AND arrived_at > ?1)`;
+const OPEN = { got_at: null, got_by: null, not_got: 0, unaware_got: null };
 
 class Refusal extends Error {}
 
@@ -144,9 +148,7 @@ export function registerFixes(
     return edit(
       'running_low',
       lowId,
-      open
-        ? { got_at: null, got_by: null, not_got: 0, unaware_got: null }
-        : { got_at: since, not_got: 1, unaware_got: null },
+      open ? OPEN : { got_at: since, not_got: 1, unaware_got: null },
     );
   }
 
@@ -167,16 +169,8 @@ export function registerFixes(
 
   /** With what was newer gone, an earlier report may be the latest word again. */
   function reopenLast(itemId: string): Edit | undefined {
-    const low = db
-      .prepare(
-        `SELECT id, got_at FROM running_low WHERE item_id = ? AND undone_at IS NULL
-         ORDER BY reported_at DESC, rowid DESC LIMIT 1`,
-      )
-      .get(itemId);
-    const lost = low && get('running_low', String(low.id))?.not_got === 1;
-    if (!lost) return undefined;
-    const found = reopen(String(low.id), String(low.got_at));
-    return found?.now.not_got === 0 ? found : undefined;
+    const lost = lostReport(db, itemId);
+    return lost ? edit('running_low', lost, OPEN) : undefined;
   }
 
   /** An arrival on another day may deal with a different report, or none. */
@@ -332,7 +326,7 @@ export function registerFixes(
         for (const { id: lowId, got_at } of already ? [] : unawareOf(db, about)) {
           edits.push(...release(String(lowId), String(got_at)));
         }
-        if (fix.what !== 'low' && !already) edits.push(reopenLast(String(row.item_id)));
+        if (!already) edits.push(reopenLast(String(row.item_id)));
         return all(...edits);
       }
       case 'notDone': {
@@ -475,7 +469,6 @@ export function registerFixes(
     const taken = first && Object.keys(first.was).map((name) => heirOf(first, name));
     const heir = taken?.[0]?.heir;
     if (!first) return;
-    if (!put(first)) throw new Refusal('newer_since');
     for (const one of rest) {
       const shared = Object.keys(one.was).some((name) => heirOf(one, name));
       // What followed from it still does, for as long as the later one stands.
@@ -484,6 +477,9 @@ export function registerFixes(
         changed.add(heir);
       } else put(one);
     }
+    // Last, as an older report left open while it was gone would be in the way of it.
+    if (first.table === 'running_low') closeOlder(db, first.id);
+    if (!put(first)) throw new Refusal('newer_since');
     for (const { id: heirId, edits: now } of changed) {
       db.prepare('UPDATE fix SET edits = ? WHERE id = ?').run(JSON.stringify(now), heirId);
     }
@@ -586,7 +582,10 @@ export function registerFixes(
         putBack(fix.edits, later, household);
         if (fix.kind === 'dates') estimateArrival(fix.about, household.timeZone);
         const of = get('item_order', fix.about) ?? get('running_low', fix.about);
-        if (of) settle(db, String(of.item_id), household.timeZone);
+        if (of) {
+          settle(db, String(of.item_id), household.timeZone);
+          reopenLost(db, String(of.item_id));
+        }
       };
       return orRefused(reply, () => {
         transaction(db, undo);

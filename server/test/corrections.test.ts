@@ -826,7 +826,7 @@ test.each([true, false])(
   },
 );
 
-test('an open report comes back once the one that took its place has gone', async () => {
+test('an open report comes back in place of the one that took its place', async () => {
   await low();
   const id = await order();
   on('2026-02-05');
@@ -835,8 +835,9 @@ test('an open report comes back once the one that took its place has gone', asyn
   const lowId = await low();
   const report = await put(lowId, { kind: 'notSo', what: 'low' });
   const never = await put(id, { kind: 'notSo', what: 'order' }, { cookie: sam });
-  await undo(report, alex, 400);
-  await undo(never, sam);
+  expect((await item()).low?.noticedOn).toBe('2026-02-02');
   await undo(report);
+  expect((await item()).low?.id).toBe(lowId);
+  await undo(never, sam);
   expect((await item()).low?.id).toBe(lowId);
 });
