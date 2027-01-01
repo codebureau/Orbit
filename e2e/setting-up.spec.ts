@@ -165,14 +165,27 @@ test('something due now and then is just done, unless someone says it needs book
 
   const library = card(page, 'Library card');
   const button = (name: string) => library.getByRole('button', { name: `${name}: Library card` });
-  await expect(library).toContainText('Now and then');
+  await expect(library).toContainText('Repeats every year');
   await expect(library).not.toContainText(/service|book it/i);
   await expect(button('Done')).toHaveClass('primary');
   await expect(button('Booked')).toHaveClass('chip');
   await page.waitForTimeout(450); // Any sooner may be the second half of a double tap.
   await library.screenshot({ path: info.outputPath('unsaid.png'), animations: 'disabled' });
+  // Scrolled down a little, which it stays.
+  await page.setViewportSize({ width: 320, height: 480 });
+  await library.evaluate((it) => it.scrollIntoView({ block: 'start' }));
+  const top = () => library.evaluate((it) => Math.round(it.getBoundingClientRect().top));
+  const was = await top();
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
   await library.getByRole('button', { name: 'No', exact: true }).click();
   await expect(button('Booked')).toHaveCount(0);
+  const { scrolled, most } = await page.evaluate(() => ({
+    scrolled: scrollY,
+    most: document.documentElement.scrollHeight - innerHeight,
+  }));
+  // It can be lower only if there is no longer enough below to stay scrolled as far.
+  if (scrolled < Math.floor(most)) expect(await top()).toBe(was);
+  expect(scrolled).toBeGreaterThan(0);
   await library.screenshot({ path: info.outputPath('said.png'), animations: 'disabled' });
   await page.waitForTimeout(450);
   await button('Done').click();

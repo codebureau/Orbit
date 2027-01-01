@@ -373,7 +373,7 @@ a task.
   closer as it becomes urgent. What needs nothing is left out and counted. Both offer the same actions.
 - **What belongs together is shown together.** An Item that only one Routine uses is its moon in Orbit,
   and is under it in Everything. Picking either shows both.
-- **Each type can be shown or hidden,** in Orbit and in Everything: to buy, now and then, once and repeats.
+- **Each type can be shown or hidden,** in Orbit and in Everything: to buy, once and repeats.
 - **Each thing can be to do with one Topic,** such as Pets or the Car, in the Household's own words. It is
   asked last and can be skipped. A One-off never asks, but it can be added. Orbit offers the likeliest
   first, from what was said of similar things, what its name usually means and where it is from, and

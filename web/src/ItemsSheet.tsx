@@ -7,7 +7,7 @@ import { type Routine, routineStanding } from '../../shared/src/routines.ts';
 import { sentence } from '../../shared/src/runningLow.ts';
 import { standing } from '../../shared/src/supply.ts';
 import { topicOf } from '../../shared/src/topics.ts';
-import { typeOf } from '../../shared/src/types.ts';
+import { typeName, typeOf } from '../../shared/src/types.ts';
 import { type Compactness, CompactSwitch } from './Compact.tsx';
 import { Emoji } from './Emoji.tsx';
 import { useMayChange } from './mayChange.ts';
@@ -92,7 +92,7 @@ export function ItemsSheet({
         <Emoji of={item.emoji} />
         {item.name}
       </strong>
-      <Cue type={typeOf(item)} whose={whose(item)} />
+      <Cue type={typeOf(item)} name={typeName(item)} whose={whose(item)} />
       <span className="stands">{sentence(standing(item, clock.today))}</span>
       {because.get(item.id) && <span className="because">{because.get(item.id)}</span>}
     </button>
@@ -140,7 +140,7 @@ export function ItemsSheet({
                 <Emoji of={routine.emoji} />
                 {routine.name}
               </strong>
-              <Cue type="repeats" whose={whose(routine)} />
+              <Cue type="repeats" name={typeName(routine)} whose={whose(routine)} />
               <span className="stands">{sentence(routineStanding(routine, clock))}</span>
               {because.get(routine.id) && (
                 <span className="because">{because.get(routine.id)}</span>

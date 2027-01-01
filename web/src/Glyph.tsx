@@ -8,7 +8,6 @@ const PATHS = {
   go: 'M9.5 6l6 6-6 6',
   // What each thing is.
   buy: 'M3 5h3l2 10h10l2-7H6.6M9.5 19.2v.1M17 19.2v.1',
-  service: 'M5 6.5h14v13H5zM5 11h14M9 4v4M15 4v4',
   once: 'M9 8.5L13 5v14M9 19h8',
   repeats: 'M19 12a7 7 0 1 1-2.2-5.1M17.5 3v4.2h-4.2',
 };

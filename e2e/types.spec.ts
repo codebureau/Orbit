@@ -53,9 +53,11 @@ test('a pair circles together, and picking it shows both', async ({ page }, info
   // Only one of them is a planet, and it says both.
   const pair = sky(page).getByRole('button', { name: /Bath salts/ });
   await expect(pair).toHaveCount(1);
-  await expect(pair).toHaveAccessibleName(/^Bird bath: .*, repeats\. Bath salts: .*, to buy$/);
+  await expect(pair).toHaveAccessibleName(
+    /^Bird bath: .*, repeats every month\. Bath salts: .*, to buy$/,
+  );
   await pair.click();
-  await expect(card(page, 'Bird bath')).toContainText('Repeats');
+  await expect(card(page, 'Bird bath')).toContainText('Repeats every month');
   await expect(card(page, 'Bath salts')).toContainText('To buy');
   await page.screenshot({
     path: info.outputPath('pair.png'),
@@ -95,7 +97,7 @@ test('each type can be hidden, which never hides that something needs someone', 
   await expect(sky(page).getByRole('button', { name: /to buy/ })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('hidden.png'), animations: 'disabled' });
   await page.waitForTimeout(450);
-  for (const name of ['Now and then', 'Once', 'Repeats']) {
+  for (const name of ['Once', 'Repeats']) {
     await show(page, name).click();
     await page.waitForTimeout(450);
   }

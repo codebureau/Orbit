@@ -90,6 +90,7 @@ export const PAGES: Page[] = [
       'Tap *Add*, name it, then choose *Something done on set days*. Say how often, and when it is next.',
       'If it isn’t the same every time, choose *Parts take turns*. Each part then has its own days, such as general waste every week and recycling every two.',
       'Doing it late doesn’t move the next one.',
+      'If what matters is how long since last time, such as a window clean every 12 weeks, choose *Something to do now and then* instead. The next is counted from when it was done. It can also be booked, and keep what it cost.',
     ],
   },
   {
@@ -123,7 +124,7 @@ export const PAGES: Page[] = [
     title: 'Find things and use Topics',
     says: [
       '*Everything* has all of it, including what needs nothing now. Type part of a name, or of a Note.',
-      '*To buy*, *Now and then*, *Once* and *Repeats* each hide or show that kind of thing.',
+      '*To buy*, *Once* and *Repeats* each hide or show that kind of thing.',
       {
         for: changes,
         say: 'A Topic is what something is to do with, such as Pets. Tap the pencil, open *About it*, and choose one or type your own. You can then see just that Topic.',

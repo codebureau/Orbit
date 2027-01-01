@@ -5,7 +5,7 @@ import { type Planet, RINGS, type Ring, SKY, type Thing } from '../../shared/src
 import { howPressing } from '../../shared/src/pressing.ts';
 import { type Routine, routineStanding } from '../../shared/src/routines.ts';
 import { standing } from '../../shared/src/supply.ts';
-import { TYPE_NAMES, typeOf } from '../../shared/src/types.ts';
+import { typeName, typeOf } from '../../shared/src/types.ts';
 import { Glyph } from './Glyph.tsx';
 
 const NAMES: Record<Ring, string> = { 0: 'Today', 1: 'This week', 2: 'Later' };
@@ -94,8 +94,8 @@ export function OrbitView({ planets, clock, picked, whose, onPick }: Props) {
 /** A moon has no name on screen, so this is where a screen reader hears of it. */
 const says = ({ item, routine }: Thing, clock: Clock) =>
   item
-    ? `${item.name}: ${standing(item, clock.today)}, ${TYPE_NAMES[typeOf(item)].toLowerCase()}`
-    : `${routine.name}: ${routineStanding(routine, clock)}, ${TYPE_NAMES.repeats.toLowerCase()}`;
+    ? `${item.name}: ${standing(item, clock.today)}, ${typeName(item).toLowerCase()}`
+    : `${routine.name}: ${routineStanding(routine, clock)}, ${typeName(routine).toLowerCase()}`;
 
 function look({ item, routine }: Thing, clock: Clock): string {
   if (item?.order) return 'coming';
