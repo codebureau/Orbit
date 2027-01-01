@@ -12,7 +12,15 @@ import { type Db, transaction } from './db.ts';
 import { backToTwo, FINISHED, wouldClash } from './finished.ts';
 import { yoursOf } from './own.ts';
 import { ranOutOf } from './ranOut.ts';
-import { lostReport, NOTHING_SINCE, nextFor, settle, unawareOf } from './sameGot.ts';
+import {
+  closeOlder,
+  lostReport,
+  NOTHING_SINCE,
+  nextFor,
+  reopenLost,
+  settle,
+  unawareOf,
+} from './sameGot.ts';
 import { partIfSeenApart } from './seen.ts';
 import { sightOf } from './sight.ts';
 
@@ -45,6 +53,8 @@ const RECORDS = {
   ranOut: 'supply_check',
 } as const;
 const KEPT = ['item', 'routine'] as const;
+const OPEN = { got_at: null, got_by: null, not_got: 0, unaware_got: null };
+
 class Refusal extends Error {}
 
 /**
@@ -138,9 +148,7 @@ export function registerFixes(
     return edit(
       'running_low',
       lowId,
-      open
-        ? { got_at: null, got_by: null, not_got: 0, unaware_got: null }
-        : { got_at: since, not_got: 1, unaware_got: null },
+      open ? OPEN : { got_at: since, not_got: 1, unaware_got: null },
     );
   }
 
@@ -162,7 +170,7 @@ export function registerFixes(
   /** With what was newer gone, an earlier report may be the latest word again. */
   function reopenLast(itemId: string): Edit | undefined {
     const lost = lostReport(db, itemId);
-    return lost && reopen(lost.id, lost.since);
+    return lost ? edit('running_low', lost, OPEN) : undefined;
   }
 
   /** An arrival on another day may deal with a different report, or none. */
@@ -469,7 +477,8 @@ export function registerFixes(
         changed.add(heir);
       } else put(one);
     }
-    // Last, as an older report it let be open again would be in the way of it.
+    // Last, as an older report left open while it was gone would be in the way of it.
+    if (first.table === 'running_low') closeOlder(db, first.id);
     if (!put(first)) throw new Refusal('newer_since');
     for (const { id: heirId, edits: now } of changed) {
       db.prepare('UPDATE fix SET edits = ? WHERE id = ?').run(JSON.stringify(now), heirId);
@@ -573,7 +582,10 @@ export function registerFixes(
         putBack(fix.edits, later, household);
         if (fix.kind === 'dates') estimateArrival(fix.about, household.timeZone);
         const of = get('item_order', fix.about) ?? get('running_low', fix.about);
-        if (of) settle(db, String(of.item_id), household.timeZone);
+        if (of) {
+          settle(db, String(of.item_id), household.timeZone);
+          reopenLost(db, String(of.item_id));
+        }
       };
       return orRefused(reply, () => {
         transaction(db, undo);

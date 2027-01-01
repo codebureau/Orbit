@@ -111,13 +111,9 @@ export function registerOrders(
       )
       .run(lowId, person.id);
     if (changes > 0) return;
-    const low = db
-      .prepare(
-        `UPDATE running_low SET not_got = 1, unaware_got = NULL
-         WHERE id = ? AND got_by = ? AND undone_at IS NULL RETURNING item_id`,
-      )
-      .get(lowId, person.id);
-    if (low) reopenLost(db, String(low.item_id));
+    db.prepare(
+      'UPDATE running_low SET not_got = 1, unaware_got = NULL WHERE id = ? AND got_by = ?',
+    ).run(lowId, person.id);
   }
 
   /** Those reported by someone who didn't know `orderId` had been got. */
@@ -159,7 +155,10 @@ export function registerOrders(
     if (undone?.low_id) {
       reopen(String(undone.low_id), { id: String(undone.arrived_by) });
     }
-    if (undone) reopenUnaware(real);
+    if (undone) {
+      reopenUnaware(real);
+      reopenLost(db, String(done?.item_id));
+    }
     return undefined;
   }
 
@@ -779,6 +778,7 @@ export function registerOrders(
         if (undone.changes > 0) {
           if (order.low_id !== null) reopen(String(order.low_id), person);
           reopenUnaware(String(order.id));
+          reopenLost(db, String(order.item_id));
           db.prepare("DELETE FROM order_fact WHERE order_id = ? AND what = 'timing'").run(
             String(order.id),
           );

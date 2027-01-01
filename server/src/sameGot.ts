@@ -131,17 +131,29 @@ export function takeOver(db: Db, orderId: string): void {
  * The latest report, if what dealt with it didn't happen but more was known by then. With what was known
  * gone too, it is the latest word again.
  */
-export function lostReport(db: Db, itemId: string): { id: string; since: string } | undefined {
+export function lostReport(db: Db, itemId: string): string | undefined {
   const last = db
     .prepare(
-      `SELECT id, got_at, not_got FROM running_low WHERE item_id = ? AND undone_at IS NULL
+      `SELECT * FROM running_low WHERE item_id = ? AND undone_at IS NULL
        ORDER BY reported_at DESC, rowid DESC LIMIT 1`,
     )
     .get(itemId);
   if (last?.not_got !== 1) return undefined;
-  const [id, since] = [String(last.id), String(last.got_at)];
-  const nothing = `SELECT 1 FROM running_low WHERE id = ?2 AND ${NOTHING_SINCE}`;
-  return db.prepare(nothing).get(since, id) && { id, since };
+  const known = db
+    .prepare(
+      `SELECT 1 FROM supply_check WHERE item_id = ? AND undone_at IS NULL AND said_at > ?
+       UNION ALL SELECT 1 FROM item_order WHERE item_id = ? AND undone_at IS NULL
+         AND (low_id = ? OR arrived_at > ? AND (arrived_on IS NULL OR arrived_on >= ?))`,
+    )
+    .get(
+      itemId,
+      String(last.got_at),
+      itemId,
+      String(last.id),
+      String(last.reported_at),
+      String(last.noticed_on),
+    );
+  return known ? undefined : String(last.id);
 }
 
 /** Makes that one Running low again, if there is one. */
@@ -151,7 +163,17 @@ export function reopenLost(db: Db, itemId: string): void {
   db.prepare(
     `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL, not_got = 0, unaware_got = NULL
      WHERE id = ?`,
-  ).run(lost.id);
+  ).run(lost);
+}
+
+/** With a report put back, an older one is no longer the latest word. */
+export function closeOlder(db: Db, lowId: string): void {
+  db.prepare(
+    `UPDATE running_low SET got_at = back.reported_at, not_got = 1
+     FROM (SELECT item_id, reported_at FROM running_low WHERE id = ?) AS back
+     WHERE running_low.item_id = back.item_id AND got_at IS NULL AND undone_at IS NULL
+       AND running_low.reported_at < back.reported_at`,
+  ).run(lowId);
 }
 
 /** Reports dealt with by something whoever got it didn't know was reported. */
@@ -221,12 +243,18 @@ export function settle(db: Db, itemId: string, timeZone: string): void {
   const all = cameOf(db, itemId).sort((a, b) => a.at.localeCompare(b.at));
   const dayOf = (one: Came) => todayIn(timeZone, new Date(one.at));
   const linked = db.prepare('SELECT low_id, arrived_by FROM item_order WHERE id = ?');
-  for (const { id, got_at, got_by, not_got, reported_at, noticed_on } of db
+  const given = db.prepare('SELECT 1 FROM item_order WHERE low_id = ?');
+  for (const { id, got_at, got_by, not_got, unaware_got, reported_at, noticed_on } of db
     .prepare('SELECT * FROM running_low WHERE item_id = ? AND undone_at IS NULL')
     .all(itemId)) {
     const [lowId, said, on] = [String(id), String(reported_at), String(noticed_on)];
     const [first, ...others] = all.filter((one) => linked.get(one.id)?.low_id === lowId);
     if (!first) {
+      // What dealt with it was taken back while this was being corrected.
+      const gone = got_at !== null && not_got === 0 && unaware_got === null && given.get(lowId);
+      if (gone && !handOn(db, lowId)) {
+        db.prepare('UPDATE running_low SET not_got = 1 WHERE id = ?').run(lowId);
+      }
       if (got_at === null && !handOn(db, lowId)) {
         // What was got for a newer report was got since this one as well.
         const since = all.find(
