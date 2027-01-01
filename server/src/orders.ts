@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { ApiError, Person } from '../../shared/src/api.ts';
 import type { SaidOrder } from '../../shared/src/changes.ts';
-import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
-import { arrivalDay, dealsWith } from '../../shared/src/onItsWay.ts';
+import { isDate, todayIn } from '../../shared/src/dates.ts';
+import { arrivalDay, dealsWith, isSameGot } from '../../shared/src/onItsWay.ts';
 import { checkFact, MOST_PAST } from '../../shared/src/past.ts';
 import { arrivedAbout, isOneOff } from '../../shared/src/supply.ts';
 import { acting, body, type Seen, USE } from './auth.ts';
@@ -19,6 +19,7 @@ import {
 import { type Db, transaction } from './db.ts';
 import { FINISHED, wouldClash } from './finished.ts';
 import { isAddedTo, isJoint } from './own.ts';
+import { type Came, cameOf, correctedBy, handOn, sameGot, takeOver } from './sameGot.ts';
 
 // Every statement below names the Household, so an id from someone else's never matches.
 const HOUSE_ORDER = 'id = ? AND item_id IN (SELECT id FROM item WHERE household_id = ?)';
@@ -83,8 +84,9 @@ export function registerOrders(
       .prepare('SELECT 1 FROM item_order WHERE id = ?1 UNION SELECT 1 FROM same_as WHERE id = ?1')
       .get(given) !== undefined;
 
-  /** Ignored if it has been reported Running low again since. */
+  /** Ignored if it has been reported Running low again since, or got again. */
   const reopen = (lowId: string, person: Person) =>
+    handOn(db, lowId) ||
     db
       .prepare(
         `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL
@@ -112,6 +114,34 @@ export function registerOrders(
       reopen(String(undone.low_id), { ...person, id: String(undone.arrived_by) });
     }
     return undefined;
+  }
+
+  /**
+   * What someone means who says Got it of a report that was dealt with. `joined`: they had reported it
+   * themselves, and it was taken for one from someone else.
+   */
+  function doneWith(
+    low: Record<string, unknown>,
+    { joined, at, by }: { joined: boolean; at: Date; by: By },
+  ): Came | undefined {
+    const all = cameOf(db, String(low.item_id));
+    const own = db.prepare('SELECT low_id, arrived_by FROM item_order WHERE id = ?');
+    // A One-off is only done once.
+    const only = all.find(({ id: one }) => own.get(one)?.low_id === low.id);
+    const answers = db
+      .prepare(
+        'SELECT json_group_object(question, value) AS all_of FROM item_answer WHERE item_id = ?',
+      )
+      .get(String(low.item_id));
+    if (only && isOneOff({ kind: null, ...JSON.parse(String(answers?.all_of)) })) return only;
+    // While it was still Running low on their phone, they knew of nothing got since.
+    const news = all.filter((one) =>
+      joined
+        ? own.get(one.id)?.arrived_by !== by.person.id
+        : one.at > String(low.reported_at) &&
+          dealsWith(one.sure ? one.day : null, String(low.noticed_on)),
+    );
+    return sameGot(news, at, by.household.timeZone);
   }
 
   /** Marks an order as arrived, and with it the report it deals with. */
@@ -398,12 +428,19 @@ export function registerOrders(
   /**
    * Got something nobody had reported, so there is no report to close. It leaves alone an order
    * someone else has On its way. `since` and `orders` are the Supply the phone knew of: if some has
-   * been got after that, this is the same one. Never one the phone `knew`, whose date may have been
-   * corrected since.
+   * been got after that, within a day of this, it is the same one. Never one the phone `knew`, whose
+   * date may have been corrected since, unless that day is not the one it `knewOn`.
    */
   app.post<{
     Params: { itemId: string };
-    Body: { id: string; since: string; orders: number; knew?: string[]; ago: number };
+    Body: {
+      id: string;
+      since: string;
+      orders: number;
+      knew?: string[];
+      knewOn?: (string | null)[];
+      ago: number;
+    };
   }>(
     `${base}/items/:itemId/got`,
     {
@@ -416,6 +453,11 @@ export function registerOrders(
             since: { type: 'string' },
             orders: { type: 'integer' },
             knew: { type: 'array', items: id, maxItems: 2 * MOST_PAST },
+            knewOn: {
+              type: 'array',
+              items: { type: ['string', 'null'] },
+              maxItems: 2 * MOST_PAST,
+            },
             ago,
           },
         },
@@ -423,7 +465,7 @@ export function registerOrders(
     },
     (request, reply) => {
       const by = acting(request);
-      const { id: given, since, orders, knew = [], ago: seconds } = request.body;
+      const { id: given, since, orders, knew = [], knewOn = [], ago: seconds } = request.body;
       if (!isDate(since)) return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
       const at = before(seconds);
       const itemId = meaning(request, request.params.itemId);
@@ -461,16 +503,18 @@ export function registerOrders(
                   )
                   .get(itemId)?.at,
               );
-        const dayOf = (time: unknown) => todayIn(by.household.timeZone, new Date(String(time)));
-        const today = dayOf(at);
-        const known = JSON.stringify(knew.map((one) => meaning(request, one)));
-        const arrivals = db
-          .prepare(
-            `SELECT id, coalesce(arrived_on, arrived_about) AS day, arrived_at AS at FROM item_order
-             WHERE item_id = ? AND undone_at IS NULL AND arrived_at IS NOT NULL
-               AND id NOT IN (SELECT value FROM json_each(?))`,
-          )
-          .all(itemId, known);
+        const { timeZone } = by.household;
+        const dayOf = (time: string) => todayIn(timeZone, new Date(time));
+        const today = todayIn(timeZone, at);
+        const shown = new Map(knew.map((one, n) => [meaning(request, one), knewOn[n]]));
+        const corrected = correctedBy(db, by.household, at);
+        /** Nothing new to this Person, unless someone else has since moved it to about now. */
+        const knows = ({ id: one, day }: Came) => {
+          if (corrected.has(one)) return true;
+          const was = shown.get(one);
+          const near = (on: string) => isSameGot({ day: on, sure: true, saidOn: on }, today);
+          return shown.has(one) && !(was && isDate(was) && !near(was) && near(day));
+        };
         const reports = db
           .prepare(
             `SELECT id, got_at AS at FROM running_low
@@ -478,31 +522,22 @@ export function registerOrders(
                AND NOT EXISTS (SELECT 1 FROM item_order
                  WHERE low_id = running_low.id AND item_order.undone_at IS NULL)`,
           )
-          .all(itemId);
-        // The nearest to when this was got. There may have been others since.
-        const [nearest] = [
-          ...arrivals.map((one) => ({
-            id: String(one.id),
-            at: String(one.at),
-            day: String(one.day),
-            report: false,
-          })),
-          ...reports.map((one) => ({
-            id: String(one.id),
-            at: String(one.at),
-            day: dayOf(one.at),
-            report: true,
-          })),
-        ]
-          .filter(({ day, at: time }) => day > since || (day === since && time > checked))
+          .all(itemId)
           .map((one) => ({
-            ...one,
-            days: Math.abs(daysFrom(one.day, today)),
-            ms: Math.abs(at.getTime() - new Date(one.at).getTime()),
-          }))
-          .sort((a, b) => a.days - b.days || a.ms - b.ms);
+            id: String(one.id),
+            at: String(one.at),
+            day: dayOf(String(one.at)),
+            sure: true,
+            report: true,
+          }));
+        const news = [
+          ...cameOf(db, itemId)
+            .filter((one) => !knows(one))
+            .map((one) => ({ ...one, report: false })),
+          ...reports,
+        ].filter(({ day, at: time }) => day > since || (day === since && time > checked));
         // Whatever else was done was before it became a One-off.
-        const same = oneOff ? undefined : nearest;
+        const same = oneOff ? undefined : sameGot(news, at, timeZone);
         if (same && !same.report) {
           sameAs(given, by.household, same.id);
           return true;
@@ -511,15 +546,9 @@ export function registerOrders(
         db.prepare(
           `INSERT INTO item_order (id, item_id, ordered_on, ordered_at, ordered_by, arrived_at, got)
            VALUES (?, ?, ?, ?, ?, ?, 1)`,
-        ).run(
-          given,
-          itemId,
-          todayIn(by.household.timeZone, at),
-          at.toISOString(),
-          by.person.id,
-          at.toISOString(),
-        );
+        ).run(given, itemId, today, at.toISOString(), by.person.id, at.toISOString());
         arrive(given, 0, at, by);
+        takeOver(db, given);
         if (same) {
           // Both dealt with the same report, so together they count once, and either can be undone.
           db.prepare('UPDATE item_order SET low_id = ? WHERE id = ?').run(String(same.id), given);
@@ -552,13 +581,28 @@ export function registerOrders(
         if (!low) return false;
         if (seen(given)) return true;
         if (low.got_at !== null) {
-          // Someone else said so too. It was only got once. With no id it can't be told from a repeat.
-          const done =
-            said &&
-            db
-              .prepare('SELECT id FROM item_order WHERE low_id = ? AND undone_at IS NULL')
-              .get(String(low.id));
-          if (done) sameAs(given, household, String(done.id));
+          // With no id it can't be told from a repeat.
+          if (!said) return true;
+          const by = { person, household };
+          const same = doneWith(low, { joined: low.id !== request.params.lowId, at, by });
+          if (same) {
+            sameAs(given, household, same.id);
+            return true;
+          }
+          // Got by someone else too, but on another day.
+          db.prepare(
+            `INSERT INTO item_order (id, item_id, ordered_on, ordered_at, ordered_by, arrived_at, got)
+             VALUES (?, ?, ?, ?, ?, ?, 1)`,
+          ).run(
+            given,
+            String(low.item_id),
+            todayIn(household.timeZone, at),
+            at.toISOString(),
+            person.id,
+            at.toISOString(),
+          );
+          arrive(given, 0, at, by);
+          takeOver(db, given);
           return true;
         }
         const [itemId, day] = [String(low.item_id), todayIn(household.timeZone, at)];

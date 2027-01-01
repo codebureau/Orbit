@@ -53,6 +53,8 @@ built around that moment.
 - **Got it stays one tap,** whether or not it was reported first. Where it came from, then what it cost, are
   asked where its card was: each can be skipped, and leaving them alone is fine. Both can be said or changed
   later in What has happened.
+- **However late a Got it is sent, it counts once.** Said by two People a day apart or less, it is one. Further
+  apart it was got twice, and both are kept.
 - What arrived is asked about once, until the day after: did it come in time, had it run out, or was it
   too early? One at a time, never as a notification, and never for something bought there and then.
 - If Arrived isn't recorded a couple of days after it was expected, the Daily summary asks once. If

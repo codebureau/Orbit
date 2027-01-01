@@ -905,6 +905,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
         since: supply?.on ?? today,
         orders: supply?.orders ?? 0,
         knew: past.map(({ id }) => id),
+        knewOn: past.map(({ arrivedOn }) => arrivedOn),
       },
       {
         text,

@@ -350,6 +350,7 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
         since: change.since,
         orders: change.orders,
         knew: change.knew,
+        knewOn: change.knewOn,
         ago,
       });
     case 'undoGot':
