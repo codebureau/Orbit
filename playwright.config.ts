@@ -12,7 +12,7 @@ const PARTS = [
   // Timing clears everything away, so it goes first.
   ['timing', 'compact', 'notes', 'panels', 'one-offs', 'needed-by', 'pairs'],
   ['order-emails', 'types', 'find', 'topics', 'sort', 'emoji'],
-  ['storable', 'people', 'assigned', 'just-me', 'shared'],
+  ['storable', 'people'],
   [
     'notifications',
     'photos',
@@ -25,6 +25,8 @@ const PARTS = [
     'folding',
     'looking-back',
   ],
+  // Like people, each test has two phones and takes longer.
+  ['assigned', 'just-me', 'shared'],
 ];
 /** Not next to 8462, where a pull request is tried out. */
 const FIRST_PORT = Number(process.env.ORBIT_E2E_PORT ?? 8481);
@@ -37,6 +39,11 @@ const parts = PARTS.map((files, at) => ({
   signedIn: `test-results/${only ?? 'all'}/.signed-in-${at + 1}.json`,
 })).filter((_, at) => !only || at + 1 === Number(only));
 if (parts.length === 0) throw new Error(`There is no part ${only}`);
+/** How many CI runs, so that none is left out. */
+const inAll = process.env.ORBIT_E2E_PARTS;
+if (inAll && Number(inAll) !== PARTS.length) {
+  throw new Error(`There are ${PARTS.length} parts, and ci.yml runs ${inAll}`);
+}
 
 const files = readdirSync('e2e').filter((name) => name.endsWith('.spec.ts'));
 const inPart = PARTS.flat().map((name) => `${name}.spec.ts`);

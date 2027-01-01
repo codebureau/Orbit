@@ -33,7 +33,7 @@ jobs:
       # Everything that is wrong shows at once, rather than only the first.
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6] # Those in playwright.config.ts.
+        part: [1, 2, 3, 4, 5, 6, 7] # Those in playwright.config.ts.
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -46,6 +46,7 @@ jobs:
       - run: npx playwright test
         env:
           ORBIT_E2E_PART: ${{ matrix.part }}
+          ORBIT_E2E_PARTS: ${{ strategy.job-total }}
       # What each failed test did and saw. It is only ever the invented household.
       - if: failure()
         uses: actions/upload-artifact@v7
