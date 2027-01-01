@@ -41,7 +41,7 @@ What an Item or Routine is to do with, such as Pets or the Car, in the Household
 _Avoid_: Category, tag, group, label, area
 
 **Type**:
-What someone does about an Item or Routine: To buy, Service, Once or Repeats. It comes from what the thing is, and each has its own symbol.
+What someone does about an Item or Routine: To buy, Now and then, Once or Repeats. It comes from what the thing is, and each has its own symbol.
 _Avoid_: Category, class
 
 **Standing**:
@@ -81,7 +81,7 @@ The number under the bars on what is usually bought for an Item, so scanning a p
 _Avoid_: Code, SKU, product number
 
 **Service**:
-An Item that needs doing rather than buying, such as a window clean. It is Booked and Done instead of Ordered and Arrived.
+An Item that needs doing rather than buying, such as a window clean or renewing a library card. Shown as "Now and then". It is Done instead of Arrived, and Booked instead of Ordered if someone says it needs booking.
 _Avoid_: Job, task, appointment
 
 **One-off**:
@@ -89,7 +89,7 @@ A Service that needs doing only once, such as fixing the gate latch. It may have
 _Avoid_: Task, to-do, job, chore
 
 **Lead time**:
-How long an Item usually takes to arrive or be available once acted on: shipping time for a purchase, booking wait for a service.
+How long an Item usually takes to arrive or be available once acted on: shipping time for a purchase, booking wait for a service, which has none until someone says it needs booking.
 _Avoid_: Delivery time, shipping time
 
 **Needed by**:

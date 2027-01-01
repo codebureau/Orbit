@@ -1213,7 +1213,7 @@ a.way {
   justify-items: center;
   align-content: center;
   min-height: 3rem;
-  padding: 0.25rem 0.375rem;
+  padding: 0.25rem 0.15rem;
   border: 1.5px solid transparent;
   border-radius: 1rem;
   background: var(--chip);

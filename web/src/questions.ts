@@ -13,9 +13,9 @@ export const LEAD = [
 ];
 
 /** The same question about something that needs doing. */
-export const AHEAD_LABEL = 'How far ahead do you need to book?';
+export const AHEAD_LABEL = 'Does it need booking ahead?';
 export const AHEAD = [
-  { value: 0, label: 'I do it myself' },
+  { value: 0, label: 'No' },
   { value: 3, label: 'A few days' },
   { value: 7, label: 'A week' },
   { value: 14, label: 'Two weeks' },

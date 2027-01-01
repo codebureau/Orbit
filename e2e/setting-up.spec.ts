@@ -145,6 +145,42 @@ test('something that needs doing is booked for a day, then done', async ({ page 
   await expect(sheet(page).getByRole('status')).toContainText('It is due about');
 });
 
+test('something due now and then is just done, unless someone says it needs booking', async ({
+  page,
+}, info) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await sheet(page).getByLabel('Something to keep track of').fill('Library card');
+  await sheet(page).getByRole('button', { name: 'Add' }).click();
+  await pick(page, 'Something to do now and then');
+  await pick(page, 'A year');
+  const due = await page.evaluate(() =>
+    new Date(Date.now() + 3 * 86_400_000).toLocaleDateString('en-CA'),
+  );
+  await sheet(page).getByLabel('When is it next due?').fill(due);
+  await pick(page, 'Save');
+  await expect(sheet(page).getByText('Does it need booking ahead?')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('asked.png'), animations: 'disabled' });
+  await pick(page, 'Close');
+
+  const library = card(page, 'Library card');
+  const button = (name: string) => library.getByRole('button', { name: `${name}: Library card` });
+  await expect(library).toContainText('Now and then');
+  await expect(library).not.toContainText(/service|book it/i);
+  await expect(button('Done')).toHaveClass('primary');
+  await expect(button('Booked')).toHaveClass('chip');
+  await page.waitForTimeout(450); // Any sooner may be the second half of a double tap.
+  await library.screenshot({ path: info.outputPath('unsaid.png'), animations: 'disabled' });
+  await library.getByRole('button', { name: 'No', exact: true }).click();
+  await expect(button('Booked')).toHaveCount(0);
+  await library.screenshot({ path: info.outputPath('said.png'), animations: 'disabled' });
+  await page.waitForTimeout(450);
+  await button('Done').click();
+  await expect(page.getByText('Done: Library card')).toBeVisible();
+  await expect(page.getByText('Who was Library card with?')).toBeVisible();
+  await page.waitForLoadState('networkidle');
+});
+
 test('a long name fits the sheet, in large text too', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('/');

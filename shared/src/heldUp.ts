@@ -27,7 +27,7 @@ export const stillMatters = (
 
 /** "order", "buy", "book" or "do". */
 export const verb = ({ kind, leadDays }: Pick<Item, 'kind' | 'leadDays'>) =>
-  kind === 'service' ? (leadDays === 0 ? 'do' : 'book') : leadDays === 0 ? 'buy' : 'order';
+  kind === 'service' ? (leadDays ? 'book' : 'do') : leadDays === 0 ? 'buy' : 'order';
 
 /** What it is called on the card, and asked. */
 export const heldUpWords = (item: Pick<Item, 'kind' | 'leadDays'>) => ({

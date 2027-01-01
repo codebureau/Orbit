@@ -8,7 +8,7 @@ export type Type = (typeof TYPES)[number];
 
 export const TYPE_NAMES: Record<Type, string> = {
   buy: 'To buy',
-  service: 'Service',
+  service: 'Now and then',
   once: 'Once',
   repeats: 'Repeats',
 };

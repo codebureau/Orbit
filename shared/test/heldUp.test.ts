@@ -133,7 +133,9 @@ test('a Service can be held up, and a One-off can’t', () => {
     'book from Tue 10 Mar',
     'Nobody is free. Due about Friday, so it may be about a week late.',
   ]);
-  expect(says({ ...service, leadDays: 0 })[0]).toBe('do it from Tue 10 Mar');
+  for (const leadDays of [0, null]) {
+    expect(says({ ...service, leadDays })[0]).toBe('do it from Tue 10 Mar');
+  }
   expect(says({ ...service, oneOff: 1, by: '2026-03-06' })[0]).not.toContain('from');
 });
 

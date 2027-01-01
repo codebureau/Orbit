@@ -401,8 +401,9 @@ export function NeedingCard({
   const mayChange = useMayChange(item);
   const { open } = common;
   const mayAdd = useMayChange();
-  const local = item.leadDays === 0;
   const service = item.kind === 'service';
+  // Nobody has said it needs booking, so it isn't taken to.
+  const local = item.leadDays === 0 || (service && item.leadDays === null);
   const counts = !service && Boolean(item.uses?.length);
   const [ordered, gotIt] = service ? ['Booked', 'Done'] : ['Ordered', 'Got it'];
   const shop = shopFor(item);
@@ -510,13 +511,13 @@ export function NeedingCard({
       ? [
           {
             id: 'lead',
-            fact: service ? 'Usually booked ahead' : 'Usually takes',
+            fact: service ? 'Booked ahead' : 'Usually takes',
             known:
               item.leadDays === null
                 ? undefined
                 : local
                   ? service
-                    ? 'You do it yourself'
+                    ? 'Not needed'
                     : 'You buy it locally'
                   : sentence(duration(item.leadDays)),
             ask: (done: (next?: string) => void) => (
@@ -542,7 +543,7 @@ export function NeedingCard({
   const order = (
     <button
       // With no hurry, nothing is solid.
-      className={isHeldUp ? 'chip' : 'primary'}
+      className={isHeldUp || local ? 'chip' : 'primary'}
       type="button"
       aria-label={`${ordered}: ${item.name}`}
       onClick={onOrdered}
@@ -589,7 +590,8 @@ export function NeedingCard({
           {unsaid && !open && <Choices {...lead} chosen={item.leadDays} onChoose={onLead} />}
           {shop && (
             <WayOut to={shop.link} hint={shop.name === shop.site ? undefined : shop.site}>
-              {service ? 'Book with' : local ? 'Buy from' : 'Order from'} {shop.name}
+              {service ? (local ? 'Go to' : 'Book with') : local ? 'Buy from' : 'Order from'}{' '}
+              {shop.name}
             </WayOut>
           )}
         </>
@@ -608,10 +610,11 @@ export function NeedingCard({
       }
       hint={
         !before &&
-        `${service ? 'Who it is with' : 'Where it is from'} and what it cost are asked once you say ${ordered}.`
+        `${service ? 'Who it is with' : 'Where it is from'} and what it cost are asked once you say ${local ? gotIt : ordered}.`
       }
       main={local ? got : order}
-      actions={!local && got}
+      // It may still turn out to need booking.
+      actions={local ? item.leadDays === null && order : got}
     />
   );
 }
@@ -799,7 +802,7 @@ export function OneOffCard({
                         item.leadDays === null
                           ? undefined
                           : item.leadDays === 0
-                            ? 'You do it yourself'
+                            ? 'Not needed'
                             : sentence(duration(item.leadDays)),
                       ask: (done: () => void) => (
                         <Choices

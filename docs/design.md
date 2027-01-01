@@ -134,7 +134,7 @@ faintly, so it is clear there is more to see. What Orbit has just done, with Und
 | Arrow down | More of this, here. It turns over once open |
 | Arrow right | Goes somewhere else |
 | Trolley | Something to buy |
-| Person | A Service, which someone comes or goes to do |
+| Calendar page | A Service, which needs doing now and then |
 | 1 | A One-off, done once |
 | Turning arrow | A Routine, which repeats |
 
