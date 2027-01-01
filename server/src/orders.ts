@@ -26,6 +26,7 @@ import {
   handOn,
   type Knew,
   knownTo,
+  reopenLost,
   sameGot,
   takeOver,
   unawareOf,
@@ -100,15 +101,24 @@ export function registerOrders(
       .prepare('SELECT 1 FROM item_order WHERE id = ?1 UNION SELECT 1 FROM same_as WHERE id = ?1')
       .get(given) !== undefined;
 
-  /** Ignored if it has been reported Running low again since, or got again. */
-  const reopen = (lowId: string, person: Pick<Person, 'id'>) =>
-    handOn(db, lowId) ||
-    db
+  /** If it has been reported Running low again since, only that it was got is taken back. */
+  function reopen(lowId: string, person: Pick<Person, 'id'>): void {
+    if (handOn(db, lowId)) return;
+    const { changes } = db
       .prepare(
         `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL, unaware_got = NULL
          WHERE id = ? AND got_by = ? AND ${NOT_REPORTED_SINCE}`,
       )
       .run(lowId, person.id);
+    if (changes > 0) return;
+    const low = db
+      .prepare(
+        `UPDATE running_low SET not_got = 1, unaware_got = NULL
+         WHERE id = ? AND got_by = ? AND undone_at IS NULL RETURNING item_id`,
+      )
+      .get(lowId, person.id);
+    if (low) reopenLost(db, String(low.item_id));
+  }
 
   /** Those reported by someone who didn't know `orderId` had been got. */
   const reopenUnaware = (orderId: string, by?: string) => {

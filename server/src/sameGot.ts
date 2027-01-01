@@ -4,6 +4,12 @@ import type { Seen } from './auth.ts';
 import { orJustAfter } from './changes.ts';
 import type { Db } from './db.ts';
 
+/** Nothing newer says how much there was, so a report can still be the latest word. */
+export const NOTHING_SINCE = `NOT EXISTS (SELECT 1 FROM supply_check
+    WHERE item_id = running_low.item_id AND undone_at IS NULL AND said_at > ?1)
+  AND NOT EXISTS (SELECT 1 FROM item_order
+    WHERE item_id = running_low.item_id AND undone_at IS NULL AND arrived_at > ?1)`;
+
 // Two People can both say Got it, and one may be sent long after it was said. Which are the same one?
 
 export interface Came {
@@ -121,6 +127,33 @@ export function takeOver(db: Db, orderId: string): void {
   link(db, String(low.id), own);
 }
 
+/**
+ * The latest report, if what dealt with it didn't happen but more was known by then. With what was known
+ * gone too, it is the latest word again.
+ */
+export function lostReport(db: Db, itemId: string): { id: string; since: string } | undefined {
+  const last = db
+    .prepare(
+      `SELECT id, got_at, not_got FROM running_low WHERE item_id = ? AND undone_at IS NULL
+       ORDER BY reported_at DESC, rowid DESC LIMIT 1`,
+    )
+    .get(itemId);
+  if (last?.not_got !== 1) return undefined;
+  const [id, since] = [String(last.id), String(last.got_at)];
+  const nothing = `SELECT 1 FROM running_low WHERE id = ?2 AND ${NOTHING_SINCE}`;
+  return db.prepare(nothing).get(since, id) && { id, since };
+}
+
+/** Makes that one Running low again, if there is one. */
+export function reopenLost(db: Db, itemId: string): void {
+  const lost = lostReport(db, itemId);
+  if (!lost) return;
+  db.prepare(
+    `UPDATE OR IGNORE running_low SET got_at = NULL, got_by = NULL, not_got = 0, unaware_got = NULL
+     WHERE id = ?`,
+  ).run(lost.id);
+}
+
 /** Reports dealt with by something whoever got it didn't know was reported. */
 export const unawareOf = (db: Db, orderId: string): Record<string, unknown>[] =>
   db
@@ -188,15 +221,24 @@ export function settle(db: Db, itemId: string, timeZone: string): void {
   const all = cameOf(db, itemId).sort((a, b) => a.at.localeCompare(b.at));
   const dayOf = (one: Came) => todayIn(timeZone, new Date(one.at));
   const linked = db.prepare('SELECT low_id, arrived_by FROM item_order WHERE id = ?');
-  for (const { id, got_at, got_by, not_got } of db
-    .prepare(
-      'SELECT id, got_at, got_by, not_got FROM running_low WHERE item_id = ? AND undone_at IS NULL',
-    )
+  for (const { id, got_at, got_by, not_got, reported_at, noticed_on } of db
+    .prepare('SELECT * FROM running_low WHERE item_id = ? AND undone_at IS NULL')
     .all(itemId)) {
-    const lowId = String(id);
+    const [lowId, said, on] = [String(id), String(reported_at), String(noticed_on)];
     const [first, ...others] = all.filter((one) => linked.get(one.id)?.low_id === lowId);
     if (!first) {
-      if (got_at === null) handOn(db, lowId);
+      if (got_at === null && !handOn(db, lowId)) {
+        // What was got for a newer report was got since this one as well.
+        const since = all.find(
+          ({ at, day, sure }) => at > said && dealsWith(sure ? day : null, on),
+        );
+        if (since) {
+          db.prepare('UPDATE running_low SET got_at = ?, not_got = 1 WHERE id = ?').run(
+            since.at,
+            lowId,
+          );
+        }
+      }
       continue;
     }
     // Whoever got it since may be down as having dealt with it.
