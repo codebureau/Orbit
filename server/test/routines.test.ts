@@ -236,6 +236,10 @@ test('the phone works out the same as the server', async () => {
     ifNone: true,
     ago: 0,
   });
+  await both({ kind: 'emoji', value: '♻️' }, 'PUT', `/routines/${bins}/emoji`, {
+    value: '♻️',
+    ago: 0,
+  });
   later(11);
   const doneId = randomUUID();
   await both({ kind: 'done', doneId, on: '2026-03-12' }, 'POST', `/routines/${bins}/done`, {
@@ -291,6 +295,20 @@ test('what it is to do with is kept, even as nothing in particular, and a late o
   await send('PUT', `/routines/${bins}/note`, { value: 'Lids shut', ago: 0 }, sam);
   await topic('Home');
   expect(await after('GET', '/items')).toMatchObject({ note: 'Lids shut', topic: 'Home' });
+});
+
+test('an emoji can be given, changed and taken away, and a late one doesn’t replace it', async () => {
+  const emoji = (value: unknown, ago = 0) => send('PUT', `/routines/${bins}/emoji`, { value, ago });
+  const now = async () => (await emoji('🚗', 60)).json().routines[0].emoji;
+  expect((await after('GET', '/items')).emoji).toBeUndefined();
+  await emoji(' 🗑 ');
+  expect(await now()).toBe('🗑️');
+  for (const wrong of ['Bin', '🗑️♻️', '', 5]) {
+    expect((await emoji(wrong)).statusCode, String(wrong)).toBe(400);
+  }
+  later(1);
+  await emoji(null);
+  expect(await now()).toBeUndefined();
 });
 
 test('one occurrence can be moved or swapped, and a late change doesn’t replace a newer one', async () => {

@@ -1,5 +1,6 @@
 import type { Everything, Item } from './api.ts';
 import type { Portion } from './counting.ts';
+import { sameThing } from './emoji.ts';
 import { sameName } from './names.ts';
 import type { Routine } from './routines.ts';
 
@@ -49,7 +50,12 @@ export function named<T extends Pick<Item, 'name' | 'justMe'>>(
   name: string,
   justMe = false,
 ): T | undefined {
-  const those = things.filter((one) => sameName(one.name, name));
+  const exact = things.filter((one) => sameName(one.name, name));
+  const near = things.filter((one) => sameThing(one.name, name));
+  // "Treatment" could be either of two told apart by their emoji, so it is neither.
+  const [first, ...others] = near;
+  const clear = others.every((one) => first && sameThing(one.name, first.name));
+  const those = exact.length > 0 ? exact : clear ? near : [];
   return those.find((one) => Boolean(one.justMe) === justMe) ?? (justMe ? undefined : those[0]);
 }
 
@@ -61,7 +67,7 @@ export const toldApart = ({ name, justMe }: Pick<Item, 'name' | 'justMe'>): stri
 export const clashes = (
   one: Pick<Item, 'name' | 'justMe'>,
   other: Pick<Item, 'name' | 'justMe'>,
-): boolean => sameName(one.name, other.name) && seenTogether(one, other);
+): boolean => sameThing(one.name, other.name) && seenTogether(one, other);
 
 /** The same, for one brought back. There may be two of a name if someone sees only one of them. */
 export const clashesAgain = (one: Item | Routine, back: Item | Routine): boolean => {
@@ -89,7 +95,7 @@ export function likelyFor(
   }
   return routines.find(
     (routine) =>
-      sameName(routine.name, item.name) &&
+      sameThing(routine.name, item.name) &&
       seenTogether(routine, item) &&
       comesRound(routine) &&
       !now(routine).some(({ itemId }) => kept.some(({ id }) => id === itemId)),

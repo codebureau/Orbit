@@ -270,6 +270,34 @@ test('undoing a rename never leaves two Items with one name', async () => {
   expect(new Set(names).size).toBe(names.length);
 });
 
+test('a name is the same one with an emoji or without, and one can be taken out of it', async () => {
+  const names = async () =>
+    (await send('GET', '/items')).items.map((one: Item) => `${one.emoji ?? '-'} ${one.name}`);
+  const add = (name: string) => send('POST', '/tracked', { id: randomUUID(), name, ago: 0 });
+  const emoji = (value: unknown, ago = 0) =>
+    send('PUT', `/items/${litter}/answers/emoji`, { value, ago });
+  await add('🐈 cat litter');
+  expect(await names()).toEqual(['- Cat litter']);
+  await put(litter, { kind: 'rename', name: '🐈 Cat litter' });
+  await add('Cat litter');
+  expect(await names()).toEqual(['- 🐈 Cat litter']);
+
+  await put(litter, { kind: 'rename', name: 'Cat litter' });
+  await emoji('🐈');
+  expect(await names()).toEqual(['🐈 Cat litter']);
+  on('2026-02-03');
+  await emoji(null);
+  await emoji('🐾', DAY / 2);
+  expect(await names()).toEqual(['- Cat litter']);
+
+  // Told apart only by it, so neither can lose it.
+  const [cat, dog] = [randomUUID(), randomUUID()];
+  await send('POST', '/tracked', { id: cat, name: '🐈 Treatment', ago: 0 });
+  await send('POST', '/tracked', { id: dog, name: '🐕 Treatment', ago: 0 });
+  expect(await names()).toHaveLength(3);
+  await put(dog, { kind: 'rename', name: 'Treatment' }, { status: 400 });
+});
+
 test('a late Bring it back doesn’t undo a newer removal', async () => {
   const { id } = await treatment();
   on('2026-02-03');

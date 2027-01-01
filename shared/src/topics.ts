@@ -1,5 +1,5 @@
 import type { Everything, Item } from './api.ts';
-import { cleanName, sameName } from './names.ts';
+import { cleanName, sameName, wordsOf } from './names.ts';
 import { onlyFor, usedBy } from './pairs.ts';
 import type { Routine } from './routines.ts';
 import { sentence } from './runningLow.ts';
@@ -64,19 +64,6 @@ const COMMON: Record<string, string> = {
   Bathroom: 'bathroom soap shampoo conditioner toothpaste toothbrush razor deodorant shower toilet',
   Home: 'home house window boiler bulb smoke gutter bin battery chimney heating radiator carpet vacuum laundry detergent roof drain',
 };
-
-/** Its words, without the s that makes one several. */
-const wordsOf = (name: string) =>
-  cleanName(name)
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word.length > 2)
-    .map((word) =>
-      word
-        .replace(/ies$/, 'y')
-        .replace(/(?<=ch|sh|ss|x)es$/, '')
-        .replace(/(?<!s)s$/, ''),
-    );
 
 const suppliersOf = (thing: Thing) =>
   isRoutine(thing)

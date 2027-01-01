@@ -324,6 +324,7 @@ test('how much is left of what everyone sees stays the same when what used it is
     ago: 0,
   });
   await ok('PUT', `/routines/${filling}/note`, sam, { value: 'Lantern on the porch', ago: 0 });
+  await ok('PUT', `/routines/${filling}/emoji`, sam, { value: '🏮', ago: 0 });
   await ok('POST', `/items/${tea}/count`, alex, { id: uuid(), halves: 20, ago: 0 });
   for (const on of ['2026-03-03', '2026-03-04']) {
     days(1);
@@ -348,6 +349,7 @@ test('how much is left of what everyone sees stays the same when what used it is
   expect(await left()).toBe(14);
   expect(names(await everything())).toEqual(['Tea']);
   expect(wholeDatabase()).not.toContain('Lantern');
+  expect(wholeDatabase()).not.toContain('🏮');
   expect(db.prepare('SELECT * FROM routine_turn').all()).toEqual([]);
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 });

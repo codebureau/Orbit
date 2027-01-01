@@ -201,6 +201,7 @@ function sendRoutineChange(send: Sending, change: RoutineChange, ago: number) {
       return send('PUT', `${routine}/cut-off`, { value: change.value, ago });
     case 'note':
     case 'topic':
+    case 'emoji':
     case 'assigned':
       return send('PUT', `${routine}/${change.kind}`, {
         value: change.value,

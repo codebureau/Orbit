@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ApiError } from '../../shared/src/api.ts';
 import type { Fix } from '../../shared/src/changes.ts';
 import { type DateOnly, isDate, todayIn } from '../../shared/src/dates.ts';
+import { sameThing } from '../../shared/src/emoji.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { dealsWith } from '../../shared/src/onItsWay.ts';
 import { arrivedAbout } from '../../shared/src/supply.ts';
@@ -124,7 +125,7 @@ export function registerFixes(
       .some(
         (other) =>
           other.id !== except &&
-          sameName(String(other.name), name) &&
+          sameThing(String(other.name), name) &&
           (other.only_for !== null || sees(String(other.id))),
       );
   };

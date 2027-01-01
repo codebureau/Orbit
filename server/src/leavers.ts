@@ -158,8 +158,8 @@ function forgetWords(db: Db, routineId: string, now: Date): void {
     db.prepare(`UPDATE ${table} SET name = NULL WHERE routine_id = ?`).run(routineId);
   }
   db.prepare(
-    `UPDATE routine SET name = '', note = NULL, topic = NULL, assigned = NULL, cut_off = NULL,
-       remind_days_before = NULL, remind_at = NULL, tell_days_before = NULL, tell_at = NULL,
+    `UPDATE routine SET name = '', note = NULL, topic = NULL, emoji = NULL, assigned = NULL,
+       cut_off = NULL, remind_days_before = NULL, remind_at = NULL, tell_days_before = NULL, tell_at = NULL,
        removed_at = coalesce(removed_at, ?) WHERE id = ?`,
   ).run(now.toISOString(), routineId);
 }

@@ -9,6 +9,7 @@ import { standing } from '../../shared/src/supply.ts';
 import { topicOf } from '../../shared/src/topics.ts';
 import { typeOf } from '../../shared/src/types.ts';
 import { type Compactness, CompactSwitch } from './Compact.tsx';
+import { Emoji } from './Emoji.tsx';
 import { useMayChange } from './mayChange.ts';
 import { Sheet } from './Sheet.tsx';
 import { Sort } from './Sort.tsx';
@@ -87,7 +88,10 @@ export function ItemsSheet({
       type="button"
       onClick={() => onPick(item)}
     >
-      <strong>{item.name}</strong>
+      <strong>
+        <Emoji of={item.emoji} />
+        {item.name}
+      </strong>
       <Cue type={typeOf(item)} whose={whose(item)} />
       <span className="stands">{sentence(standing(item, clock.today))}</span>
       {because.get(item.id) && <span className="because">{because.get(item.id)}</span>}
@@ -132,7 +136,10 @@ export function ItemsSheet({
               type="button"
               onClick={() => onPickRoutine(routine)}
             >
-              <strong>{routine.name}</strong>
+              <strong>
+                <Emoji of={routine.emoji} />
+                {routine.name}
+              </strong>
               <Cue type="repeats" whose={whose(routine)} />
               <span className="stands">{sentence(routineStanding(routine, clock))}</span>
               {because.get(routine.id) && (

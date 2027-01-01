@@ -3,6 +3,7 @@ import { ANYONE } from './assigned.ts';
 import { readBarcode } from './barcodes.ts';
 import { MOST_HOLDS } from './counting.ts';
 import { isDate } from './dates.ts';
+import { checkEmoji } from './emoji.ts';
 import { cleanName } from './names.ts';
 import { checkNote } from './notes.ts';
 import { checkTopic } from './topics.ts';
@@ -27,6 +28,7 @@ export type Answers = Required<
     | 'note'
     | 'barcode'
     | 'topic'
+    | 'emoji'
     | 'assigned'
     | 'assignedOnce'
     | 'othersToo'
@@ -50,6 +52,7 @@ const QUESTIONS = [
   'note',
   'barcode',
   'topic',
+  'emoji',
   'assigned',
   'assignedOnce',
   'othersToo',
@@ -111,6 +114,7 @@ export function checkAnswer(question: string, value: unknown): string | number |
   if (question === 'barcode') return readBarcode(value);
   if (question === 'note') return checkNote(value);
   if (question === 'topic') return checkTopic(value);
+  if (question === 'emoji') return checkEmoji(value);
   if (question === 'assigned') return checkAssigned(value);
   if (question === 'assignedOnce') return value === ANYONE ? value : checkAssigned(value);
   if (question === 'othersToo') return value === 'no' ? value : undefined;

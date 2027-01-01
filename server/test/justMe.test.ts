@@ -553,6 +553,14 @@ test('it counts that someone else did the same, just after', async () => {
   }
 });
 
+test('an emoji someone else gave it counts until it is taken away', async () => {
+  const bins = await routine('Bins');
+  await ok('PUT', `/routines/${bins}/emoji`, sam, { value: '♻️', ago: 0 });
+  expect((await justMe('routines', bins)).json()).toEqual({ error: 'others_too' });
+  await ok('PUT', `/routines/${bins}/emoji`, sam, { value: null, ago: 0 });
+  expect((await justMe('routines', bins)).statusCode).toBe(200);
+});
+
 test('what someone else took back doesn’t count', async () => {
   const bins = await routine('Bins');
   for (const value of ['By the gate', null]) {

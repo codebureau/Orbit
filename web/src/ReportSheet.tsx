@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import { toldApart } from '../../shared/src/pairs.ts';
+import { Emoji } from './Emoji.tsx';
 import { useMayChange } from './mayChange.ts';
 import { Sheet } from './Sheet.tsx';
 import { Way } from './Way.tsx';
@@ -27,6 +28,7 @@ export function ReportSheet({ items, onPick, onName, onScan, onClose }: ReportPr
         <div className="row">
           {items.map((item) => (
             <button key={item.id} className="chip" type="button" onClick={() => onPick(item)}>
+              <Emoji of={item.emoji} />
               {toldApart(item)}
             </button>
           ))}

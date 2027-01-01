@@ -149,6 +149,16 @@ built around that moment.
 - Only a small copy is kept, without where it was taken (ADR-0009). The original stays on the phone.
 - Replacing or taking one away can be undone. It is never put in a notification.
 
+### Emoji
+
+- An Item or a Routine can have one Emoji, chosen where it is set up and never asked for. Orbit never adds one itself.
+- A few that fit the words of its name are offered, from a list inside Orbit. Any other can be typed.
+- It is kept apart from the name, so finding, order emails and reminders use plain words.
+- It shows before the name on cards and in lists, but not in Orbit, where there is no room, nor in a
+  notification. Screen readers skip it.
+- One typed in a name still works: the name means the same with it or without. Orbit offers to keep it apart.
+  Two names that differ only in their emoji are two different things.
+
 ### Barcodes
 
 - Scanning a packet says which Item it is: from Running low it is reported, and from Add it opens.

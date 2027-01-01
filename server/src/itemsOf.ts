@@ -149,6 +149,7 @@ export function itemsOf(
         note,
         barcode,
         topic,
+        emoji,
         assigned,
         othersToo,
       } = JSON.parse(String(row.answers));
@@ -196,6 +197,7 @@ export function itemsOf(
         ...(barcode && { barcode }),
         // Said to be nothing in particular is something someone said.
         ...(typeof topic === 'string' && { topic }),
+        ...(emoji && { emoji }),
         ...(assigned && { assigned }),
         ...(row.once !== null && { assignedOnce: String(row.once) }),
         ...(othersToo && { othersToo }),

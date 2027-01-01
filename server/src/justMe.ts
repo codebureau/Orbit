@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ApiError } from '../../shared/src/api.ts';
 import { canBeJustMe } from '../../shared/src/assigned.ts';
+import { sameThing } from '../../shared/src/emoji.ts';
 import { sameName } from '../../shared/src/names.ts';
 import { linked } from '../../shared/src/pairs.ts';
 import { checkTopic, TOPIC_LENGTH } from '../../shared/src/topics.ts';
@@ -30,7 +31,7 @@ const twoOf = (
     .all(householdId, id, onlyFor)
     .some(
       (other) =>
-        sameName(String(other.name), name) &&
+        sameThing(String(other.name), name) &&
         (onlyFor !== null ||
           (sees(String(other.id)) && sameSight(db, householdId, [id, String(other.id)], now))),
     );

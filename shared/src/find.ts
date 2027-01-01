@@ -1,4 +1,5 @@
 import type { Item } from './api.ts';
+import { bareEmoji, plainName } from './emoji.ts';
 import { fromWords } from './past.ts';
 import type { Routine } from './routines.ts';
 import { sentence } from './runningLow.ts';
@@ -44,8 +45,11 @@ export function found(
   words: string,
   topic?: string,
 ): { because?: string } | undefined {
-  const wanted = plain(words).split(/\s+/).filter(Boolean);
-  const name = plain(thing.name);
+  // An emoji finds what has it, but what hasn't is still found by the rest.
+  const typed = plain(bareEmoji(words)).split(/\s+/).filter(Boolean);
+  const spoken = plain(plainName(words)).split(/\s+/).filter(Boolean);
+  const name = plain(bareEmoji(`${thing.emoji ?? ''} ${thing.name}`));
+  const wanted = typed.every((word) => name.includes(word)) ? typed : spoken;
   const missing = wanted.filter((word) => !name.includes(word));
   if (missing.length === 0) return {};
   const lines = kept(thing, topic).map((line) => line.trim());

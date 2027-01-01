@@ -15,6 +15,7 @@ import { isOneOff, oneOffBy, plan, runsOutOn, soonDays } from '../../shared/src/
 import { Choices } from './Choices.tsx';
 import { type Counting, countSteps, unitStep } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
+import { emojiStep } from './Emoji.tsx';
 import { useMayChange } from './mayChange.ts';
 import { noteStep } from './Note.tsx';
 import { ByAsk } from './OneOff.tsx';
@@ -57,6 +58,7 @@ interface Props {
   item: Item;
   all: Everything;
   onTopic: (topic: string) => void;
+  onEmoji: (emoji: string | null, name?: string) => string | undefined;
   person: Person;
   onAssign: (said: Assigning) => void;
   onJustMe: (value: boolean) => void;
@@ -88,6 +90,7 @@ export function ItemSheet({
   item,
   all,
   onTopic,
+  onEmoji,
   person,
   onAssign,
   onJustMe,
@@ -142,6 +145,14 @@ export function ItemSheet({
             onTopic(topic);
           },
         });
+        const emoji = emojiStep({
+          thing: item,
+          onEmoji: (value, name) => {
+            const problem = onEmoji(value, name);
+            if (!problem) answered();
+            return problem;
+          },
+        });
         const barcode = barcodeStep({
           barcode: item.barcode,
           onBarcode: (value) => {
@@ -172,7 +183,7 @@ export function ItemSheet({
           groups: [
             {
               title: 'About it',
-              steps: [...these('kind'), ...(known ? [topic] : []), note, picture],
+              steps: [...these('kind'), ...(known ? [topic] : []), emoji, note, picture],
             },
             {
               title: service ? 'When it needs doing' : 'How long it lasts',

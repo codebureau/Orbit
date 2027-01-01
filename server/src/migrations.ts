@@ -565,4 +565,10 @@ export const migrations: readonly string[] = [
   ALTER TABLE running_low ADD COLUMN some_left_at TEXT;
   UPDATE running_low SET some_left_at = lasts_set_at WHERE needed_on IS NULL;
   `,
+  // 35: one emoji for a Routine. An Item's is one of its answers.
+  `
+  ALTER TABLE routine ADD COLUMN emoji TEXT;
+  ALTER TABLE routine ADD COLUMN emoji_set_at TEXT;
+  ALTER TABLE routine ADD COLUMN emoji_set_by TEXT REFERENCES person (id);
+  `,
 ];
