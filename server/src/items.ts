@@ -378,7 +378,7 @@ export function registerItems(
   );
 
   /**
-   * Undoes a report, unless someone else has reported the same thing: theirs stands. If it also
+   * Undoes a report, once everyone who reported the same thing has undone it. If it also
    * added the Item, and nobody has reported, ordered or set it up since, that goes too. Someone who
    * can't change things can take back only their own, and the Item stays.
    */
@@ -388,20 +388,30 @@ export function registerItems(
     (request, reply) => {
       const { person, household } = acting(request);
       const at = now().toISOString();
-      const own = [request.params.lowId, household.id];
+      const own = [meaning(request, request.params.lowId), household.id];
       const found = transaction(db, () => {
-        const mine = withdraw(request.params.lowId, household);
+        const joined = withdraw(request.params.lowId, household);
         const shared = db
           .prepare('SELECT 1 FROM same_as WHERE real_id = ? AND household_id = ? AND withdrawn = 0')
           .get(...own);
-        if (mine || shared) return true;
         const low = db.prepare(`SELECT * FROM running_low WHERE ${OWN_LOW}`).get(...own);
-        if (low && !household.canChange && low.reported_by !== person.id) return 'cannot_change';
+        if (shared && !joined) {
+          db.prepare(
+            `UPDATE running_low SET given_up = 1 WHERE ${OWN_LOW} AND reported_by = ?`,
+          ).run(...own, person.id);
+        }
+        if (shared || (joined && low?.given_up !== 1)) return true;
+        if (low && !joined && !household.canChange && low.reported_by !== person.id)
+          return 'cannot_change';
         // Someone has dealt with it since, and that stands. Unless they knew nothing of it.
         const unaware = low !== undefined && low.unaware_got !== null;
         const dealtWith = low && !unaware && low.got_by !== null && low.got_by !== person.id;
-        const added = low && !household.canChange && isAddedTo(db, person.id, 'low', low);
-        if (low?.undone_at === null && (dealtWith || added)) return 'added_since';
+        // Of one they joined, what its reporter said goes with it.
+        const added =
+          low &&
+          !household.canChange &&
+          [person.id, String(low.reported_by)].every((by) => isAddedTo(db, by, 'low', low));
+        if (low?.undone_at === null && (dealtWith || added)) return joined || 'added_since';
         const row = db
           .prepare(
             `UPDATE running_low

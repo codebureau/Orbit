@@ -1092,3 +1092,88 @@ test('an older report can’t be put back over one made since', async () => {
   expect(reply.json()).toEqual({ error: 'newer_since' });
   expect((await item()).low).toMatchObject({ noticedOn: '2026-02-05' });
 });
+
+// Reported by two People, before either phone had heard from the other.
+
+const lets = (canChange: boolean) =>
+  db
+    .prepare("UPDATE household_person SET can_change = ? WHERE person_id = 'sam'")
+    .run(canChange ? 1 : 0);
+
+test.each([
+  ['the first', true, true],
+  ['the other', false, true],
+  ['the first, and the other can only use things', true, false],
+  ['the other, who can only use things', false, false],
+])('one report by two stays until both undo it, begun by %s', async (_, firstBegins, canChange) => {
+  lets(canChange);
+  const mine = await low();
+  const theirs = await low(sam);
+  const takeBack = [() => undoLow(mine), () => undoLow(theirs, sam)];
+  const [begin, end] = firstBegins ? takeBack : takeBack.reverse();
+  await begin?.();
+  // Sent again, it is still only theirs.
+  await begin?.();
+  expect((await item()).low).not.toBeNull();
+  await end?.();
+  expect((await item()).low).toBeNull();
+  // Reported again since, neither being sent again takes that back.
+  await low();
+  await begin?.();
+  await end?.();
+  expect((await item()).low).not.toBeNull();
+});
+
+test('undone by the one who made it, then reported by them again, it takes them both once more', async () => {
+  const mine = await low();
+  const theirs = await low(sam);
+  await undoLow(mine);
+  const again = await low();
+  await undoLow(theirs, sam);
+  expect((await item()).low).not.toBeNull();
+  await undoLow(again);
+  expect((await item()).low).toBeNull();
+});
+
+test('a report both undo stays if one of them got it meanwhile', async () => {
+  const mine = await low();
+  const theirs = await low(sam);
+  await undoLow(mine);
+  await gotLow(mine);
+  await undoLow(theirs, sam);
+  expect(db.prepare('SELECT undone_at FROM running_low').get()?.undone_at).toBeNull();
+  expect(await days()).toEqual(['2026-02-02']);
+});
+
+test('or if someone else said how long it will last, to one who can only use things', async () => {
+  lets(false);
+  db.exec("INSERT INTO person VALUES ('kim', 'Kim', '2026-02-02')");
+  const mine = await low();
+  const theirs = await low(sam);
+  db.prepare("UPDATE running_low SET lasts_set_by = 'kim'").run();
+  await undoLow(mine);
+  await undoLow(theirs, sam);
+  expect((await item()).low).not.toBeNull();
+});
+
+test('with a report both undid gone, an older one is the latest word again', async () => {
+  on('2026-02-03');
+  const first = await gotLow(await low());
+  on('2026-02-05');
+  const mine = await low();
+  const theirs = await low(sam);
+  await notSo(first);
+  await undoLow(mine);
+  await undoLow(theirs, sam);
+  expect((await item()).low).toMatchObject({ noticedOn: '2026-02-03' });
+});
+
+test('but not if they said so themselves', async () => {
+  lets(false);
+  const mine = await low();
+  const theirs = await low(sam);
+  await send('PUT', `/running-low/${theirs}/lasts`, { days: 3, ago: 0 }, sam);
+  await undoLow(mine);
+  await undoLow(theirs, sam);
+  expect((await item()).low).toBeNull();
+});

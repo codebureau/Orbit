@@ -577,4 +577,8 @@ export const migrations: readonly string[] = [
   ALTER TABLE item_order ADD COLUMN said_of TEXT REFERENCES running_low (id);
   ALTER TABLE running_low ADD COLUMN unaware_got TEXT;
   `,
+  // 37: the reporter has taken a report back, but someone who reported it too has not
+  `
+  ALTER TABLE running_low ADD COLUMN given_up INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

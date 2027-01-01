@@ -274,9 +274,15 @@ test('nothing is told of your own, even if someone else did it too', async () =>
 test('what is someone else’s job is theirs, unless you said it was low or were nudged', async () => {
   const [tea, soap, foil] = [await lowBySam('Tea'), await tracked('Soap'), await low('Foil')];
   await ok('POST', `/items/${soap}/running-low`, alex, { id: uuid(), ago: 0 });
-  for (const id of [tea, soap, foil]) await assignItem(id, ids.sam, sam);
+  // Both said so, and then Alex took it back.
+  const [wax, lowId] = [await tracked('Wax'), uuid()];
+  await ok('POST', `/items/${wax}/running-low`, alex, { id: lowId, ago: 0 });
+  await ok('POST', `/items/${wax}/running-low`, sam, { id: uuid(), ago: 0 });
+  await ok('DELETE', `/running-low/${lowId}`, alex);
+  for (const id of [tea, soap, foil, wax]) await assignItem(id, ids.sam, sam);
   await at('2026-03-02', '09:00');
   await got(tea);
+  await got(wax);
   await got(soap);
   expect(await by('2026-03-02', '09:01', 5)).toEqual(['alex: Sam got Soap']);
   // Reported by nobody, but its last day was told to everyone.
