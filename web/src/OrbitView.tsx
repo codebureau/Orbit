@@ -1,5 +1,6 @@
 import type { Item } from '../../shared/src/api.ts';
 import type { Clock } from '../../shared/src/dates.ts';
+import { plainName } from '../../shared/src/emoji.ts';
 import { type Planet, RINGS, type Ring, SKY, type Thing } from '../../shared/src/orbit.ts';
 import { howPressing } from '../../shared/src/pressing.ts';
 import { type Routine, routineStanding } from '../../shared/src/routines.ts';
@@ -80,7 +81,8 @@ export function OrbitView({ planets, clock, picked, whose, onPick }: Props) {
                 />
               ))}
             </i>
-            <span>{name}</span>
+            {/* Too small for an emoji as well, and its symbol is already there. */}
+            <span>{plainName(name)}</span>
             {who && <span className="by">{who}</span>}
           </button>
         );

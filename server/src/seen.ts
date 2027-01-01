@@ -105,6 +105,7 @@ export function usedByOthers(db: Db, householdId: string, personId: string): Set
            OR (cut_off IS NOT NULL AND ${by('cut_off_set_by')})
            OR (note IS NOT NULL AND ${by('note_set_by')})
            OR (topic IS NOT NULL AND ${by('topic_set_by')})
+           OR (emoji IS NOT NULL AND ${by('emoji_set_by')})
            OR (assigned IS NOT NULL AND ${by('assigned_set_by')})
            OR (tell_at IS NOT NULL AND ${by('tell_set_by')})
          UNION SELECT routine_id FROM routine_part WHERE ${by('set_by', 'ended_by')}

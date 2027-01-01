@@ -99,6 +99,7 @@ export function routinesOf(
       cutOff: row.cut_off === null ? null : String(row.cut_off),
       ...(row.note !== null && { note: String(row.note) }),
       ...(row.topic !== null && { topic: String(row.topic) }),
+      ...(row.emoji !== null && { emoji: String(row.emoji) }),
       ...(row.assigned !== null && { assigned: String(row.assigned) }),
       ...turnsOf(row.id),
       ...(row.only_for !== null && { justMe: true as const }),

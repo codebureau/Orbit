@@ -11,3 +11,16 @@ export function cleanName(name: string): string {
 export function sameName(a: string, b: string): boolean {
   return cleanName(a).toLowerCase() === cleanName(b).toLowerCase();
 }
+
+/** Its words, without the s that makes one several. */
+export const wordsOf = (name: string) =>
+  cleanName(name)
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length > 2)
+    .map((word) =>
+      word
+        .replace(/ies$/, 'y')
+        .replace(/(?<=ch|sh|ss|x)es$/, '')
+        .replace(/(?<!s)s$/, ''),
+    );

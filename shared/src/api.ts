@@ -170,6 +170,8 @@ export interface Item {
   note?: string | null;
   /** What it is to do with, such as Pets. '' if someone said nothing in particular; missing until someone says. */
   topic?: string | null;
+  /** One emoji to pick it out by, shown before its name. Missing if it has none. */
+  emoji?: string | null;
   /** The id of the Person it is Assigned to. Missing if that is nobody. */
   assigned?: string | null;
   /** The same, just until it is next got: '' if that is anyone. Missing if it is as usual. */

@@ -117,6 +117,10 @@ export const PAGES: Page[] = [
         for: changes,
         say: 'A Topic is what something is to do with, such as Pets. Tap the pencil, open *About it*, and choose one or type your own. You can then see just that Topic.',
       },
+      {
+        for: changes,
+        say: 'To pick something out more easily, give it an emoji. It is in *About it* too, with a few that fit, or *Another* to type your own. Everyone who sees it sees the same one.',
+      },
     ],
   },
   {

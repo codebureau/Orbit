@@ -11,7 +11,7 @@ const PARTS = [
   ['routines', 'portions', 'history', 'corrections'],
   // Timing clears everything away, so it goes first.
   ['timing', 'compact', 'notes', 'panels', 'one-offs', 'needed-by', 'pairs'],
-  ['order-emails', 'types', 'find', 'topics', 'sort'],
+  ['order-emails', 'types', 'find', 'topics', 'sort', 'emoji'],
   ['storable', 'people', 'assigned', 'just-me', 'shared'],
   [
     'notifications',

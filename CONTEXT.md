@@ -72,6 +72,10 @@ _Avoid_: Dense, list view, advanced
 A small picture of an Item, to recognise it by. An Item has at most one, and Orbit never reads anything from it.
 _Avoid_: Image, attachment, picture
 
+**Emoji**:
+One small picture character someone chose for an Item or a Routine, shown before its name to pick it out by. It is kept apart from the name, and is not the symbol that says its type.
+_Avoid_: Icon, symbol, avatar
+
 **Barcode**:
 The number under the bars on what is usually bought for an Item, so scanning a packet says which Item it is. An Item has at most one.
 _Avoid_: Code, SKU, product number

@@ -5,6 +5,7 @@ import { isShared, justOnce, sayTurn, someoneElse, usuallyFor } from '../../shar
 import type { Change, SaidOrder } from '../../shared/src/changes.ts';
 import { inUse } from '../../shared/src/counting.ts';
 import { clockIn, dayName } from '../../shared/src/dates.ts';
+import { sameThing } from '../../shared/src/emoji.ts';
 import { verb } from '../../shared/src/heldUp.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
@@ -453,7 +454,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     settled && !items?.some((item) => item.low?.id === reported?.lowId) ? reported : undefined;
 
   const tooLate = (name: string) =>
-    items?.some((item) => item.low && sameName(item.name, name))
+    items?.some((item) => item.low && sameThing(item.name, name))
       ? `${name} was already running low`
       : `${name} has already been dealt with`;
 
@@ -1199,6 +1200,20 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     setPlace(undefined);
   }
 
+  /** Answers with what is wrong with the name without it, if it is to be taken out of there. */
+  function sayEmoji(
+    thing: Item | Routine,
+    others: (Item | Routine)[],
+    value: string | null,
+    name?: string,
+  ) {
+    const problem = name && rename(thing, others, name);
+    if (problem) return problem;
+    if ('parts' in thing) store.do({ kind: 'emoji', routineId: thing.id, value });
+    else store.do({ kind: 'answer', itemId: thing.id, question: 'emoji', value });
+    return undefined;
+  }
+
   /** Of both halves of a pair, so none is left saying something else if they are parted later. */
   function sayTopic(thing: Item | Routine, topic: string | null) {
     for (const one of sharing(thing, all)) {
@@ -1489,6 +1504,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           item={shown}
           all={all}
           onTopic={(topic) => sayTopic(shown, topic)}
+          onEmoji={(emoji, name) => sayEmoji(shown, items ?? [], emoji, name)}
           person={person}
           onAssign={(said) => sayWho(shown, said)}
           onJustMe={(value) => store.do(seesOf(shown, value))}
@@ -1513,7 +1529,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
               insteadOf: shown.id,
               ...(justMe && { justMe }),
             });
-            for (const kind of ['note', 'topic', 'assigned'] as const) {
+            for (const kind of ['note', 'topic', 'emoji', 'assigned'] as const) {
               const value = shown[kind];
               // Nothing in particular was said too.
               if (typeof value === 'string') store.do({ kind, routineId, value, ifNone: true });
@@ -1567,6 +1583,10 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           onTopic={(topic) => {
             keepRoutine(shownRoutine);
             sayTopic(shownRoutine, topic);
+          }}
+          onEmoji={(emoji, name) => {
+            keepRoutine(shownRoutine);
+            return sayEmoji(shownRoutine, routines, emoji, name);
           }}
           person={person}
           onAssign={(said) => {

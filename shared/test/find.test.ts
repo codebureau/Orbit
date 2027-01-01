@@ -100,3 +100,14 @@ test('a long line is cut to the part that has it, between words', () => {
   const address = `https://example.com/${'a'.repeat(90)}skylight`;
   expect(found(item('Clean', { note: address }), 'skylight')).toEqual({ because: '… skylight' });
 });
+
+test('an emoji finds what has it, and never stops its name from being found', () => {
+  const kept = item('Cat litter', { emoji: '🐈' });
+  const typed = item('♻️ Bins');
+  expect(found(kept, '🐈')).toEqual({});
+  expect(found(kept, '🐈 litter')).toEqual({});
+  expect(found(item('Cat litter'), '🐈 litter')).toEqual({});
+  expect(found(item('Cat litter'), '🐈')).toBeUndefined();
+  expect(found(typed, '♻')).toEqual({});
+  expect(found(typed, 'bins')).toEqual({});
+});

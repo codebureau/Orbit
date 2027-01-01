@@ -24,6 +24,7 @@ import { type Asked, Asks } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
 import { CountAsk } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
+import { Emoji } from './Emoji.tsx';
 import { Glyph } from './Glyph.tsx';
 import { heldUpAsks, type OnHeldUp } from './HeldUp.tsx';
 import { InTurn } from './InTurn.tsx';
@@ -44,6 +45,8 @@ export type ComingItem = Item & { order: NonNullable<Item['order']>; waiting: Wa
 interface CardProps {
   type: Type;
   name: string;
+  /** Shown before its name. */
+  emoji?: string | null;
   headline: string;
   detail: string;
   /** What to show of its note. */
@@ -78,13 +81,14 @@ function Top({
   mayChange,
   type,
   name,
+  emoji,
   photo,
   whose,
   pressing,
   children,
   onEdit,
   onFold,
-}: Pick<CardProps, 'type' | 'name' | 'photo' | 'whose' | 'pressing' | 'onEdit'> & {
+}: Pick<CardProps, 'type' | 'name' | 'emoji' | 'photo' | 'whose' | 'pressing' | 'onEdit'> & {
   mayChange: boolean;
   children: ReactNode;
   /** Makes it a line again. */
@@ -100,7 +104,10 @@ function Top({
       </div>
       <div className="named">
         <div className="what">
-          <h3>{children}</h3>
+          <h3>
+            <Emoji of={emoji} />
+            {children}
+          </h3>
           <Cue type={type} whose={whose} marked />
         </div>
         {mayChange && (
@@ -133,13 +140,14 @@ function Top({
 function Line({
   type,
   name,
+  emoji,
   headline,
   whose,
   pressing,
   unsent,
   acts,
   onFold,
-}: Pick<CardProps, 'type' | 'name' | 'headline' | 'whose' | 'pressing' | 'unsent'> & {
+}: Pick<CardProps, 'type' | 'name' | 'emoji' | 'headline' | 'whose' | 'pressing' | 'unsent'> & {
   /** Its button says there is more to do, and leaves no room for an arrow. */
   acts: boolean;
   onFold: () => void;
@@ -158,6 +166,7 @@ function Line({
           <Glyph of={type} />
         </span>
         <span className="says">
+          <Emoji of={emoji} />
           {name}
           {stands && <span className="unseen">: </span>}
           {stands && (
@@ -214,6 +223,7 @@ function Card({
   const {
     type,
     name,
+    emoji,
     headline,
     detail,
     note,
@@ -265,7 +275,7 @@ function Card({
         aria-label={name}
         style={{ viewTransitionName: `item-${id}` }}
       >
-        <Line {...{ type, name, headline, whose, pressing, unsent, acts }} onFold={fold} />
+        <Line {...{ type, name, emoji, headline, whose, pressing, unsent, acts }} onFold={fold} />
         {acts && main}
         {last}
       </section>
@@ -282,6 +292,7 @@ function Card({
         mayChange={mayChange}
         type={type}
         name={name}
+        emoji={emoji}
         photo={photo}
         whose={whose}
         pressing={pressing}
@@ -555,6 +566,7 @@ export function NeedingCard({
       id={item.id}
       type={typeOf(item)}
       name={item.name}
+      emoji={item.emoji}
       headline={item.advice.headline}
       detail={[
         item.advice.detail,
@@ -748,6 +760,7 @@ export function OneOffCard({
       id={item.id}
       type={typeOf(item)}
       name={item.name}
+      emoji={item.emoji}
       headline={advice?.headline ?? (plain ? '' : standing(item, today))}
       detail={advice?.detail ?? ''}
       note={item.note}
@@ -946,6 +959,7 @@ export function ComingCard({
       id={item.id}
       type={typeOf(item)}
       name={item.name}
+      emoji={item.emoji}
       {...item.waiting}
       // Something bought is only waited for. A service still has to happen.
       note={service ? item.note : null}
@@ -1036,6 +1050,7 @@ export function RoutineCard({
       id={routine.id}
       type="repeats"
       name={routine.name}
+      emoji={routine.emoji}
       note={routine.note}
       noted={Boolean(routine.note)}
       setUp
@@ -1079,6 +1094,7 @@ export function RestingRoutineCard({
         mayChange={useMayChange(routine)}
         type="repeats"
         name={routine.name}
+        emoji={routine.emoji}
         whose={whose}
         onEdit={onEdit}
       >
@@ -1104,6 +1120,7 @@ export function RestingCard({ item, today, photo, whose, onReport, onEdit }: Res
         mayChange={useMayChange(item)}
         type={typeOf(item)}
         name={item.name}
+        emoji={item.emoji}
         photo={photo}
         whose={whose}
         onEdit={onEdit}

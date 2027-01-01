@@ -1,4 +1,4 @@
-import { sameName } from '../../shared/src/names.ts';
+import { sameThing } from '../../shared/src/emoji.ts';
 import type { Db } from './db.ts';
 import type { Home } from './seen.ts';
 import { sameSight, sightOf } from './sight.ts';
@@ -44,7 +44,7 @@ export function backToTwo(
     .all(householdId, id)
     .some(
       (other) =>
-        sameName(String(other.name), String(called)) &&
+        sameThing(String(other.name), String(called)) &&
         (other.only_for !== null ||
           (sees(String(other.id)) && sameSight(db, householdId, [id, String(other.id)], now))),
     );

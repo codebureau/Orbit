@@ -54,6 +54,8 @@ The switch between Cards and Orbit is the one exception: a small solid mark show
 - The likely next action is first.
 - **The pencil opens everything about it.** It is on every card, in both views, in the same corner.
 - A Photo sits small beside the name, and only where it helps to recognise the thing.
+- An Emoji goes just before the name, in cards and lists. Its symbol keeps its place and colour, as they say
+  what type it is and how much it needs someone. In Orbit there is only the symbol.
 - Something with no hurry has no solid button: only light ones, at the end of the screen.
 - **Change opens a few quick answers in place:** what is likely to be different this time, and the Note.
 - **Everything that can be said has a line,** in the same order every time: see below.

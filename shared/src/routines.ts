@@ -45,6 +45,8 @@ export interface Routine {
   note?: string | null;
   /** What it is to do with, as for an Item. */
   topic?: string | null;
+  /** One emoji to pick it out by, as for an Item. */
+  emoji?: string | null;
   /** The id of the Person it is Assigned to, as for an Item. */
   assigned?: string | null;
   /** The times it is someone else's, or anyone's (''), by the day the pattern says. */

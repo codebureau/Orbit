@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import type { Everything, Item, Person } from '../../shared/src/api.ts';
 import { amount, type Portion } from '../../shared/src/counting.ts';
 import { type Clock, dayName } from '../../shared/src/dates.ts';
-import { sameName } from '../../shared/src/names.ts';
+import { sameThing } from '../../shared/src/emoji.ts';
 import { seenTogether } from '../../shared/src/pairs.ts';
 import {
   dueNow,
@@ -25,6 +25,7 @@ import { sentence } from '../../shared/src/runningLow.ts';
 import { Choices } from './Choices.tsx';
 import { type Counting, countSteps, PortionAsk, unitStep, WordAsk } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
+import { emojiStep } from './Emoji.tsx';
 import { useMayChange } from './mayChange.ts';
 import { noteStep } from './Note.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
@@ -68,6 +69,7 @@ interface Props {
   clock: Clock;
   all: Everything;
   onTopic: (topic: string) => void;
+  onEmoji: (emoji: string | null, name?: string) => string | undefined;
   person: Person;
   onAssign: (said: Assigning) => void;
   onJustMe: (value: boolean) => void;
@@ -123,6 +125,7 @@ export function RoutineSheet({
   clock,
   all,
   onTopic,
+  onEmoji,
   person,
   onAssign,
   onJustMe,
@@ -170,12 +173,20 @@ export function RoutineSheet({
           person,
           onShare,
         });
+        const emoji = emojiStep({
+          thing: routine,
+          onEmoji: (value, name) => {
+            const problem = onEmoji(value, name);
+            if (!problem) answered();
+            return problem;
+          },
+        });
         const when = 'When it comes round';
         if (!routine.parts.some(({ until }) => !until)) {
           return {
             ask: steps,
             groups: [
-              { title: 'About it', steps: [note] },
+              { title: 'About it', steps: [emoji, note] },
               { title: when, steps },
             ],
           };
@@ -218,7 +229,7 @@ export function RoutineSheet({
           // What it uses is asked before when to be reminded, so that it isn't missed.
           ask: [...parts, ...uses, ...reminds, ...rest.filter(({ id }) => id === 'cutOff'), topic],
           groups: [
-            { title: 'About it', steps: [topic, note] },
+            { title: 'About it', steps: [topic, emoji, note] },
             { title: when, steps: rest },
             { title: 'What it uses', steps: uses },
             ...whoGroup(
@@ -409,7 +420,7 @@ function usingSteps(props: Using): Step[] {
       // Said from this half, so the other isn't asked either.
       for (const one of items) {
         const its = all.some((portion) => portion.itemId === one.id);
-        if (one.kind !== 'service' && (its || sameName(one.name, routine.name))) {
+        if (one.kind !== 'service' && (its || sameThing(one.name, routine.name))) {
           onItem(one.id, { kind: 'answer', question: 'regular', value: 'no' });
         }
       }
@@ -563,7 +574,7 @@ function UsesAsk({
         <WordAsk
           label="What is it?"
           hint="Such as “cat tablets”. It can have the same name."
-          chosen={items.some((item) => sameName(item.name, name)) ? undefined : name}
+          chosen={items.some((item) => sameThing(item.name, name)) ? undefined : name}
           most={60}
           action="Next"
           onChoose={(given) => {

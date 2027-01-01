@@ -4,6 +4,7 @@ import type { ApiError, Household } from '../../shared/src/api.ts';
 import { ANYONE } from '../../shared/src/assigned.ts';
 import { changesFrom, MOST_PORTION_HALVES } from '../../shared/src/counting.ts';
 import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
+import { checkEmoji } from '../../shared/src/emoji.ts';
 import { cleanName, sameName } from '../../shared/src/names.ts';
 import { checkNote } from '../../shared/src/notes.ts';
 import { named } from '../../shared/src/pairs.ts';
@@ -389,6 +390,7 @@ export function registerRoutines(
   for (const [what, check] of [
     ['note', checkNote],
     ['topic', checkTopic],
+    ['emoji', checkEmoji],
     ['assigned', checkAssigned],
   ] as const) {
     app.put<{

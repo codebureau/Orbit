@@ -60,7 +60,7 @@ export type RoutineChange = Kept & {
     | { kind: 'remind'; remind: Remind }
     | { kind: 'cutOff'; value: string }
     /** Null takes it away. `ifNone`: only if it has none, as it may turn out to be someone else's. */
-    | { kind: 'note' | 'topic' | 'assigned'; value: string | null; ifNone?: true }
+    | { kind: 'note' | 'topic' | 'emoji' | 'assigned'; value: string | null; ifNone?: true }
     /** Whose it is just this once, by the day the pattern says: '' for anyone. Null: as usual. */
     | { kind: 'turn'; on: DateOnly; value: string | null }
     /** Null for never. */
@@ -371,6 +371,7 @@ function applyToRoutines(all: Routine[], change: RoutineChange, timeZone: string
       return edit(() => ({ cutOff: change.value }));
     case 'note':
     case 'topic':
+    case 'emoji':
     case 'assigned':
       return edit(({ [change.kind]: known }) => ({
         [change.kind]: change.ifNone && (known ?? null) !== null ? known : change.value,
