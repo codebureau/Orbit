@@ -34,7 +34,7 @@ type Service = Pick<Item, 'id' | 'name'> & Partial<Pick<Item, 'low' | 'past'>>;
 
 /** What a day it is due comes straight after, once any amounts are taken out. */
 const DUE =
-  /\b(?:(?:payment |balance |amount |now )?(?:due|payable|owing)(?: date| for (?:payment|renewal)| to end)?|(?:pay|renew(?:ed)?|payment|(?:payment must|to) be (?:received|paid|made))(?: (?:it|this|your \w+(?: \w+)?|in full|now|online|of))?(?= (?:by|before|no later than)\b)|(?:renewal|expiry|expiration)(?: date)?|(?:will )?(?:automatically |auto-?)?(?:renews?|expires?)|expiring|(?:policy|cover|membership) ends)(?![\p{L}\p{N}])/giu;
+  /\b(?:(?:payment |balance |amount |now )?(?:due|payable|owing)(?: date| for (?:payment|renewal)| to end)?|(?:pay|renew(?:ed)?|payment|(?:payment must|to) be (?:received|paid|made))(?: (?:it|this|your \w+(?: \w+)?|in full|now|online|of))?(?= (?:by|before|no later than)\b)|(?:renewal|expiry|expiration)(?: date)?|(?:will )?(?:automatically |auto-?)?(?:renews?|expires?)(?: automatically)?|expiring|(?:policy|cover|membership) ends)(?![\p{L}\p{N}])/giu;
 /**
  * What is paid for or renewed. A day counts only when it is said of one of these: an advert, a parcel and a
  * visit can all be due or expire, in more words than could ever be listed.
@@ -50,10 +50,10 @@ const NOT_DUE =
   /\b(?:refund\w*|returns?|cancel\w*|previous(?:ly)?|original(?:ly)?|was|were|quote|last|no(?! later than)|unable|failed|if|not|link|password|paid)\b|\bfrom\W*$/i;
 /** Something to use up or take advantage of, rather than to deal with. Often a line before the day is. */
 const PERK =
-  /\b(?:offers?|sale|deals?|discounts?|vouchers?|coupons?|codes?|gift|rewards?|points|promo\w*|trial|switch|free|bonus|stamps|loyalty|half price|early ?bird|save|off|credit of|(?:store|account) credit|(?:credit |debit |gift )?card (?:ending|number))\b|%/i;
+  /\b(?:offers?|sale|deals?|discounts?|vouchers?|coupons?|codes?|gift|rewards?|points|promo\w*|trial|switch|free|bonus|complimentary|cashback|competition|stamps|loyalty|half price|early ?bird|save|off|credit of|(?:store|account) credit|(?:credit |debit |gift )?card (?:ending|number))\b|%/i;
 /** Nothing is left to do, or the day it gives is no longer so. */
 const SETTLED =
-  /\b(?:has been|was|all|already|now|been) (?:paid|extended|waived|settled|moved|changed)\b|\bpaid (?:in full|up)\b|\bstatus:? paid\b|\bi(?:(?:’|')ve)? paid\b|\bis (?:now )?overdue\b|\bnothing (?:is |to )?(?:due|pay|owing)\b|\b(?:won(?:’|')t|will not|does not|doesn(?:’|')t) (?:\w+ )?renew\b|\bin credit\b|\bpayment (?:was |has been )?(?:successful|confirmed|complete)\b|\breceipt\b|\bthank(?:s| you) for (?:your payment|paying)\b/i;
+  /\b(?:has been|was|all|already|now|been) (?:paid|extended|waived|settled|moved|changed)\b|\bpaid (?:in full|up)\b|\bstatus:? paid\b|\bi(?:(?:’|')ve)? paid\b|\bis (?:now )?overdue\b|\bnothing (?:is |to )?(?:due|pay|owing)\b|\b(?:won(?:’|')t|will not|does not|doesn(?:’|')t) (?:\w+ )?renew\b|\bin credit\b|\bpayment (?:was |has been )?(?:successful|confirmed|complete|confirmation)\b|\bdirect debit successful\b|\bwent through\b|\bgot your payment\b|\breceipt\b|\bthank(?:s| you) for (?:your payment|paying)\b/i;
 const NOTHING_LEFT = /\bbalance\b[^\d]*\b0(?:\.00)?$/i;
 /** The same, unless it is what was paid of the bill before, which the next one often says. */
 const RECEIVED = /\bpayments? received\b|\breceived \p{Sc}[\d.,]+|\p{Sc}[\d.,]+ received\b/iu;
@@ -120,9 +120,15 @@ function dayDue(every: string[], known: Pick<Known, 'today' | 'timeZone'>): Date
     const from = words.search(DUE);
     if (from < 0) return words;
     const perk = [line, every[at - 1] ?? ''].some((one) => PERK.test(one));
-    // "Expires: 14 March" on a line of its own is about what the email is.
-    const said = OWED.test(words) || /^due date\b/i.test(words) || (from <= LEAD_IN && opening);
-    return said && !perk ? words : '';
+    // "Due: 14 March" on a line of its own is about what the email is, or the amount above it. "Expires" can
+    // be of anything.
+    const bill = opening || OWED.test(every[at - 1] ?? '');
+    const label = from <= LEAD_IN && bill && !/^\W*expir(?:es?|ing)\b/i.test(words);
+    const said = words
+      .split(/(?<=[.!?])\s+/)
+      .filter((one) => one.search(DUE) >= 0)
+      .every((one) => OWED.test(/^it\b/i.test(one) ? words : one) || /^due date\b/i.test(one));
+    return (said || label) && !perk ? words : '';
   });
   // Pasted from a table, which day goes with which heading can't be told.
   const days = lines.map((line) => {

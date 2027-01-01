@@ -52,6 +52,11 @@ test.each([
   ['Your policy expires at 11:59pm on 14 March 2026'],
   ['Pay your renewal before 14 March'],
   ['Due date: 14 March 2026\nYour policy expires on 14 March 2026'],
+  ['REGO RENEWAL NOTICE\nPlate: ABC123\nExpiry date: 14 March 2026'],
+  [
+    'Hello Alex\nFor 14 Sample Road\nYour usage was lower\nAmount due: $211.90\nDue by: 14 March 2026',
+  ],
+  ['Your subscription renews automatically on 14 March 2026'],
 ])('the day it is due: %s', (text) => {
   expect(read(text)?.dueOn).toBe('2026-03-14');
 });
@@ -86,6 +91,10 @@ test.each([
   ['a sign-in', 'This request expires 14 March 2026'],
   ['a visit', 'Your technician is due on 14 March 2026 from 8am.'],
   ['an item', 'Your item is due 14 March 2026'],
+  ['a visit to pay for', 'Your plumber is due 14 March 2026. Payment on the day by card.'],
+  ['credits', 'You have credits on your class pass. Credits expire 14 March 2026.'],
+  ['an upgrade', 'Upgrade your plan for two months on the house.\nExpires 14 March 2026'],
+  ['a payment confirmed', 'Payment confirmation\nInvoice 88213, due 14 March 2026'],
   ['a receipt', 'Receipt\nPremium $482.00\nPayment due date 14 March 2026'],
   ['a payment received', 'Payment received $94.00\nDue date: 14 March 2026'],
   [

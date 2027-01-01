@@ -224,6 +224,17 @@ test('what someone said before an undo, but sent after it, stands', async () => 
   expect((await now())?.low).toMatchObject({ neededOn: '2026-03-25', says: { price: 24000 } });
 });
 
+test('an undo sent late leaves the same day set again since', async () => {
+  const start = clock.getTime();
+  await lasts({ on: '2026-03-20', says });
+  clock = new Date(start + 20 * 60_000);
+  await lasts({ on: '2026-03-20', says: { price: 24000 } });
+  clock = new Date(start + 30 * 60_000);
+  const undoing = { was: '2026-03-20', ago: 25 * 60 };
+  await send('DELETE', `/running-low/${lowId}/lasts`, undoing);
+  expect((await now())?.low).toMatchObject({ neededOn: '2026-03-20', says: { price: 24000 } });
+});
+
 test('undo does nothing to another day, or to one already dealt with', async () => {
   await lasts({ on: '2026-03-14', says });
   await lasts({ on: '2026-03-20' });
