@@ -165,6 +165,7 @@ test('every id sent to an address is known to be of something new, or already th
     'DELETE /fixes/:fixId': ['fixId'],
     'POST /items/:itemId/held-up': ['lowId'],
     'POST /items/:itemId/got': ['knew'],
+    'PUT /running-low/:lowId/got-it': ['knew'],
     'POST /routines': ['insteadOf'],
     'PUT /items/:itemId/photo': ['was'],
     'PUT /routines/:routineId/once/:on': ['parts'],

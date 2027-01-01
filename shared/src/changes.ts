@@ -103,7 +103,14 @@ export type ItemChange = Kept & { itemId: string } & (
     /** `was`: what had been said before. */
     | { kind: 'undoHeldUp'; heldId: string; was?: Item['heldUp'] }
     /** `orderId`: the order it is kept as, which arrived at once. Phones before v0.14 didn't say. */
-    | { kind: 'gotIt'; lowId: string; orderId?: string }
+    /** `knew` and `knewOn` are as for `got`. */
+    | {
+        kind: 'gotIt';
+        lowId: string;
+        orderId?: string;
+        knew?: string[];
+        knewOn?: (string | null)[];
+      }
     | {
         kind: 'undoGotIt';
         lowId: string;
@@ -148,9 +155,17 @@ export type ItemChange = Kept & { itemId: string } & (
       }
     /**
      * Got something nobody had reported. `since` and `orders` are from the Supply it was judged by,
-     * and `knew` the orders already known to have arrived. Phones before v0.6 didn't say.
+     * and `knew` the orders already known to have arrived. Phones before v0.6 didn't say. `knewOn` is
+     * the day of each, which those before v0.31 didn't.
      */
-    | { kind: 'got'; orderId: string; since: string; orders: number; knew?: string[] }
+    | {
+        kind: 'got';
+        orderId: string;
+        since: string;
+        orders: number;
+        knew?: string[];
+        knewOn?: (string | null)[];
+      }
     | {
         kind: 'undoGot';
         orderId: string;

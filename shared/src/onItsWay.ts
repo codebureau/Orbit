@@ -103,3 +103,19 @@ export function arrivalDay(
 /** Whether an arrival deals with a report. One noticed after it arrived is about running low again. */
 export const dealsWith = (arrivedOn: DateOnly | null, noticedOn: DateOnly) =>
   arrivedOn === null || noticedOn <= arrivedOn;
+
+/** Two People who both say Got it may be a day apart. Any further, and it was got twice. */
+const SAME_GOT_DAYS = 1;
+
+/**
+ * Whether Got it, said on a day, is about something that came. `saidOn`: when that was said. They may
+ * both be when it was noticed, and if nobody is `sure` when it came, it could be any day between.
+ */
+export function isSameGot(
+  came: { day: DateOnly; sure: boolean; saidOn: DateOnly },
+  gotOn: DateOnly,
+): boolean {
+  const near = (day: DateOnly) => Math.abs(daysFrom(day, gotOn)) <= SAME_GOT_DAYS;
+  const between = !came.sure && came.day <= gotOn && gotOn <= came.saidOn;
+  return between || near(came.day) || near(came.saidOn);
+}

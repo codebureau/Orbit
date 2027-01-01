@@ -12,6 +12,7 @@ import { type Db, transaction } from './db.ts';
 import { backToTwo, FINISHED, wouldClash } from './finished.ts';
 import { yoursOf } from './own.ts';
 import { ranOutOf } from './ranOut.ts';
+import { nextFor, settle, unawareOf } from './sameGot.ts';
 import { partIfSeenApart } from './seen.ts';
 import { sightOf } from './sight.ts';
 
@@ -143,8 +144,25 @@ export function registerFixes(
     return edit(
       'running_low',
       lowId,
-      open ? { got_at: null, got_by: null, not_got: 0 } : { got_at: since, not_got: 1 },
+      open
+        ? { got_at: null, got_by: null, not_got: 0, unaware_got: null }
+        : { got_at: since, not_got: 1, unaware_got: null },
     );
+  }
+
+  /** With what dealt with a report gone, something else got since may have. If not, it is open again. */
+  function release(lowId: string, since: string): (Edit | undefined)[] {
+    const next = nextFor(db, lowId);
+    if (!next) return [reopen(lowId, since)];
+    return [
+      next.low_id === lowId ? undefined : edit('item_order', String(next.id), { low_id: lowId }),
+      edit('running_low', lowId, {
+        got_at: String(next.arrived_at),
+        got_by: String(next.arrived_by),
+        not_got: 0,
+        unaware_got: null,
+      }),
+    ];
   }
 
   /** With what was newer gone, an earlier report may be the latest word again. */
@@ -169,9 +187,9 @@ export function registerFixes(
       if (dealsWith(arrivedOn, String(low.noticed_on))) return [];
       return [
         edit('item_order', orderId, { low_id: null }),
-        low.got_by === order.arrived_by
-          ? reopen(String(low.id), String(order.arrived_at))
-          : undefined,
+        ...(low.got_by === order.arrived_by
+          ? release(String(low.id), String(order.arrived_at))
+          : []),
       ];
     }
     const open = db
@@ -308,7 +326,11 @@ export function registerFixes(
         const low = row.low_id ? get('running_low', String(row.low_id)) : undefined;
         // If someone else said they got it, that stands.
         if (low && !already && low.got_by === row.arrived_by) {
-          edits.push(reopen(String(low.id), String(row.arrived_at)));
+          edits.push(...release(String(low.id), String(row.arrived_at)));
+        }
+        // And any reported by someone who didn't know of it.
+        for (const { id: lowId, got_at } of already ? [] : unawareOf(db, about)) {
+          edits.push(...release(String(lowId), String(got_at)));
         }
         if (fix.what !== 'low' && !already) edits.push(reopenLast(String(row.item_id)));
         return all(...edits);
@@ -563,6 +585,8 @@ export function registerFixes(
         const later = all.filter(({ order }) => order > fix.order);
         putBack(fix.edits, later, household);
         if (fix.kind === 'dates') estimateArrival(fix.about, household.timeZone);
+        const of = get('item_order', fix.about) ?? get('running_low', fix.about);
+        if (of) settle(db, String(of.item_id), household.timeZone);
       };
       return orRefused(reply, () => {
         transaction(db, undo);

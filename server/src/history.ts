@@ -120,7 +120,8 @@ export function historyOf(
   for (const row of rows(
     `SELECT running_low.*, reporter.name AS by_name, getter.name AS got_name,
        EXISTS (SELECT 1 FROM item_order
-         WHERE low_id = running_low.id AND item_order.undone_at IS NULL) AS by_order
+         WHERE low_id = running_low.id AND item_order.undone_at IS NULL)
+         OR unaware_got IS NOT NULL AS by_order
      FROM running_low JOIN item ON item.id = item_id
      JOIN person AS reporter ON reporter.id = reported_by
      LEFT JOIN person AS getter ON getter.id = got_by
