@@ -1381,7 +1381,11 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       onPair={(item, routine) => regular(item, routine)}
       first={cameLast}
       skipped={skipped}
-      onSkip={skip}
+      onSkip={(orderId, question) => {
+        // The button goes with it, so the keyboard would lose its place.
+        heading.current?.focus({ preventScroll: true });
+        skip(orderId, question);
+      }}
       today={today}
       onSay={(said, text, back) => act(said, { text, undo: () => act(back) })}
     />

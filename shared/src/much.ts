@@ -46,7 +46,7 @@ const ABOUT: Record<number, string> = {
 export function muchCompared(value: unknown): string {
   const { percent = USUAL, words } = readMuch(value) ?? {};
   if (!words) return muchWords(value);
-  return percent === USUAL ? words : `${words}, ${compared(percent)}`;
+  return `${words}, ${percent === USUAL ? 'the usual amount' : compared(percent)}`;
 }
 
 /** "5 kg", "about half the usual". Nothing if it was the usual, which needs no saying. */
@@ -73,7 +73,7 @@ const SPELT: [RegExp, string][] = [
   [/\b(?:litres?|liters?)\b/g, 'l'],
 ];
 const PARTS: Record<string, string> = { '½': '.5', '¼': '.25', '¾': '.75' };
-const SIZE = /(\d+(?:\.\d+)?) ?(mg|kg|g|ml|cl|l)\b/g;
+const SIZE = /(\d+(?:\.\d+)?) ?(mg|kg|g|ml|cl|l)(?![\p{L}\p{N}])/gu;
 const COUNT = /\bof (\d+)\b/g;
 const ONE = 'bag|box|pack|packet|bottle|tin|can|jar|tub|carton|tray|roll|sachet|pouch|case';
 const MANY =
@@ -84,6 +84,9 @@ const BEFORE = new RegExp(
 );
 /** And after: "x 2", "bag x 2". */
 const AFTER = new RegExp(`^ ?(?:(?:${ONE}|${MANY}) )?x (\\d+)$`);
+/** All else that may be typed with an amount. */
+const PLAIN = new RegExp(`^(?:${ONE}|x|of|a|an|one|the|about|just|only|big|small|large)$`);
+const SEVERAL = new RegExp(`^(?:${MANY})$`);
 /** Words that change how much there is, in ways that aren't worked out. */
 const UNSURE =
   /[%/+&]|[-–—] ?\d|\b(?:half|halves|quarters?|thirds?|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|couple|pair|few|several|some|double|twice|triple|to|or|and|plus|minus|less|more)\b/;
@@ -92,10 +95,12 @@ const UNSURE =
  * How much "2 × 500 g bag" or "box of 80" is. Undefined unless every number in it is accounted for: a wrong
  * amount would quietly move the next reminder, and asking again costs little.
  */
-function measure(typed: string): { of: string; size: number } | undefined {
+function measure(typed: string, justSize = false): { of: string; size: number } | undefined {
+  // Another script's digits, "⅓", or "Roast 3 ½ kg", where the 3 may be its name.
+  if (/(?![\d½¼¾])\p{N}|\p{L} ?\d+ (?:½|¼|¾|1\/2)/iu.test(typed)) return undefined;
   let text = typed
     .toLowerCase()
-    .replace(/(\d),(\d{3})(?!\d)/g, '$1$2')
+    .replace(/([1-9]\d*),(\d{3})(?!\d)/g, '$1$2')
     .replace(/(\d),(\d)/g, '$1.$2')
     .replace(/(\d+) 1\/2\b/g, '$1.5')
     .replace(/(^|[^\d/.])1\/2\b/g, '$10.5')
@@ -118,7 +123,14 @@ function measure(typed: string): { of: string; size: number } | undefined {
     return undefined;
   }
   const [of, size] = (sizes.length > 0 && UNITS[only[2] ?? '']) || ['', 1];
-  const all = Number((first ?? last)?.[1] ?? 1) * size * Number(only[1]);
+  const times = first ?? last;
+  if (justSize) {
+    // "Under 15 kg" isn't 15 kg, and "5 kg bags" are more than one.
+    const rest = `${before} ${after}`.match(/[^\s\d.]+/g) ?? [];
+    const plain = (word: string) => PLAIN.test(word) || (times !== null && SEVERAL.test(word));
+    if (!rest.every(plain)) return undefined;
+  }
+  const all = Number(times?.[1] ?? 1) * size * Number(only[1]);
   return all > 0 ? { of, size: all } : undefined;
 }
 
@@ -130,7 +142,7 @@ export const isSized = ({ pack }: Usual) => pack !== null && measure(pack) !== u
 /** What someone typed, next to the usual. Undefined if the two can't be compared. */
 export function compare(typed: string, { pack, packs }: Usual): Much | undefined {
   const words = cleanName(typed);
-  const [this_, one] = [measure(words), pack === null ? undefined : measure(pack)];
+  const [this_, one] = [measure(words, true), pack === null ? undefined : measure(pack)];
   if (!this_ || !one || this_.of !== one.of) return undefined;
   const percent = Math.round((USUAL * this_.size) / (one.size * (packs ?? 1)));
   return readMuch(muchValue({ percent, words }));

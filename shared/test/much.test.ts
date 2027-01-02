@@ -45,6 +45,8 @@ test('an amount is compared with what is usually bought, however either is writt
       next(typed, '10 kg'),
     ),
   ).toEqual([100, 100, 100, 100, 100]);
+  expect(next('0,500 kg', '1 kg')).toBe(50);
+  expect(isSized({ pack: 'Café blend 1 kg', packs: null })).toBe(true);
   expect(next('75 cl', '1.5 l bottle')).toBe(50);
   expect(next('1 kg', '2 x 1 kg bags', 3)).toBe(17);
   expect(next('2 x box of 40', 'box of 80')).toBe(100);
@@ -56,6 +58,8 @@ test('an amount is compared with what is usually bought, however either is writt
     ...['1/4 kg', '4 to 5 kg', '4 or 5 kg', '4-5 kg', '4–5 kg', 'half a 15 kg bag', '50% of 15 kg'],
     ...['two 5 kg bags', '2 bags, 5 kg each', '5 kg, 2 bags', '2 5 kg bags', '2 x big 5 kg bags'],
     ...['500 g pack of 4', '4 packs of 2 x 500 g', '2 x 4 x 100 g', '1.5 x 2 kg', '15 kg x 1.5'],
+    ...['⅓ of 15 kg', 'a fifth of 15 kg', 'under 15 kg', 'not 15 kg', 'most of 15 kg'],
+    ...['both 5 kg bags', '5 kg bags', 'twenty 5 kg', '２ x 5 kg', '−5 kg', '3 kgé'],
     ...['1 500 g', '6 week 10 kg', 'Brand 7 beans 1 kg', '2 bags 5 kg x 2'],
   ]) {
     expect(next(typed, '15 kg bag'), typed).toBeUndefined();
@@ -64,7 +68,13 @@ test('an amount is compared with what is usually bought, however either is writt
     expect(next(typed, 'box of 80'), typed).toBeUndefined();
   }
   // Nor can a usual one with a number in its name.
-  for (const pack of ['Size 4 box of 80', 'Brand 5 beans 1 kg', 'No 4 roast 1 kg']) {
+  for (const pack of [
+    'Size 4 box of 80',
+    'Brand 5 beans 1 kg',
+    'No 4 roast 1 kg',
+    'Roast 3 ½ kg',
+    'Blend 2 1/2 kg',
+  ]) {
     expect(isSized({ pack, packs: null }), pack).toBe(false);
   }
   expect(next('5 kg', null)).toBeUndefined();
@@ -98,7 +108,7 @@ test('only what can be read back is kept', () => {
   // So that one taken wrongly can be seen.
   expect(['33 5 kg', '100 15 kg', '50'].map(muchCompared)).toEqual([
     '5 kg, about 33% of the usual',
-    '15 kg',
+    '15 kg, the usual amount',
     'about half the usual',
   ]);
 });
@@ -200,6 +210,15 @@ test('looking back, a small one is not taken for using it faster', () => {
     ['big', 30],
     ['small', 15],
   ]);
+});
+
+test('with no amount said, how long one lasts is exactly as it was', () => {
+  const third = 70 / 3;
+  const all = [40, 35, 30, third, third, third].map((lasted, n) =>
+    bought(`2026-${String(12 - n).padStart(2, '0')}-01`, { lasted }),
+  );
+  // The longest counted is half as long again as the shortest, which is the most it may be.
+  expect(usuallyLasts(all.slice(1), 20)).toBe(27);
 });
 
 test('looking back, what a different amount cost is not a change in price', () => {

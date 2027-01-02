@@ -425,7 +425,7 @@ export function usuallyLasts(those: Bought[], set?: number | null): number | und
     .sort((a, b) => b.day.localeCompare(a.day))
     .flatMap(({ day, lasted, before, much }) =>
       // As long as the usual amount would have.
-      lasted === undefined || before ? [] : [{ day, days: (lasted * USUAL) / shareOf(much) }],
+      lasted === undefined || before ? [] : [{ day, days: lasted / (shareOf(much) / USUAL) }],
     );
   const alike: typeof known = [];
   for (const one of known) {

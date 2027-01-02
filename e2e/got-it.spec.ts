@@ -205,6 +205,7 @@ test('one that was ordered is asked about once it arrives', async ({ page }) => 
   const ask = asking(page).filter({ hasText: 'Was Potting mix as much as usual?' });
   await pause(page);
   await expect(ask.getByRole('button', { name: 'Skip: Potting mix' })).toBeVisible();
+  await pause(page);
   await ask.getByRole('button', { name: 'Double' }).click();
   await expect(ask).toHaveCount(0);
   await expect(page.getByText('Potting mix: about double the usual')).toBeVisible();
