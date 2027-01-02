@@ -35,11 +35,19 @@ export const MUCHES = [
   { value: '25', label: 'A quarter' },
   { value: '200', label: 'Double' },
 ];
+const compared = (percent: number) => ABOUT[percent] ?? `about ${percent}% of the usual`;
 const ABOUT: Record<number, string> = {
   25: 'about a quarter of the usual',
   50: 'about half the usual',
   200: 'about double the usual',
 };
+
+/** The same, with how an amount compares, so that one taken wrongly can be seen. */
+export function muchCompared(value: unknown): string {
+  const { percent = USUAL, words } = readMuch(value) ?? {};
+  if (!words) return muchWords(value);
+  return percent === USUAL ? words : `${words}, ${compared(percent)}`;
+}
 
 /** "5 kg", "about half the usual". Nothing if it was the usual, which needs no saying. */
 export function muchWords(value: unknown): string {
@@ -47,7 +55,7 @@ export function muchWords(value: unknown): string {
   if (!much) return '';
   if (much.words) return much.words;
   if (much.percent === USUAL) return '';
-  return ABOUT[much.percent] ?? `about ${much.percent}% of the usual`;
+  return compared(much.percent);
 }
 
 const UNITS: Record<string, [of: string, size: number]> = {
@@ -55,35 +63,62 @@ const UNITS: Record<string, [of: string, size: number]> = {
   g: ['g', 1],
   kg: ['g', 1000],
   ml: ['ml', 1],
+  cl: ['ml', 10],
   l: ['ml', 1000],
 };
-const SIZE = /(\d+(?:\.\d+)?)\s*(mg|kg|g|ml|l)(?:s\b|\b)/gi;
 const SPELT: [RegExp, string][] = [
-  [/\b(?:kilograms?|kilos?)\b/gi, 'kg'],
-  [/\bgrams?\b/gi, 'g'],
-  [/\b(?:millilitres?|milliliters?|mls)\b/gi, 'ml'],
-  [/\b(?:litres?|liters?)\b/gi, 'l'],
+  [/\b(?:kilograms?|kilos?|kgs)\b/g, 'kg'],
+  [/\b(?:grams?|gms?|gs)\b/g, 'g'],
+  [/\b(?:millilitres?|milliliters?|mls)\b/g, 'ml'],
+  [/\b(?:litres?|liters?)\b/g, 'l'],
 ];
+const PARTS: Record<string, string> = { '½': '.5', '¼': '.25', '¾': '.75' };
+const SIZE = /(\d+(?:\.\d+)?) ?(mg|kg|g|ml|cl|l)\b/g;
+const COUNT = /\bof (\d+)\b/g;
+const ONE = 'bag|box|pack|packet|bottle|tin|can|jar|tub|carton|tray|roll|sachet|pouch|case';
+const MANY =
+  'bags|boxes|packs|packets|bottles|tins|cans|jars|tubs|cartons|trays|rolls|sachets|pouches|cases';
+/** All there may be before it, if that has a number: "2 x", "3 bags of". */
+const BEFORE = new RegExp(
+  `^(\\d+) (?:x (?:(?:${ONE}|${MANY})(?: of)? ?)?|(?:${MANY})(?: of)? ?|(?<=^1 )(?:${ONE})(?: of)? ?)$`,
+);
+/** And after: "x 2", "bag x 2". */
+const AFTER = new RegExp(`^ ?(?:(?:${ONE}|${MANY}) )?x (\\d+)$`);
+/** Words that change how much there is, in ways that aren't worked out. */
+const UNSURE =
+  /[%/+&]|[-–—] ?\d|\b(?:half|halves|quarters?|thirds?|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|couple|pair|few|several|some|double|twice|triple|to|or|and|plus|minus|less|more)\b/;
 
-/** How much "2 × 500 g bag" or "box of 80" is. Undefined unless there is only one way to take it. */
+/**
+ * How much "2 × 500 g bag" or "box of 80" is. Undefined unless every number in it is accounted for: a wrong
+ * amount would quietly move the next reminder, and asking again costs little.
+ */
 function measure(typed: string): { of: string; size: number } | undefined {
-  // "kilos" can follow a number without a space.
-  const spaced = typed.replace(/(\d)(?=[a-z])/gi, '$1 ').replace(/(\d),(\d{3})(?!\d)/g, '$1$2');
-  const text = SPELT.reduce((all, [word, unit]) => all.replace(word, unit), spaced).replace(
-    /(\d),(\d)/g,
-    '$1.$2',
-  );
+  let text = typed
+    .toLowerCase()
+    .replace(/(\d),(\d{3})(?!\d)/g, '$1$2')
+    .replace(/(\d),(\d)/g, '$1.$2')
+    .replace(/(\d+) 1\/2\b/g, '$1.5')
+    .replace(/(^|[^\d/.])1\/2\b/g, '$10.5')
+    .replace(/(\d*) ?([½¼¾])/g, (_, whole, part) => `${whole || 0}${PARTS[part]}`)
+    .replace(/(^|[^\d])\.(\d)/g, '$10.$2')
+    .replace(/[×*]/g, ' x ')
+    .replace(/(\d)(?=[a-z])/g, '$1 ')
+    .replace(/\bx(?=\d)/g, 'x ');
+  for (const [word, unit] of SPELT) text = text.replace(word, unit);
+  text = text.replace(/\s+/g, ' ').trim();
+  if (UNSURE.test(text)) return undefined;
   const sizes = [...text.matchAll(SIZE)];
-  const counts = [...text.matchAll(/\bof\s+(\d+)\b(?!\s*[x×.])/gi)];
-  const [only] = sizes.length > 0 ? sizes : counts;
-  if (!only || sizes.length > 1 || (sizes.length === 0 && counts.length > 1)) return undefined;
-  const before = /(\d+)\s*[x×]\s*$/i.exec(text.slice(0, only.index));
-  const following = /^\s*[x×]\s*(\d+)\b/i.exec(text.slice(only.index + only[0].length));
-  // "2 boxes of 40", and "3 bags of 5 kg".
-  const several = /(\d+)\s+[a-z]+\s+(?:of\s+)?$/i.exec(text.slice(0, only.index));
-  const times = Number((before ?? following ?? several)?.[1] ?? 1);
-  const [of, size] = UNITS[(sizes.length > 0 && only[2]?.toLowerCase()) || ''] ?? ['', 1];
-  const all = times * size * Number(only[1]);
+  const [only, another] = sizes.length > 0 ? sizes : [...text.matchAll(COUNT)];
+  if (!only || another) return undefined;
+  const [before, after] = [text.slice(0, only.index), text.slice(only.index + only[0].length)];
+  // "of" is part of the count, but not of a size.
+  const first = BEFORE.exec(before);
+  const last = AFTER.exec(after);
+  if ((/\d/.test(before) && !first) || (/\d/.test(after) && !last) || (first && last)) {
+    return undefined;
+  }
+  const [of, size] = (sizes.length > 0 && UNITS[only[2] ?? '']) || ['', 1];
+  const all = Number((first ?? last)?.[1] ?? 1) * size * Number(only[1]);
   return all > 0 ? { of, size: all } : undefined;
 }
 
@@ -107,5 +142,6 @@ export const asksMuch = ({
   orderLasts,
   holds,
   uses = [],
-}: Pick<Item, 'kind' | 'orderLasts' | 'holds' | 'uses'>) =>
-  kind !== 'service' && Boolean(orderLasts || (holds && inUse(uses)));
+  supply,
+}: Pick<Item, 'kind' | 'orderLasts' | 'holds' | 'uses' | 'supply'>) =>
+  kind !== 'service' && Boolean(orderLasts || (holds && supply?.count && inUse(uses)));

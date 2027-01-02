@@ -58,7 +58,7 @@ built around that moment.
 - How much it was is next to the usual: the same, half, a quarter or twice, or an amount such as "5 kg" where what is
   usually bought has a size. What is left is estimated from that, and the usual stays as it is. It is only asked where
   it changes something. What is On its way can say so too, and it is asked once when that arrives. If nobody says, it
-  is taken to be the usual.
+  is taken to be the usual. An amount that can't be read for certain is refused, never guessed.
 - **However late a Got it is sent, it counts once.** Said by two People a day apart or less, it is one. Further
   apart it was got twice, and both are kept.
 - What arrived is asked about once, until the day after: did it come in time, had it run out, or was it

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Item } from '../src/api.ts';
 import { type Bought, lastedEach, partWords, spent, usuallyLasts } from '../src/lookingBack.ts';
-import { asksMuch, compare, isSized, muchWords, readMuch } from '../src/much.ts';
+import { asksMuch, compare, isSized, muchCompared, muchWords, readMuch } from '../src/much.ts';
 import { checkFact } from '../src/past.ts';
 import { afterGetting, afterSizing, runsOutOn } from '../src/supply.ts';
 
@@ -34,22 +34,39 @@ test('an amount is compared with what is usually bought, however either is writt
   expect(next('2 x 500 g', '2 kg')).toBe(50);
   expect(next('3 bags of 5 kg', '15 kg bag')).toBe(100);
   expect(next('1 litre', '250 ml bottle')).toBe(400);
+  expect(['1/2 kg', '½ kg', '.5 kg', '0.5kg'].map((typed) => next(typed, '1 kg bag'))).toEqual([
+    50, 50, 50, 50,
+  ]);
+  expect(['1 1/2 kg', '1½ kg', '1.5 kg'].map((typed) => next(typed, '1 kg bag'))).toEqual([
+    150, 150, 150,
+  ]);
+  expect(
+    ['5 kg bag x 2', '5 kg x2', '2* 5 kg', '2 bags of 5kg', '2 x 5 kg bags'].map((typed) =>
+      next(typed, '10 kg'),
+    ),
+  ).toEqual([100, 100, 100, 100, 100]);
+  expect(next('75 cl', '1.5 l bottle')).toBe(50);
+  expect(next('1 kg', '2 x 1 kg bags', 3)).toBe(17);
+  expect(next('2 x box of 40', 'box of 80')).toBe(100);
   expect(next('box of 40', 'box of 80')).toBe(50);
   expect(next('2 boxes of 40', 'box of 80')).toBe(100);
   // None of these can be told for sure.
   for (const typed of [
-    'lots',
-    '5',
-    '1 box',
-    '2 litres',
-    '1 kg and 500 g',
-    '0 kg',
-    '900 kg',
-    '1 mg',
+    ...['lots', '5', '1 box', '2 litres', '1 kg and 500 g', '0 kg', '900 kg', '1 mg', '-5 kg'],
+    ...['1/4 kg', '4 to 5 kg', '4 or 5 kg', '4-5 kg', '4–5 kg', 'half a 15 kg bag', '50% of 15 kg'],
+    ...['two 5 kg bags', '2 bags, 5 kg each', '5 kg, 2 bags', '2 5 kg bags', '2 x big 5 kg bags'],
+    ...['500 g pack of 4', '4 packs of 2 x 500 g', '2 x 4 x 100 g', '1.5 x 2 kg', '15 kg x 1.5'],
+    ...['1 500 g', '6 week 10 kg', 'Brand 7 beans 1 kg', '2 bags 5 kg x 2'],
   ]) {
     expect(next(typed, '15 kg bag'), typed).toBeUndefined();
   }
-  expect(next('1 box', 'box of 80')).toBeUndefined();
+  for (const typed of ['1 box', 'half a box of 80', '20 of 80', '1 box of 40 and 20 loose']) {
+    expect(next(typed, 'box of 80'), typed).toBeUndefined();
+  }
+  // Nor can a usual one with a number in its name.
+  for (const pack of ['Size 4 box of 80', 'Brand 5 beans 1 kg', 'No 4 roast 1 kg']) {
+    expect(isSized({ pack, packs: null }), pack).toBe(false);
+  }
   expect(next('5 kg', null)).toBeUndefined();
   expect([isSized(litter), isSized({ pack: 'big bag', packs: 2 })]).toEqual([true, false]);
 });
@@ -77,6 +94,12 @@ test('only what can be read back is kept', () => {
     'about double the usual',
     '5 kg',
     '',
+  ]);
+  // So that one taken wrongly can be seen.
+  expect(['33 5 kg', '100 15 kg', '50'].map(muchCompared)).toEqual([
+    '5 kg, about 33% of the usual',
+    '15 kg',
+    'about half the usual',
   ]);
 });
 
@@ -119,6 +142,8 @@ test('what a Routine counts down is counted by how much came', () => {
   expect(afterSizing({ ...tablets, supply: got() }, 50)).toEqual(got(50));
   expect(afterSizing({ ...tablets, supply: got(50) }, 100)).toEqual(got());
   expect([asksMuch(tablets), asksMuch({ ...tablets, uses: [] })]).toEqual([true, false]);
+  // With nothing counted yet it would change nothing.
+  expect(asksMuch({ ...tablets, supply: got(100) && null })).toBe(false);
 });
 
 test('it is only asked where it changes something, and what someone says is left stands', () => {
@@ -165,6 +190,12 @@ test('looking back, a small one is not taken for using it faster', () => {
     { id: 'small', day: '2026-01-01', at: '2', share: 50 },
     { id: 'next', day: '2026-02-15', at: '3' },
   ];
+  expect(
+    lastedEach(
+      came.map(({ share, ...one }) => one),
+      [],
+    ).get('big'),
+  ).toBe(45 / 2);
   expect([...lastedEach(came, [])]).toEqual([
     ['big', 30],
     ['small', 15],
@@ -178,5 +209,6 @@ test('looking back, what a different amount cost is not a change in price', () =
   expect(words(...usual, small, bought('2026-05-01', { price: 4200 }))).toContain(
     'Last cost 42.00, up from 40.00 at first.',
   );
+  expect(words(small)).toBe('Once.');
   expect(words(small, bought('2026-05-01', { price: 4200 }))).not.toContain('at first');
 });

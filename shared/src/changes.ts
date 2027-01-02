@@ -631,7 +631,8 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         order: item.order && said(item.order),
         // Only the latest is still in what there is now. The rest shows once it is sent.
         ...(change.what === 'much' &&
-          item.past?.[0]?.id === change.orderId && {
+          item.past?.[0]?.id === change.orderId &&
+          item.past[0].arrivedOn === item.supply?.on && {
             supply: afterSizing(item, shareOf(change.value)),
           }),
         ...(item.past && { past: item.past.map(said) }),

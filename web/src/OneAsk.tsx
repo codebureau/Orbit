@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import type { ItemChange } from '../../shared/src/changes.ts';
-import { asksMuch, muchWords } from '../../shared/src/much.ts';
+import { asksMuch, muchCompared } from '../../shared/src/much.ts';
 import { likelyFor } from '../../shared/src/pairs.ts';
 import { justArrived, TIMINGS, type Timing } from '../../shared/src/past.ts';
 import type { Routine } from '../../shared/src/routines.ts';
@@ -30,6 +30,9 @@ interface Props {
   /** The Item that has just arrived, which comes before the rest. */
   first?: string;
   today: string;
+  /** Questions put aside, so they aren't asked again. */
+  skipped: string[];
+  onSkip: (orderId: string, question: string) => void;
   onSay: (said: Doing[], text: string, back: Doing[]) => void;
 }
 
@@ -41,7 +44,7 @@ interface Question {
   /** What an answer changes, and what puts it back. */
   answer: (value: string) => [Doing[], Doing[]];
   /** The Item it is about, where it asks how much came. */
-  much?: Item;
+  much?: { item: Item; orderId: string };
   /** What Yes does instead, where more has to be asked. */
   yes?: () => void;
 }
@@ -55,7 +58,8 @@ function questions({
   today,
   onPair,
   first,
-}: Omit<Props, 'onSay'> & { mayChange: boolean }): Question[] {
+  skipped,
+}: Omit<Props, 'onSay' | 'onSkip'> & { mayChange: boolean }): Question[] {
   const arrived = justArrived(items, today).map(({ item, one }): Question => {
     const timing = { kind: 'fact', itemId: item.id, orderId: one.id, what: 'timing' } as const;
     return {
@@ -109,14 +113,14 @@ function questions({
   const came = items.find(({ id }) => id === first);
   const one = came?.order ? undefined : came?.past?.[0];
   const amount: Question[] =
-    came && one && !one.got && !one.much && asksMuch(came)
+    came && one && !one.got && !one.much && asksMuch(came) && !skipped.includes(`${one.id} much`)
       ? [
           {
             key: `${one.id} much`,
             itemId: came.id,
             label: '',
             options: [],
-            much: came,
+            much: { item: came, orderId: one.id },
             answer: (value) => {
               const fact = {
                 kind: 'fact',
@@ -124,7 +128,8 @@ function questions({
                 orderId: one.id,
                 what: 'much',
               } as const;
-              return [[{ ...fact, value }], [{ ...fact, value: null, was: value }]];
+              // If someone else had already said, theirs stands.
+              return [[{ ...fact, value, was: null }], [{ ...fact, value: null, was: value }]];
             },
           },
         ]
@@ -133,7 +138,7 @@ function questions({
 }
 
 /** The one thing most worth asking, if any. More would crowd out what needs doing. */
-export function OneAsk({ first, onSay, ...about }: Props) {
+export function OneAsk({ first, onSay, onSkip, ...about }: Props) {
   const { items } = about;
   const [shown, setShown] = useState<string>();
   const all = questions({ ...about, first, mayChange: useMayChange() });
@@ -149,12 +154,20 @@ export function OneAsk({ first, onSay, ...about }: Props) {
       <div className="card asking" key={key}>
         <MuchAsk
           name={name}
-          usual={much}
+          usual={much.item}
           onChoose={(value) => {
             const [said, back] = answer(value);
-            onSay(said, `${name}: ${muchWords(value) || 'the usual amount'}`, back);
+            onSay(said, `${name}: ${muchCompared(value) || 'the usual amount'}`, back);
           }}
         />
+        <button
+          className="quiet"
+          type="button"
+          aria-label={`Skip: ${name}`}
+          onClick={() => onSkip(much.orderId, 'much')}
+        >
+          Skip
+        </button>
       </div>
     );
   }

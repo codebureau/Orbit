@@ -329,6 +329,8 @@ function ranOutWords(those: Bought[]): string {
 function costWords(those: Bought[]): string {
   const priced = those.filter((one): one is Bought & { price: number } => one.price !== null);
   const last = priced[0];
+  // One is all it came to, which is said already.
+  if (priced.length < 2) return '';
   // What a different amount cost says nothing about the price.
   if (last?.much) return `Last cost ${priceName(last.price)}, for ${muchWords(last.much)}.`;
   const first = priced.findLast(({ much }) => !much);
@@ -398,7 +400,7 @@ export function lastedEach(
     const days = Math.max(0, daysFrom(from, until));
     // The more one was, the more of that time it lasted.
     const all = those.reduce((sum, { share = USUAL }) => sum + share, 0);
-    for (const { id, share = USUAL } of those) lasted.set(id, (days * share) / all);
+    for (const { id, share = USUAL } of those) lasted.set(id, days / (all / share));
     // The latest word on it, even if that is sooner than was thought before.
     usedUp = until;
   });

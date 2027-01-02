@@ -162,7 +162,7 @@ test('a smaller bag than usual is asked about once, and what is left follows fro
   await expect(field).toBeFocused();
   await field.fill('a bit');
   await ask.getByRole('button', { name: 'Save' }).click();
-  await expect(ask.getByRole('alert')).toContainText('needs a size, like the one in “15 kg bag”');
+  await expect(ask.getByRole('alert')).toContainText('can’t be compared with “15 kg bag”');
   await page.screenshot({ path: info.outputPath('amount.png'), animations: 'disabled' });
   await pause(page);
   await field.fill('5 kg');
@@ -178,10 +178,12 @@ test('a smaller bag than usual is asked about once, and what is left follows fro
     .click();
   await sheet(page).getByRole('button', { name: 'What has happened' }).click();
   const got = sheet(page).locator('.happened').filter({ hasText: 'Got it' });
-  await expect(got).toContainText('5 kg.');
+  await expect(got).toContainText('5 kg, about 33% of the usual.');
   await got.getByRole('button', { name: /^Change/ }).click();
   await pause(page);
-  await sheet(page).getByRole('button', { name: 'Amount 5 kg' }).click();
+  await sheet(page)
+    .getByRole('button', { name: /^Amount 5 kg/ })
+    .click();
   await sheet(page).getByRole('button', { name: 'Half' }).click();
   await expect(got).toContainText('About half the usual.');
   await expect.poll(left).toEqual([50, '50']);
@@ -202,6 +204,7 @@ test('one that was ordered is asked about once it arrives', async ({ page }) => 
   await asking(page).getByRole('button', { name: 'In time' }).click();
   const ask = asking(page).filter({ hasText: 'Was Potting mix as much as usual?' });
   await pause(page);
+  await expect(ask.getByRole('button', { name: 'Skip: Potting mix' })).toBeVisible();
   await ask.getByRole('button', { name: 'Double' }).click();
   await expect(ask).toHaveCount(0);
   await expect(page.getByText('Potting mix: about double the usual')).toBeVisible();

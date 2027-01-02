@@ -1380,6 +1380,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       kept={items ?? []}
       onPair={(item, routine) => regular(item, routine)}
       first={cameLast}
+      skipped={skipped}
+      onSkip={skip}
       today={today}
       onSay={(said, text, back) => act(said, { text, undo: () => act(back) })}
     />

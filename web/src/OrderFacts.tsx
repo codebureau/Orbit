@@ -4,8 +4,8 @@ import {
   isSized,
   MUCH_LENGTH,
   MUCHES,
+  muchCompared,
   muchValue,
-  muchWords,
   readMuch,
   type Usual,
 } from '../../shared/src/much.ts';
@@ -287,7 +287,8 @@ export function MuchAsk({
         event.preventDefault();
         const typed = String(new FormData(event.currentTarget).get('much') ?? '');
         const much = compare(typed, usual);
-        if (!much) return setProblem(`That needs a size, like the one in “${usual.pack}”.`);
+        if (!much)
+          return setProblem(`That can’t be compared with “${usual.pack}”. Try just a size.`);
         onChoose(muchValue(much));
       }}
     >
@@ -324,7 +325,7 @@ export const muchAsk = (
 ): Asked => ({
   id: 'much',
   fact: 'Amount',
-  known: readMuch(much) && (sentence(muchWords(much)) || 'The usual'),
+  known: readMuch(much) && (sentence(muchCompared(much)) || 'The usual'),
   ask: (folded) => (
     <MuchAsk
       usual={usual}

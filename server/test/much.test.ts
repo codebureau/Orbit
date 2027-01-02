@@ -145,6 +145,15 @@ test('two People who got the same one: whoever said first stands, and it counts 
   expect(await ends()).toBe('2026-04-09');
 });
 
+test('the phone leaves alone what is there now if the latest recorded came before another', async () => {
+  const id = randomUUID();
+  await send('POST', `/items/${litter}/orders`, { id, ago: 5 * DAY });
+  await got();
+  const before = await send('PUT', `/orders/${id}/arrived`, { daysAgo: 3, ago: 0 });
+  expect(item(before).past?.[0]?.id).toBe(id);
+  expect(item(applyTo(before, fact(id, '25'), zone)).supply).toEqual(item(before).supply);
+});
+
 test('what has happened and Looking back both say so', async () => {
   const id = await got();
   await much(id, '33 5 kg');
