@@ -6,6 +6,7 @@ import { isDate } from './dates.ts';
 import { checkEmoji } from './emoji.ts';
 import { cleanName } from './names.ts';
 import { checkNote } from './notes.ts';
+import { checkProduct } from './past.ts';
 import { checkTopic } from './topics.ts';
 
 /** What setting up an Item can ask, besides its Lead time. Each can be left unanswered. */
@@ -17,6 +18,7 @@ export type Answers = Required<
     | 'lastedFrom'
     | 'pack'
     | 'packs'
+    | 'product'
     | 'unit'
     | 'holds'
     | 'soon'
@@ -42,6 +44,7 @@ const QUESTIONS = [
   'lastedFrom',
   'pack',
   'packs',
+  'product',
   'unit',
   'holds',
   'soon',
@@ -115,6 +118,7 @@ export function checkAnswer(question: string, value: unknown): string | number |
   if (question === 'packs') return whole(value, 99) ? Number(value) : undefined;
   if (question === 'holds') return whole(value, MOST_HOLDS) ? Number(value) : undefined;
   if (question === 'barcode') return readBarcode(value);
+  if (question === 'product') return checkProduct(value);
   if (question === 'note') return checkNote(value);
   if (question === 'topic') return checkTopic(value);
   if (question === 'emoji') return checkEmoji(value);

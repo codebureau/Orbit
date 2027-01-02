@@ -15,6 +15,8 @@ built around that moment.
 - No mailbox access.
 - **Orbit keeps what someone needs to decide, and what they decided.** Whoever provides it keeps the account. So
   Orbit has no policy numbers, sign-ins, plan details or documents.
+- **Orbit helps people know their usual, notice when it changes, and decide whether to change it.** Something new
+  should do one of those. It notices without judging: there are no targets, scores or streaks.
 
 ## How it behaves
 
@@ -52,13 +54,21 @@ built around that moment.
   is asked only once someone says that it has, or if it is late.
 - **Arrived** records the real date. Tapped after the day it was expected, it asks which day, and "Not
   sure" leaves the date unknown. **Got it** does both at once for a shop purchase.
-- **Got it stays one tap,** whether or not it was reported first. How much it was, where it came from, then what it
-  cost, are asked where its card was: each can be skipped, and leaving them alone is fine. All can be said or changed
+- **Got it stays one tap,** whether or not it was reported first. Whether it was **the usual**, where it came from,
+  then what it cost, are asked where its card was: each can be skipped, and leaving them alone is fine. All can be said or changed
   later in What has happened.
 - How much it was is next to the usual: the same, half, a quarter or twice, or an amount such as "5 kg" where what is
   usually bought has a size. What is left is estimated from that, and the usual stays as it is. It is only asked where
   it changes something. What is On its way can say so too, and it is asked once when that arrives. If nobody says, it
   is taken to be the usual. An amount that can't be read for certain is refused, never guessed.
+- **The usual is one tap.** "Was it your usual?" has Yes, a different amount, and a different product. Yes asks nothing
+  more about it. A different amount asks how much. A different product asks which, offers to scan its Barcode, then
+  asks how much. Products bought before are one tap.
+- **The usual only changes when someone says so.** After something different Orbit asks whether to buy it from now on.
+  Yes changes the product, size and Barcode, and how long an order lasts in proportion, which is an estimate to put
+  right. What was bought before keeps what it was. "Just this once" changes nothing. "Not sure yet" is asked again
+  once it is time to buy. Only someone who can change the Item is asked.
+- Which product is usually bought is asked when setting up, or once after one comes, and can be skipped.
 - **However late a Got it is sent, it counts once.** Said by two People a day apart or less, it is one. Further
   apart it was got twice, and both are kept.
 - What arrived is asked about once, until the day after: did it come in time, had it run out, or was it
@@ -176,6 +186,7 @@ built around that moment.
 
 - Scanning a packet says which Item it is: from Running low it is reported, and from Add it opens.
 - One that no Item has yet is asked about once: something already here, or a new name. It is then remembered.
+- A different product bought for an Item can have its own, so scanning either finds the Item.
 - It can be typed instead, and works with no connection. What the camera sees is never kept or sent.
 - Orbit never asks an outside service what a Barcode is, because that would tell it what a Household buys.
 
@@ -240,6 +251,10 @@ built around that moment.
   one came isn't used, as that is a guess from how long it usually lasts. It is never exact, so it says "about".
 - A smaller or bigger amount than usual counts as how long the usual would have lasted. Its cost isn't compared with
   the usual one's, and a change in how often isn't said while the amounts differ.
+- **Only the same product is compared with itself.** A thing bought as several products says how many and which was
+  latest. Opened, each has its own times, how long it lasts and what it cost. One nobody named is taken to be what
+  was usual then. Where a different amount was bought, it says about what that much of the usual costs.
+- Where the usual changed, it says so on the one it changed with. How long one lasts only goes by the usual since.
 - Once the latest three or more of what is bought now agree, the average of up to six is put next to how long one
   is set to last. After a holiday, or several bought close together, nothing is said until they agree again. If
   the two are clearly different, it can be changed there with one tap, and undone. Orbit never changes it by itself, and never asks anywhere else. A

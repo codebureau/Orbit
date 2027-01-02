@@ -154,8 +154,9 @@ export type ItemChange = Kept & { itemId: string } & (
         orderId: string;
         /** Only to undo: what it was changed to. If it is no longer that, it stands. */
         was?: string | number | null;
-        /** The same, for the address given with who it is from. */
+        /** The same, for the address given with who it is from, or the barcode with which product. */
         wasLink?: string | null;
+        wasCode?: string | null;
       } & SaidFact)
     /** `everyone`: it wasn't ordered at all, rather than only not by this Person. */
     | { kind: 'undoOrdered'; orderId: string; everyone: boolean }
@@ -327,7 +328,7 @@ function withPast({ past = [], shop }: Item, one: Past): Pick<Item, 'past' | 'sh
   return { past: latest(all), shop: older };
 }
 const pastOf = (
-  { id, orderedOn, supplier, link, price, much }: NonNullable<Item['order']>,
+  { id, orderedOn, supplier, link, price, much, product, code, again }: NonNullable<Item['order']>,
   arrivedOn: string | null,
   { kind, heldUp, ranOut }: Pick<Item, 'kind' | 'heldUp' | 'ranOut'>,
 ): Past => ({
@@ -339,6 +340,9 @@ const pastOf = (
   ...(link && { link }),
   ...(typeof price === 'number' && { price }),
   ...(much && { much }),
+  ...(product && { product }),
+  ...(code && { code }),
+  ...(again && { again }),
   ...(heldUp && stillMatters(heldUp, orderedOn, ranOut) && { heldUp: true as const }),
   ...(ranOutFirst(ranOut, arrivedOn) && { timing: 'ranOut' as const }),
 });
@@ -622,6 +626,11 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
           const { supplier: _, link: __, ...rest } = one as T & Facts;
           const { value: supplier, link } = change;
           return { ...rest, ...(supplier && { supplier, ...(link && { link }) }) } as unknown as T;
+        }
+        if (change.what === 'product') {
+          const { product: _, code: __, ...rest } = one as T & Facts;
+          const { value: product, code } = change;
+          return { ...rest, ...(product && { product, ...(code && { code }) }) } as unknown as T;
         }
         const { [change.what]: _, ...rest } = one as T & Facts;
         return (change.value === null ? rest : { ...rest, [change.what]: change.value }) as T;

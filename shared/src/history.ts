@@ -75,15 +75,17 @@ export function historyWords(one: Happened, today: DateOnly): { what: string; de
       };
     case 'order': {
       const said = [
+        one.product,
         muchCompared(one.much),
         fromWords(one.supplier, one.of.kind),
         typeof one.price === 'number' && `${priceName(one.price)}`,
-      ].filter((words) => words !== false && words !== '');
+      ].filter((words) => Boolean(words));
       const facts =
         said.length > 0 &&
         stop(
           sentence(said.join(', ')) +
             saidBy(
+              one.saidBy?.product,
               muchWords(one.much) ? one.saidBy?.much : undefined,
               one.saidBy?.supplier,
               one.saidBy?.price,

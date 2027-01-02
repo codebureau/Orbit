@@ -11,11 +11,13 @@ import {
 import { addDays, type DateOnly, daysFrom, todayIn } from '../../shared/src/dates.ts';
 import { stillMatters } from '../../shared/src/heldUp.ts';
 import { shareOf } from '../../shared/src/much.ts';
+import { sameName } from '../../shared/src/names.ts';
 import { type Facts, latest, type Past, ranOutFirst } from '../../shared/src/past.ts';
 import type { Away } from '../../shared/src/routines.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { olderShop } from '../../shared/src/shops.ts';
 import { arrivedAbout, type SupplyEvent, supplyFrom } from '../../shared/src/supply.ts';
+import { otherProducts } from '../../shared/src/usual.ts';
 import type { Db } from './db.ts';
 import { FINISHED } from './finished.ts';
 import { type RanOut, ranOutOf } from './ranOut.ts';
@@ -78,7 +80,7 @@ export function itemsOf(
   const takers = everyUse(db, household);
   const facts = factsOf(db, householdId, ranOut);
   const held = heldUpNow(db, householdId);
-  const { past, shops } = pastOrders(db, household, facts, answered, ranOut);
+  const { past, shops, products } = pastOrders(db, household, facts, answered, ranOut);
   function supplyNow(id: string): Item['supply'] {
     const own = takers.get(id) ?? [];
     const supply = supplyFrom(
@@ -139,6 +141,7 @@ export function itemsOf(
         lastedFrom,
         pack = null,
         packs = null,
+        product,
         unit = null,
         holds = null,
         soon,
@@ -199,6 +202,7 @@ export function itemsOf(
         ...(nextFrom && { nextFrom }),
         ...(note && { note }),
         ...(barcode && { barcode }),
+        ...(product && { product }),
         // Said to be nothing in particular is something someone said.
         ...(typeof topic === 'string' && { topic }),
         ...(emoji && { emoji }),
@@ -209,6 +213,7 @@ export function itemsOf(
         ...(row.photo_id !== null && { photo: String(row.photo_id) }),
         ...(past.has(id) && { past: past.get(id) }),
         ...(shops.has(id) && { shop: shops.get(id) }),
+        ...(products.has(id) && { products: products.get(id) }),
       };
     });
 }
@@ -281,6 +286,8 @@ export function factsOf(
   return facts;
 }
 
+/** Enough to find any of them again by its barcode. */
+const MOST_PRODUCTS = 20;
 /** The last few of each Item that arrived, newest first, and where to go back to if only an older one says. */
 function pastOrders(
   db: Db,
@@ -288,7 +295,11 @@ function pastOrders(
   facts: Map<string, Facts>,
   answered: Map<string, PastAnswers>,
   ranOut: RanOut,
-): { past: Map<string, Past[]>; shops: Map<string, NonNullable<Item['shop']>> } {
+): {
+  past: Map<string, Past[]>;
+  shops: Map<string, NonNullable<Item['shop']>>;
+  products: Map<string, NonNullable<Item['products']>>;
+} {
   const past = new Map<string, Past[]>();
   for (const row of db
     .prepare(
@@ -330,12 +341,19 @@ function pastOrders(
     ]);
   }
   const shops = new Map<string, NonNullable<Item['shop']>>();
+  const products = new Map<string, NonNullable<Item['products']>>();
   for (const [itemId, all] of past) {
-    past.set(itemId, latest(all));
+    const kept = latest(all);
+    past.set(itemId, kept);
+    const [now, ever] = [kept, all].map((some) => otherProducts({ order: null, past: some }));
+    const gone = ever?.filter(
+      ({ name, code }) => !now?.some((one) => sameName(one.name, name) && (one.code || !code)),
+    );
+    if (gone?.length) products.set(itemId, gone.slice(0, MOST_PRODUCTS));
     const older = olderShop(all);
     if (older) shops.set(itemId, older);
   }
-  return { past, shops };
+  return { past, shops, products };
 }
 
 /** When something was said, and when it was replaced or removed. */

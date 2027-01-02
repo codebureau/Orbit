@@ -116,6 +116,10 @@ export interface Item {
   /** What is bought, such as "15 kg bag", and how many at a time. */
   pack: string | null;
   packs: number | null;
+  /** Which product is usually bought, in someone's own words. Missing until someone says. */
+  product?: string | null;
+  /** Those it was that no order in `past` says, latest first. Missing if there are none. */
+  products?: { name: string; code?: string }[];
   /**
    * For something a Routine uses: what one is called, such as "tablet", how many of them are in what is
    * bought, and what takes from it. Missing if this phone last heard from an older Orbit.
@@ -135,6 +139,8 @@ export interface Item {
     orders: number;
     /** How much that order was, in hundredths of the usual. Missing if it was the usual. */
     share?: number;
+    /** About how many days it was to last, where it wasn't. What the usual lasts can change since. */
+    lasts?: number;
     count?: Count;
     due?: DueDay;
   } | null;

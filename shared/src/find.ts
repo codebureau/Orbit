@@ -3,6 +3,7 @@ import { bareEmoji, plainName } from './emoji.ts';
 import { fromWords } from './past.ts';
 import type { Routine } from './routines.ts';
 import { sentence } from './runningLow.ts';
+import { otherProducts } from './usual.ts';
 
 /** Room for about two lines on a small phone. */
 const MOST_SHOWN = 80;
@@ -30,7 +31,8 @@ function kept(thing: Item | Routine, topic = ''): string[] {
   }
   const orders = [...(thing.order ? [thing.order] : []), ...(thing.past ?? [])];
   const from = new Set(orders.map(({ supplier }) => sentence(fromWords(supplier, thing.kind))));
-  return [...note, thing.pack ?? '', ...from];
+  const others = otherProducts(thing).map(({ name }) => name);
+  return [...note, thing.product ?? '', thing.pack ?? '', ...others, ...from];
 }
 
 const listed = (names: (string | null)[]) =>

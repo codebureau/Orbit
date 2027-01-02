@@ -1119,6 +1119,17 @@ a.way {
   flex-basis: 100%;
 }
 
+/* Above what was bought of one product, where there are several. */
+.of-product {
+  margin: 0.75rem 0 0.25rem 1.5rem;
+  color: var(--ink-soft);
+}
+
+.of-product strong {
+  display: block;
+  color: var(--ink);
+}
+
 /* Beside its name, or below that where it doesn't fit. */
 .fact .amount {
   color: var(--ink);

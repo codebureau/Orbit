@@ -347,6 +347,7 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
         value: change.value,
         was: change.was,
         ...(change.what === 'supplier' && { link: change.link, wasLink: change.wasLink }),
+        ...(change.what === 'product' && { code: change.code, wasCode: change.wasCode }),
         ago,
       });
     case 'expected':

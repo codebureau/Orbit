@@ -98,8 +98,12 @@ for (const [id, value] of [
   await send('PUT', `${home}/items/${id}/answers/topic`, { value, ago: 0 });
 }
 
-// So an amount can be compared with the usual one.
-for (const [question, value] of Object.entries({ orderLasts: 35, pack: '15 kg bag' })) {
+// So what comes can be compared with the usual.
+for (const [question, value] of Object.entries({
+  orderLasts: 35,
+  product: 'Example Clumping',
+  pack: '15 kg bag',
+})) {
   await send('PUT', `${home}/items/${litter}/answers/${question}`, { value, ago: 0 });
 }
 
@@ -125,27 +129,28 @@ for (const [name, by] of [
 /** Ordered every couple of months, so Orbit has something to suggest. Newest first. */
 async function regular(
   name: string,
-  orders: [took: number, supplier: string, timing: string, price?: number][],
+  orders: [took: number, supplier: string, timing: string, price?: number, product?: string][],
 ) {
   const id = randomUUID();
   await send('POST', `${home}/tracked`, { id, name, ago: 0 });
   await send('PUT', `${home}/items/${id}/lead-time`, { days: 3, ago: 0 });
   await send('PUT', `${home}/items/${id}/answers/kind`, { value: 'buy', ago: 0 });
-  for (const [n, [took, supplier, timing, price]] of [...orders.entries()].reverse()) {
+  for (const [n, [took, supplier, timing, price, product]] of [...orders.entries()].reverse()) {
     const [orderId, since] = [randomUUID(), 20 + 60 * n];
     await send('POST', `${home}/items/${id}/orders`, { id: orderId, ago: (since + took) * DAY });
     await send('PUT', `${home}/orders/${orderId}/arrived`, { daysAgo: 0, ago: since * DAY });
     await fact(orderId, 'supplier', supplier);
     await fact(orderId, 'timing', timing);
     if (price) await fact(orderId, 'price', price);
+    if (product) await fact(orderId, 'product', product);
   }
   return id;
 }
-// Always slower than its Lead time.
+// Always slower than its Lead time, and not always the same one.
 await regular('Water filter', [
-  [6, 'Example Homewares', 'inTime', 1850],
-  [6, 'Example Homewares', 'ranOut', 1700],
-  [9, 'Example Kitchens', 'ranOut'],
+  [6, 'Example Homewares', 'inTime', 1850, 'Example Jug Filter'],
+  [6, 'Example Homewares', 'ranOut', 1700, 'Example Jug Filter'],
+  [9, 'Example Kitchens', 'ranOut', 2400, 'Example Slim Filter'],
 ]);
 // Quick enough, but ordered too late.
 const soap = await regular('Hand soap', [

@@ -76,8 +76,16 @@ _Avoid_: Image, attachment, picture
 One small picture character someone chose for an Item or a Routine, shown before its name to pick it out by. It is kept apart from the name, and is not the symbol that says its type.
 _Avoid_: Icon, symbol, avatar
 
+**Product**:
+What was actually bought for an Item, by its brand and name, such as "Example Clumping" for cat litter. An Item can be bought as different Products over time.
+_Avoid_: Brand, variant, SKU
+
+**The usual**:
+The Product and amount normally bought for an Item, which every estimate goes by. Something different is only for that once until someone says to buy it from now on. Then it is the usual, and what was bought before stays as it was.
+_Avoid_: Default, preferred, standard, normal
+
 **Barcode**:
-The number under the bars on what is usually bought for an Item, so scanning a packet says which Item it is. An Item has at most one.
+The number under the bars on a packet, so scanning it says which Item it is. The usual has at most one, and so does each other Product bought for the Item.
 _Avoid_: Code, SKU, product number
 
 **Service**:

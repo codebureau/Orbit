@@ -7,6 +7,7 @@ import {
   muchCompared,
   muchValue,
   readMuch,
+  USUAL,
   type Usual,
 } from '../../shared/src/much.ts';
 import { sameName } from '../../shared/src/names.ts';
@@ -22,6 +23,7 @@ import { sentence } from '../../shared/src/runningLow.ts';
 import { readSupplier, siteOf, supplierFact } from '../../shared/src/shops.ts';
 import type { Asked } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
+import { ProductAsk } from './UsualAsk.tsx';
 
 /** As many as fit without scrolling past them. */
 const MOST_SHOWN = 4;
@@ -41,6 +43,8 @@ export interface Known {
   links: Pick<Facts, 'supplier' | 'link'>[];
   /** What is usually bought, to compare an amount with. */
   usual?: Usual;
+  /** Each product it has been, the usual one first. */
+  products?: { name: string; code?: string }[];
 }
 const EMAIL = '\u0000email';
 
@@ -251,12 +255,15 @@ const OTHER = 'other';
 /** How much it was, next to the usual: one tap, or the amount where there is a size to compare it with. */
 export function MuchAsk({
   name,
+  different = false,
   usual = { pack: null, packs: null },
   chosen,
   onChoose,
 }: Pick<Ask<string>, 'chosen'> & {
   /** What it is about, where nothing around it says. */
   name?: string;
+  /** It is known not to be the same. */
+  different?: boolean;
   usual?: Usual;
   onChoose: (value: string) => void;
 }) {
@@ -269,10 +276,10 @@ export function MuchAsk({
   if (!typing) {
     return (
       <Choices
-        label={`Was ${name ?? 'it'} as much as usual?`}
+        label={different ? `How much ${name} was it?` : `Was ${name ?? 'it'} as much as usual?`}
         hint={hint}
         options={[
-          ...MUCHES,
+          ...MUCHES.filter(({ value }) => !different || value !== String(USUAL)),
           ...(isSized(usual) ? [{ value: OTHER, label: 'Another amount' }] : []),
         ]}
         chosen={said && (said.words ? OTHER : (chosen ?? undefined))}
@@ -316,6 +323,28 @@ export function MuchAsk({
     </form>
   );
 }
+
+/** Which product an order was, folded away until tapped. */
+export const productAsk = (
+  { product }: Facts,
+  { products = [] }: Known,
+  onFact: (fact: SaidFact) => void,
+): Asked => ({
+  id: 'product',
+  fact: 'Product',
+  known: product ?? undefined,
+  ask: (folded) => (
+    <ProductAsk
+      label="Which one was it?"
+      chosen={product}
+      known={products}
+      onChoose={(value, code) => {
+        folded();
+        if (value !== product) onFact({ what: 'product', value, ...(code && { code }) });
+      }}
+    />
+  ),
+});
 
 /** How much an order was, folded away until tapped. */
 export const muchAsk = (

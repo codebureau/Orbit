@@ -124,7 +124,7 @@ test('it can be left alone or skipped, and the next has the place to tap', async
   await expect(asking(page).filter({ hasText: /Green tea|Mint tea/ })).toHaveCount(0);
 });
 
-test('a smaller bag than usual is asked about once, and what is left follows from it', async ({
+test('a smaller bag than usual is asked about in turn, and what is left follows from it', async ({
   page,
 }, info) => {
   test.setTimeout(40_000);
@@ -152,12 +152,16 @@ test('a smaller bag than usual is asked about once, and what is left follows fro
   await page.goto('/');
   await gotIt(page, 'Potting mix');
   const ask = asking(page).filter({ hasText: 'Potting mix' });
-  const group = ask.getByRole('group', { name: 'Was Potting mix as much as usual?' });
+  const group = ask.getByRole('group', { name: 'Was it your usual Potting mix?' });
   await expect(group).toContainText('Usually 15 kg bag.');
   await expect(ask).toContainText('Next: where it is from');
-  await page.screenshot({ path: info.outputPath('much.png'), animations: 'disabled' });
+  await page.screenshot({ path: info.outputPath('usual.png'), animations: 'disabled' });
   await pause(page);
-  await group.getByRole('button', { name: 'Another amount' }).click();
+  await group.getByRole('button', { name: 'Different amount' }).click();
+  const amounts = ask.getByRole('group', { name: 'How much Potting mix was it?' });
+  await expect(amounts.getByRole('button', { name: 'The same' })).toHaveCount(0);
+  await pause(page);
+  await amounts.getByRole('button', { name: 'Another amount' }).click();
   const field = ask.getByLabel('How much Potting mix was it?');
   await expect(field).toBeFocused();
   await field.fill('a bit');
@@ -166,6 +170,16 @@ test('a smaller bag than usual is asked about once, and what is left follows fro
   await page.screenshot({ path: info.outputPath('amount.png'), animations: 'disabled' });
   await pause(page);
   await field.fill('5 kg');
+  await ask.getByRole('button', { name: 'Save' }).click();
+  const again = ask.getByRole('group', { name: 'Buy 5 kg of Potting mix from now on?' });
+  await expect(again).toBeVisible();
+  await page.screenshot({ path: info.outputPath('again.png'), animations: 'disabled' });
+  await pause(page);
+  await again.getByRole('button', { name: 'Just this once' }).click();
+  // Once, as nobody had said.
+  await ask.getByLabel('Which Potting mix do you usually buy?').fill('Example Mix');
+  await page.screenshot({ path: info.outputPath('name.png'), animations: 'disabled' });
+  await pause(page);
   await ask.getByRole('button', { name: 'Save' }).click();
   await expect(ask.getByRole('group', { name: 'Where did you get Potting mix?' })).toBeVisible();
   await expect.poll(left).toEqual([33, '33 5 kg']);
@@ -185,7 +199,7 @@ test('a smaller bag than usual is asked about once, and what is left follows fro
     .getByRole('button', { name: /^Amount 5 kg/ })
     .click();
   await sheet(page).getByRole('button', { name: 'Half' }).click();
-  await expect(got).toContainText('About half the usual.');
+  await expect(got).toContainText('Example Mix, about half the usual.');
   await expect.poll(left).toEqual([50, '50']);
 });
 
@@ -202,11 +216,104 @@ test('one that was ordered is asked about once it arrives', async ({ page }) => 
   await card(page, 'Potting mix').getByRole('button', { name: 'Arrived: Potting mix' }).click();
   await pause(page);
   await asking(page).getByRole('button', { name: 'In time' }).click();
-  const ask = asking(page).filter({ hasText: 'Was Potting mix as much as usual?' });
+  const ask = asking(page).filter({ hasText: 'Was it your usual Potting mix?' });
+  await expect(ask).toContainText('Example Mix');
   await pause(page);
   await expect(ask.getByRole('button', { name: 'Skip: Potting mix' })).toBeVisible();
   await pause(page);
-  await ask.getByRole('button', { name: 'Double' }).click();
-  await expect(ask).toHaveCount(0);
-  await expect(page.getByText('Potting mix: about double the usual')).toBeVisible();
+  // The usual is one tap, and the end of it.
+  await ask.getByRole('button', { name: 'Yes', exact: true }).click();
+  await expect(asking(page).filter({ hasText: 'Potting mix' })).toHaveCount(0);
+});
+
+test('a different product bought to try is asked about again when it is time to buy', async ({
+  page,
+}, info) => {
+  test.setTimeout(50_000);
+  await low(page, 'Worm food', 3);
+  const { households } = await (await page.request.get('/api/session')).json();
+  const url = `/api/households/${households[0].id}/items`;
+  const food = async () =>
+    (await (await page.request.get(url)).json()).find(
+      ({ name }: { name: string }) => name === 'Worm food',
+    );
+  const { id } = await food();
+  for (const [question, value] of Object.entries({
+    kind: 'buy',
+    orderLasts: 60,
+    product: 'Example Crumble',
+    pack: '15 kg bag',
+    barcode: '2000000000718',
+  })) {
+    const data = { ago: 0, value };
+    expect((await page.request.put(`${url}/${id}/answers/${question}`, { data })).ok()).toBe(true);
+  }
+  await page.goto('/');
+  await gotIt(page, 'Worm food');
+  const ask = asking(page).filter({ hasText: 'Worm food' });
+  const press = async (name: string) => {
+    await pause(page);
+    await asking(page).getByRole('button', { name, exact: true }).click();
+  };
+  await expect(ask).toContainText('Usually Example Crumble, 15 kg bag.');
+  await press('Different product');
+  await ask.getByLabel('Which Worm food was it?').fill('Example Pellets');
+  await press('Save');
+  const code = asking(page).getByRole('group', { name: 'Scan the barcode of Example Pellets?' });
+  await expect(code).toBeVisible();
+  await page.screenshot({ path: info.outputPath('code.png'), animations: 'disabled' });
+  await press('Scan it');
+  const number = asking(page).getByLabel('The number under the bars');
+  const instead = asking(page).getByRole('button', { name: 'Type the number instead' });
+  const typed = async (code: string) => {
+    await expect(number.or(instead)).toBeVisible();
+    if (await instead.isVisible()) await instead.click();
+    await number.fill(code);
+    await press('Use it');
+  };
+  await typed('2000000000718');
+  await expect(asking(page)).toContainText('That is the barcode of your usual one.');
+  await typed('2000000000725');
+  await expect(ask.getByRole('group', { name: 'Was Worm food as much as usual?' })).toBeVisible();
+  await press('Another amount');
+  await ask.getByLabel('How much Worm food was it?').fill('5 kg');
+  await press('Save');
+  await expect(
+    asking(page).getByRole('group', { name: 'Buy Example Pellets from now on?' }),
+  ).toBeVisible();
+  await press('Not sure yet');
+  await expect(ask.getByRole('group', { name: 'Where did you get Worm food?' })).toBeVisible();
+  await expect
+    .poll(async () => (await food()).past[0])
+    .toMatchObject({
+      product: 'Example Pellets',
+      code: '2000000000725',
+      much: '33 5 kg',
+      again: 'unsure',
+    });
+
+  await page.clock.install({ time: Date.now() + 18 * 24 * 60 * 60 * 1000 });
+  await page.reload();
+  await expect(card(page, 'Worm food')).toBeVisible();
+  const tried = asking(page).getByRole('group', { name: /^Last time you got Example Pellets/ });
+  await expect(tried).toBeVisible();
+  await page.screenshot({ path: info.outputPath('tried.png'), animations: 'disabled' });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.clock.runFor(500);
+  await tried.getByRole('button', { name: 'Yes' }).click();
+  await expect(page.getByText(/^Worm food: Example Pellets from now on, about /)).toBeVisible();
+  await expect.poll(food).toMatchObject({
+    product: 'Example Pellets',
+    barcode: '2000000000725',
+    pack: '5 kg',
+    orderLasts: 20,
+  });
+  await page.clock.runFor(500);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(food).toMatchObject({
+    product: 'Example Crumble',
+    barcode: '2000000000718',
+    pack: '15 kg bag',
+    orderLasts: 60,
+  });
 });

@@ -81,6 +81,16 @@ export function undoFact(facts: Facts, said: SaidFact) {
       wasLink: said.link ?? null,
     };
   }
+  if (said.what === 'product') {
+    const { product = null, code = null } = facts;
+    return {
+      what: said.what,
+      value: product,
+      code,
+      was: said.value,
+      wasCode: said.code ?? null,
+    };
+  }
   const { what } = said;
   return { what, value: facts[what] ?? null, was: said.value } as SaidFact & {
     was: string | number | null;

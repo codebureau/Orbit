@@ -15,7 +15,11 @@ interface Props {
 
 /** So it is plain that there is more, and what. */
 const NEXT: Record<string, string> = {
+  usual: 'whether it was your usual',
+  code: 'its barcode',
   much: 'how much it was',
+  again: 'whether to buy it from now on',
+  name: 'which one is your usual',
   from: 'where it is from',
   cost: 'what it cost',
   lead: 'how long it usually takes',

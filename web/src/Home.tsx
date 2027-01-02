@@ -11,7 +11,7 @@ import { cleanName, sameName } from '../../shared/src/names.ts';
 import { onItsWay } from '../../shared/src/onItsWay.ts';
 import { orbit, type Planet } from '../../shared/src/orbit.ts';
 import { clashes, comesRound, named, usedBy } from '../../shared/src/pairs.ts';
-import { type SaidFact, saysFacts, suppliers } from '../../shared/src/past.ts';
+import { type Past, type SaidFact, saysFacts, suppliers } from '../../shared/src/past.ts';
 import { howPressing, inOrder } from '../../shared/src/pressing.ts';
 import {
   adviseRoutine,
@@ -28,6 +28,7 @@ import { deliveryWords, leadChanges } from '../../shared/src/suggest.ts';
 import { asksLead, attention, dueShown, isOneOff, isWhenever } from '../../shared/src/supply.ts';
 import { sharing, topicOf, topicsIn } from '../../shared/src/topics.ts';
 import { typeOf } from '../../shared/src/types.ts';
+import { hasBarcode, otherProducts } from '../../shared/src/usual.ts';
 import { AddSheet } from './AddSheet.tsx';
 import { UNREACHABLE } from './api.ts';
 import { Backup } from './Backup.tsx';
@@ -68,6 +69,7 @@ import { takeShared } from './shared.ts';
 import { Store, type View } from './store.ts';
 import { ALL, isAll, type Showing, Types } from './Types.tsx';
 import { ignoreSecondTap } from './taps.ts';
+import type { Said } from './UsualAsk.tsx';
 import { Way } from './Way.tsx';
 import { type Assigning, everyone, whoLine, whoseOf } from './WhoDoes.tsx';
 
@@ -332,8 +334,13 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
 
   /** The one just for them first, if everyone has one too: taking that for theirs would tell everyone. */
   const ofBarcode = (code: string, onlyMe = false) => {
-    const its = items?.filter(({ barcode, kind }) => barcode === code && kind !== 'service');
+    const its = items?.filter((item) => item.kind !== 'service' && hasBarcode(item, code));
     return its?.find(({ justMe }) => justMe) ?? (onlyMe ? undefined : its?.[0]);
+  };
+  /** The name of something else that has it. */
+  const whoseElse = (item: Item, code: string) => {
+    const other = ofBarcode(code);
+    return other && other.id !== item.id ? other.name : undefined;
   };
   /** So it is known next time. Only something bought has one, so that needn't be asked. */
   const barcodeOf = (itemId: string, value: string): Doing[] => [
@@ -832,7 +839,15 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     const alike = (other: Item) =>
       Boolean(topic) && sameName(topicOf(other, all) ?? '', topic ?? '');
     return {
-      ...(own && { usual: own }),
+      ...(own && {
+        usual: own,
+        products: [
+          ...(own.product
+            ? [{ name: own.product, ...(own.barcode && { code: own.barcode }) }]
+            : []),
+          ...otherProducts(own),
+        ],
+      }),
       names: suppliers(item, items ?? [], alike),
       links: (items ?? []).flatMap(({ order, past = [], shop }) => [
         ...(order ? [order] : []),
@@ -1091,11 +1106,46 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       />
     );
 
+  /** What was said of what came and, if that is the usual from now on, what that changes. */
+  function sayUsual(item: Item, one: Past, { facts, answers = [], text }: Said) {
+    const itemId = item.id;
+    const fact = { kind: 'fact' as const, itemId, orderId: one.id };
+    const known = { value: one.product ?? null, code: one.code ?? null };
+    act(
+      [
+        // If someone else had already said, theirs stands.
+        ...facts.map((said): Doing => {
+          if (said.what === 'product') {
+            return { ...fact, ...said, was: known.value, wasCode: known.code };
+          }
+          return { ...fact, ...said, was: one[said.what] ?? null } as Doing;
+        }),
+        ...answers.map((said) => ({ kind: 'answer', itemId, ...said }) as Doing),
+      ],
+      text
+        ? {
+            text,
+            undo: () =>
+              act([
+                ...facts.map((said) => ({ ...fact, ...undoFact(one, said) }) as Doing),
+                ...answers.map(
+                  ({ question }) =>
+                    ({ kind: 'answer', itemId, question, value: item[question] ?? null }) as Doing,
+                ),
+              ]),
+          }
+        : notice,
+    );
+  }
+
   /** Where what was just got came from, and what it cost. */
   function gotAsk() {
     const item = items?.find(({ id }) => id === gotLast?.itemId);
     const one = item?.past?.find(({ id }) => id === gotLast?.orderId);
-    const asks = item && one ? gotAsks(item, one, today, skipped) : [];
+    const asks =
+      item && one
+        ? gotAsks(item, one, today, { mayChange: mayChangeIt(mayChange, item), skipped })
+        : [];
     if (!item || !one || asks.length === 0) return null;
     // After the last there is nothing there to carry on from, and going to the top would lose the place.
     const leave = () => asks.length === 1 && heading.current?.focus({ preventScroll: true });
@@ -1114,9 +1164,15 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           const said = { kind: 'fact', itemId: item.id, orderId: one.id, ...fact, ...was } as const;
           act(said, notice);
         }}
+        whose={(code) => whoseElse(item, code)}
+        onSay={(said) => {
+          leave();
+          sayUsual(item, one, said);
+        }}
         onSkip={(question) => {
           leave();
-          skip(one.id, question);
+          if (question === 'name') skip(item.id, 'product');
+          else skip(one.id, question);
         }}
       />
     );
@@ -1381,6 +1437,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       onPair={(item, routine) => regular(item, routine)}
       first={cameLast}
       skipped={skipped}
+      whose={whoseElse}
+      onUsual={sayUsual}
       onSkip={(orderId, question) => {
         // The button goes with it, so the keyboard would lose its place.
         heading.current?.focus({ preventScroll: true });
@@ -1612,7 +1670,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           only={only}
           onDo={(change) => store.do({ ...change, itemId: shown.id })}
           photo={shown.photo ? photoAt(household.id, shown.photo) : undefined}
-          whose={(code) => ofBarcode(code)?.name}
+          whose={(code) => whoseElse(shown, code)}
           onPhoto={(data) => changePhoto(shown, data)}
           onRoutine={() => {
             const routineId = crypto.randomUUID();
@@ -1754,7 +1812,8 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
             // What a Routine uses is counted, and a service comes round when it is wanted.
             const says = item && item.kind !== 'service' && !inUse(item.uses ?? []);
             if (!says || !mayChangeIt(mayChange, item)) return undefined;
-            return { orderLasts: item.orderLasts, lastedFrom: item.lastedFrom ?? null };
+            const { orderLasts, lastedFrom = null, product } = item;
+            return { orderLasts, lastedFrom, product };
           }}
           onSet={(itemId, to) => {
             const answer = { kind: 'answer' as const, itemId };

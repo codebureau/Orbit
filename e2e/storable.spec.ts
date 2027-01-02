@@ -46,7 +46,7 @@ test('everything that can be said is named, in the same order, known or not', as
     /^This is something I buy\. You can add .*a Note and a Photo\.$/,
   );
   await expect(group(page, 'Buying it')).toHaveAccessibleDescription(
-    'You can add how long it takes to arrive, what you usually buy and its Barcode.',
+    'You can add how long it takes to arrive, which product you buy, what size you buy and its Barcode.',
   );
   await page.screenshot({ path: info.outputPath('groups.png'), animations: 'disabled' });
 

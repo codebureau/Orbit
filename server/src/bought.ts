@@ -32,7 +32,7 @@ function boughtIn(db: Db, household: Seen, now: Date): Bought[] {
     `(SELECT value FROM item_answer WHERE item_id = item.id AND question = '${question}')`;
   const ranOut = ranOutOf(db, household.id);
   const facts = factsOf(db, household.id, ranOut);
-  const { lasted, isBefore } = lastedIn(db, household, ranOut);
+  const { lasted, isBefore, usualAt } = lastedIn(db, household, ranOut);
   return db
     .prepare(
       `SELECT item_order.*, ${about('price')} AS price, ${about('supplier')} AS supplier,
@@ -54,7 +54,7 @@ function boughtIn(db: Db, household: Seen, now: Date): Bought[] {
       const day = service
         ? (said(row.arrived_on) ?? todayIn(household.timeZone, new Date(String(row.arrived_at))))
         : String(row.ordered_on);
-      const { timing: went, much } = facts.get(String(row.id)) ?? {};
+      const { timing: went, much, product, again } = facts.get(String(row.id)) ?? {};
       const timing = hasTiming({ got: row.got === 1 }, of.kind) && went;
       return {
         id: String(row.id),
@@ -62,6 +62,11 @@ function boughtIn(db: Db, household: Seen, now: Date): Bought[] {
         day,
         price,
         supplier: said(row.supplier),
+        ...(!service && {
+          // If nobody said which, it is taken to be what was usual then.
+          product: product ?? usualAt(of.id, String(row.arrived_at ?? row.ordered_at)),
+          ...(again === 'yes' && { kept: true as const }),
+        }),
         ...(!service && shareOf(much) !== USUAL && { much: String(much) }),
         ...(timing && timing !== 'unsure' && { timing }),
         ...(!service &&
@@ -126,7 +131,7 @@ function lastedIn(db: Db, { id }: Seen, ranOut: RanOut) {
     db
       .prepare(
         `SELECT item_id, question, set_at, value FROM past_answer JOIN item ON item.id = item_id
-         WHERE household_id = ? AND question IN ('pack', 'packs', 'holds') ORDER BY set_at`,
+         WHERE household_id = ? AND question IN ('pack', 'packs', 'holds', 'product') ORDER BY set_at`,
       )
       .all(id)
       .map(({ item_id, question, set_at, value }) => ({
@@ -134,8 +139,37 @@ function lastedIn(db: Db, { id }: Seen, ranOut: RanOut) {
         one: { question, setAt: String(set_at), value },
       })),
   );
+  /** When what was different became the usual from then on, by what it was. */
+  const kept = by(
+    db
+      .prepare(
+        `SELECT item_id, arrived_at, (SELECT value FROM order_fact AS it
+             WHERE it.order_id = item_order.id AND what = 'product') AS product
+         FROM order_fact JOIN item_order ON item_order.id = order_id JOIN item ON item.id = item_id
+         WHERE household_id = ? AND what = 'again' AND order_fact.value = 'yes'
+           AND undone_at IS NULL AND arrived_at IS NOT NULL ORDER BY arrived_at`,
+      )
+      .all(id)
+      .map((row) => ({
+        item: String(row.item_id),
+        one: { at: String(row.arrived_at), product: row.product },
+      })),
+  );
+  /**
+   * Which was the usual then. If it had no name yet, it is what it was called first, unless that was when
+   * something else took its place.
+   */
+  const usualAt = (item: string, at: string): string | undefined => {
+    const all = (answers.get(item) ?? []).filter(({ question }) => question === 'product');
+    const then = all.findLast(({ setAt }) => setAt <= at);
+    if (then) return then.value === null ? undefined : String(then.value);
+    const first = all.find(({ value }) => value !== null)?.value;
+    const replaced = kept.get(item)?.some(({ product }) => product === first);
+    return first === undefined || replaced ? undefined : String(first);
+  };
   /** Whether what was bought then was different. If nobody had said, it was as they say now. */
   const isBefore = (item: string, at: string) => {
+    if (at < (kept.get(item)?.at(-1)?.at ?? '')) return true;
     const all = answers.get(item) ?? [];
     return ['pack', 'packs', 'holds'].some((question) => {
       const own = all.filter((one) => one.question === question);
@@ -146,5 +180,5 @@ function lastedIn(db: Db, { id }: Seen, ranOut: RanOut) {
   const lasted = new Map(
     [...got].flatMap(([item, those]) => [...lastedEach(those, said.get(item) ?? [])]),
   );
-  return { lasted, isBefore };
+  return { lasted, isBefore, usualAt };
 }

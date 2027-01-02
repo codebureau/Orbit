@@ -42,7 +42,9 @@ test('setting up asks one thing at a time, keeps each answer and says what it me
   await pick(page, 'Nearly all of it');
   await expect(sheet(page).getByRole('status')).toContainText('Orbit will bring it up about');
   await pick(page, 'A few days');
-  await sheet(page).getByLabel('What do you usually buy?').fill('twin pack');
+  await sheet(page).getByLabel('Which Printer ink do you usually buy?').fill('Example Black');
+  await pick(page, 'Save');
+  await sheet(page).getByLabel('What size or pack do you usually buy?').fill('twin pack');
   await pick(page, 'Save');
   await pick(page, '2');
   await expect(await line(page, /An order lasts about/)).toContainText('Five weeks');
@@ -61,7 +63,7 @@ test('it comes up in time without anyone noticing, and Got it starts it again', 
   const ink = card(page, 'Printer ink');
   await expect(ink).toContainText('order by');
   await expect(ink).toContainText('Estimated to run out');
-  await expect(ink).toContainText('You buy 2 × twin pack.');
+  await expect(ink).toContainText('You buy Example Black, 2 × twin pack.');
   await page.clock.runFor(1000);
   await ink.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('estimated.png') });
