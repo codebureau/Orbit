@@ -123,3 +123,86 @@ test('it can be left alone or skipped, and the next has the place to tap', async
   await expect(page.getByRole('button', { name: 'Everything' })).toBeVisible();
   await expect(asking(page).filter({ hasText: /Green tea|Mint tea/ })).toHaveCount(0);
 });
+
+test('a smaller bag than usual is asked about once, and what is left follows from it', async ({
+  page,
+}, info) => {
+  test.setTimeout(40_000);
+  const { households } = await (await page.request.get('/api/session')).json();
+  const home = `/api/households/${households[0].id}`;
+  const id = randomUUID();
+  const send = async (method: string, path: string, data: object) => {
+    const reply = await page.request.fetch(`${home}${path}`, { method, data: { ago: 0, ...data } });
+    expect(reply.ok(), await reply.text()).toBe(true);
+  };
+  await send('POST', '/items', { id, name: 'Potting mix', lowId: randomUUID() });
+  await send('PUT', `/items/${id}/lead-time`, { days: 3 });
+  for (const [question, value] of Object.entries({
+    kind: 'buy',
+    orderLasts: 60,
+    pack: '15 kg bag',
+  })) {
+    await send('PUT', `/items/${id}/answers/${question}`, { value });
+  }
+  const left = async () => {
+    const items = await (await page.request.get(`${home}/items`)).json();
+    const { supply, past } = items.find((one: { id: string }) => one.id === id);
+    return [supply?.share, past?.[0]?.much];
+  };
+  await page.goto('/');
+  await gotIt(page, 'Potting mix');
+  const ask = asking(page).filter({ hasText: 'Potting mix' });
+  const group = ask.getByRole('group', { name: 'Was Potting mix as much as usual?' });
+  await expect(group).toContainText('Usually 15 kg bag.');
+  await expect(ask).toContainText('Next: where it is from');
+  await page.screenshot({ path: info.outputPath('much.png'), animations: 'disabled' });
+  await pause(page);
+  await group.getByRole('button', { name: 'Another amount' }).click();
+  const field = ask.getByLabel('How much Potting mix was it?');
+  await expect(field).toBeFocused();
+  await field.fill('a bit');
+  await ask.getByRole('button', { name: 'Save' }).click();
+  await expect(ask.getByRole('alert')).toContainText('needs a size, like the one in “15 kg bag”');
+  await page.screenshot({ path: info.outputPath('amount.png'), animations: 'disabled' });
+  await pause(page);
+  await field.fill('5 kg');
+  await ask.getByRole('button', { name: 'Save' }).click();
+  await expect(ask.getByRole('group', { name: 'Where did you get Potting mix?' })).toBeVisible();
+  await expect.poll(left).toEqual([33, '33 5 kg']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  // It can be put right later.
+  await page.getByRole('button', { name: 'Everything' }).click();
+  await sheet(page)
+    .getByRole('button', { name: /^Potting mix/ })
+    .click();
+  await sheet(page).getByRole('button', { name: 'What has happened' }).click();
+  const got = sheet(page).locator('.happened').filter({ hasText: 'Got it' });
+  await expect(got).toContainText('5 kg.');
+  await got.getByRole('button', { name: /^Change/ }).click();
+  await pause(page);
+  await sheet(page).getByRole('button', { name: 'Amount 5 kg' }).click();
+  await sheet(page).getByRole('button', { name: 'Half' }).click();
+  await expect(got).toContainText('About half the usual.');
+  await expect.poll(left).toEqual([50, '50']);
+});
+
+test('one that was ordered is asked about once it arrives', async ({ page }) => {
+  test.setTimeout(30_000);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Running low' }).click();
+  await sheet(page)
+    .getByRole('button', { name: /Potting mix/ })
+    .click();
+  await pause(page);
+  await card(page, 'Potting mix').getByRole('button', { name: 'Ordered: Potting mix' }).click();
+  await pause(page);
+  await card(page, 'Potting mix').getByRole('button', { name: 'Arrived: Potting mix' }).click();
+  await pause(page);
+  await asking(page).getByRole('button', { name: 'In time' }).click();
+  const ask = asking(page).filter({ hasText: 'Was Potting mix as much as usual?' });
+  await pause(page);
+  await ask.getByRole('button', { name: 'Double' }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(page.getByText('Potting mix: about double the usual')).toBeVisible();
+});

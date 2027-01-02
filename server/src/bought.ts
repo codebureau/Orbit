@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { daysFrom, todayIn } from '../../shared/src/dates.ts';
 import { type Bought, lastedEach } from '../../shared/src/lookingBack.ts';
+import { shareOf, USUAL } from '../../shared/src/much.ts';
 import { hasTiming } from '../../shared/src/past.ts';
 import { acting, type Seen } from './auth.ts';
 import type { Db } from './db.ts';
@@ -53,14 +54,15 @@ function boughtIn(db: Db, household: Seen, now: Date): Bought[] {
       const day = service
         ? (said(row.arrived_on) ?? todayIn(household.timeZone, new Date(String(row.arrived_at))))
         : String(row.ordered_on);
-      const timing =
-        hasTiming({ got: row.got === 1 }, of.kind) && facts.get(String(row.id))?.timing;
+      const { timing: went, much } = facts.get(String(row.id)) ?? {};
+      const timing = hasTiming({ got: row.got === 1 }, of.kind) && went;
       return {
         id: String(row.id),
         of: { id: of.id, name: of.name, service, topic: said(row.topic) },
         day,
         price,
         supplier: said(row.supplier),
+        ...(!service && shareOf(much) !== USUAL && { much: String(much) }),
         ...(timing && timing !== 'unsure' && { timing }),
         ...(!service &&
           row.got !== 1 &&
@@ -86,7 +88,9 @@ function lastedIn(db: Db, { id }: Seen, ranOut: RanOut) {
   const got = by(
     db
       .prepare(
-        `SELECT item_order.id, item_id, arrived_on, arrived_at FROM item_order JOIN item ON item.id = item_id
+        `SELECT item_order.id, item_id, arrived_on, arrived_at,
+           (SELECT value FROM order_fact WHERE order_id = item_order.id AND what = 'much') AS much
+         FROM item_order JOIN item ON item.id = item_id
          WHERE household_id = ? AND undone_at IS NULL AND arrived_at IS NOT NULL
          ORDER BY coalesce(arrived_on, arrived_about, substr(arrived_at, 1, 10)), arrived_at`,
       )
@@ -97,6 +101,7 @@ function lastedIn(db: Db, { id }: Seen, ranOut: RanOut) {
           id: String(row.id),
           day: row.arrived_on === null ? null : String(row.arrived_on),
           at: String(row.arrived_at),
+          share: shareOf(row.much),
         },
       })),
   );

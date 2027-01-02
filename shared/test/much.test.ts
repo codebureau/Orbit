@@ -1,0 +1,182 @@
+import { expect, test } from 'vitest';
+import type { Item } from '../src/api.ts';
+import { type Bought, lastedEach, partWords, spent, usuallyLasts } from '../src/lookingBack.ts';
+import { asksMuch, compare, isSized, muchWords, readMuch } from '../src/much.ts';
+import { checkFact } from '../src/past.ts';
+import { afterGetting, afterSizing, runsOutOn } from '../src/supply.ts';
+
+/** A 15 kg bag that lasts 5 weeks. */
+const litter: Item = {
+  id: 'litter',
+  name: 'Cat litter',
+  leadDays: 3,
+  usualDays: 7,
+  kind: 'buy',
+  orderLasts: 35,
+  pack: '15 kg bag',
+  packs: null,
+  unit: null,
+  holds: null,
+  uses: [],
+  supply: { on: '2026-03-02', left: 0, orders: 1 },
+  low: null,
+  order: null,
+};
+
+test('an amount is compared with what is usually bought, however either is written', () => {
+  const next = (typed: string, pack: string | null, packs: number | null = null) =>
+    compare(typed, { pack, packs })?.percent;
+  expect(compare('5 kg', litter)).toEqual({ percent: 33, words: '5 kg' });
+  expect(next('7.5kg', '15 kg bag')).toBe(50);
+  expect(next('7,5 kg', '15KG bag')).toBe(50);
+  expect(next('1 kilo', '500 g bag', 4)).toBe(50);
+  expect(next('1,000 g', '1 kg')).toBe(100);
+  expect(next('2 x 500 g', '2 kg')).toBe(50);
+  expect(next('3 bags of 5 kg', '15 kg bag')).toBe(100);
+  expect(next('1 litre', '250 ml bottle')).toBe(400);
+  expect(next('box of 40', 'box of 80')).toBe(50);
+  expect(next('2 boxes of 40', 'box of 80')).toBe(100);
+  // None of these can be told for sure.
+  for (const typed of [
+    'lots',
+    '5',
+    '1 box',
+    '2 litres',
+    '1 kg and 500 g',
+    '0 kg',
+    '900 kg',
+    '1 mg',
+  ]) {
+    expect(next(typed, '15 kg bag'), typed).toBeUndefined();
+  }
+  expect(next('1 box', 'box of 80')).toBeUndefined();
+  expect(next('5 kg', null)).toBeUndefined();
+  expect([isSized(litter), isSized({ pack: 'big bag', packs: 2 })]).toEqual([true, false]);
+});
+
+test('only what can be read back is kept', () => {
+  expect(checkFact('much', '33 5 kg')).toBe('33 5 kg');
+  expect(checkFact('much', '50  5   kg ')).toBe('50 5 kg');
+  expect(checkFact('much', null)).toBeNull();
+  for (const wrong of [
+    '',
+    '0',
+    '-5',
+    '1001',
+    'half',
+    '5 kg'.repeat(20),
+    50,
+    `50 ${'x'.repeat(41)}`,
+  ]) {
+    expect(checkFact('much', wrong), String(wrong)).toBeUndefined();
+  }
+  expect(readMuch('5 kg')).toEqual({ percent: 5, words: 'kg' });
+  expect(['100', '50', '200', '33 5 kg', undefined].map(muchWords)).toEqual([
+    '',
+    'about half the usual',
+    'about double the usual',
+    '5 kg',
+    '',
+  ]);
+});
+
+test('what there is lasts as long as how much came, after what was left', () => {
+  const got = (share?: number) => afterGetting(litter, '2026-04-02', undefined, share);
+  // Four days were left, and the clocks change in between.
+  expect(runsOutOn({ ...litter, supply: got() })).toBe('2026-05-11');
+  expect(runsOutOn({ ...litter, supply: got(50) })).toBe('2026-04-24');
+  expect(runsOutOn({ ...litter, supply: got(200) })).toBe('2026-06-15');
+  // The next is the usual again, after what was left of the small one.
+  const next = afterGetting({ ...litter, supply: got(50) }, '2026-04-20');
+  expect(next).toEqual({ on: '2026-04-20', left: 4, orders: 1 });
+  // Said after, or said again, it comes to the same.
+  for (const share of [25, 100, 200]) {
+    expect(afterSizing({ ...litter, supply: got(50) }, share)).toEqual(got(share));
+  }
+});
+
+test('what a Routine counts down is counted by how much came', () => {
+  const uses = [
+    {
+      parts: [
+        { id: 'a', name: null, every: 1, unit: 'month', startsOn: '2026-01-10', until: null },
+      ],
+      portions: [{ halves: 2, from: '2026-01-01', until: null }],
+      done: [],
+    },
+  ] as unknown as Item['uses'];
+  const count = { on: '2026-03-02', halves: 2 };
+  const tablets: Item = {
+    ...litter,
+    holds: 6,
+    orderLasts: null,
+    uses,
+    supply: { on: '2026-03-02', left: 0, orders: 0, count },
+  };
+  const got = (share?: number) => afterGetting(tablets, '2026-03-05', undefined, share);
+  expect([got()?.count?.halves, got(50)?.count?.halves]).toEqual([14, 8]);
+  expect(runsOutOn({ ...tablets, supply: got(50) })).toBe('2026-07-10');
+  expect(afterSizing({ ...tablets, supply: got() }, 50)).toEqual(got(50));
+  expect(afterSizing({ ...tablets, supply: got(50) }, 100)).toEqual(got());
+  expect([asksMuch(tablets), asksMuch({ ...tablets, uses: [] })]).toEqual([true, false]);
+});
+
+test('it is only asked where it changes something, and what someone says is left stands', () => {
+  expect(asksMuch(litter)).toBe(true);
+  expect(asksMuch({ ...litter, orderLasts: null })).toBe(false);
+  expect(asksMuch({ ...litter, kind: 'service' })).toBe(false);
+  const said = { on: '2026-03-04', left: 10, orders: 0 };
+  expect(afterSizing({ ...litter, supply: said }, 50)).toEqual(said);
+  expect(afterSizing({ ...litter, supply: null }, 50)).toBeNull();
+});
+
+const bought = (day: string, extra: Partial<Bought> = {}): Bought => ({
+  id: day,
+  of: { id: 'litter', name: 'Cat litter', service: false, topic: null },
+  day,
+  price: null,
+  supplier: null,
+  ...extra,
+});
+const words = (...those: Bought[]) => {
+  const [group] = spent(those, {
+    by: 'thing',
+    span: null,
+    today: '2026-12-31',
+    topicFor: () => undefined,
+  }).groups;
+  return group && partWords(group, 'thing').detail;
+};
+
+test('looking back, a small one is not taken for using it faster', () => {
+  const those = [
+    bought('2026-05-01', { lasted: 36 }),
+    bought('2026-06-06', { lasted: 18, much: '50' }),
+    bought('2026-06-24', { lasted: 35 }),
+  ];
+  expect(usuallyLasts(those, 35)).toBe(35);
+  const often = ['01-01', '03-01', '05-01', '05-20', '06-08'].map((day) => bought(`2026-${day}`));
+  expect(words(...often)).toContain('more often lately');
+  const small = often.map((one, n) => (n > 2 ? { ...one, much: '33 5 kg' } : one));
+  expect(words(...small)).not.toContain('lately');
+  // Those that came together share the time by how much each was.
+  const came = [
+    { id: 'big', day: '2026-01-01', at: '1', share: 100 },
+    { id: 'small', day: '2026-01-01', at: '2', share: 50 },
+    { id: 'next', day: '2026-02-15', at: '3' },
+  ];
+  expect([...lastedEach(came, [])]).toEqual([
+    ['big', 30],
+    ['small', 15],
+  ]);
+});
+
+test('looking back, what a different amount cost is not a change in price', () => {
+  const usual = [bought('2026-01-01', { price: 4000 }), bought('2026-03-01', { price: 4200 })];
+  const small = bought('2026-04-01', { price: 1500, much: '33 5 kg' });
+  expect(words(...usual, small)).toContain('Last cost 15.00, for 5 kg.');
+  expect(words(...usual, small, bought('2026-05-01', { price: 4200 }))).toContain(
+    'Last cost 42.00, up from 40.00 at first.',
+  );
+  expect(words(small, bought('2026-05-01', { price: 4200 }))).not.toContain('at first');
+});

@@ -1,5 +1,6 @@
 import { LONGEST_ORDER_DAYS, lastedValue, MOST_LASTED, readLasted } from './answers.ts';
 import { addDays, type DateOnly, daysFrom } from './dates.ts';
+import { muchWords, shareOf, USUAL } from './much.ts';
 import { sameName } from './names.ts';
 import { priceName, type Timing } from './past.ts';
 import { duration } from './runningLow.ts';
@@ -27,6 +28,8 @@ export interface Bought {
   took?: number;
   /** How its timing went, if anyone could say. Never for one bought there and then, or a service. */
   timing?: Exclude<Timing, 'unsure'>;
+  /** How much it was next to the usual, if it wasn't that. */
+  much?: string;
   /** About how many days it lasted, once that is known. Never for a service. */
   lasted?: number;
   /** It came before what is bought was changed, such as to a bigger pack. */
@@ -251,6 +254,8 @@ function oftenWords(those: Bought[]): string {
   const often = `${times}, about every ${roughly(mean(days)).replace(/^a /, '')}`;
   // At least two gaps on each side, or one late order would look like a change.
   if (days.length < 5) return often;
+  // A smaller one is soon followed by another, which says nothing about how fast it is used.
+  if (those.some(({ much }) => much)) return often;
   const half = Math.floor(days.length / 2);
   const [before, lately] = [mean(days.slice(0, half + 1)), mean(days.slice(half))];
   if (before > lately * CHANGED) return `${often}, and more often lately`;
@@ -323,7 +328,10 @@ function ranOutWords(those: Bought[]): string {
 /** What one cost last, next to the first time in all this. */
 function costWords(those: Bought[]): string {
   const priced = those.filter((one): one is Bought & { price: number } => one.price !== null);
-  const [last, first] = [priced[0], priced.at(-1)];
+  const last = priced[0];
+  // What a different amount cost says nothing about the price.
+  if (last?.much) return `Last cost ${priceName(last.price)}, for ${muchWords(last.much)}.`;
+  const first = priced.findLast(({ much }) => !much);
   if (!last || !first) return '';
   // One is all it came to, which is said already.
   if (last === first) return '';
@@ -341,6 +349,8 @@ interface Came {
   day: DateOnly | null;
   /** When it was recorded, which settles the order within a day. */
   at: string;
+  /** How much it was, in hundredths of the usual. Missing if it was that. */
+  share?: number;
 }
 interface SaidLeft {
   day: DateOnly;
@@ -362,15 +372,16 @@ export function lastedEach(
   const lasted = new Map<string, number>();
   const words = [...said].sort((a, b) => (after(a, b) ? 1 : -1));
   // What came together, the same day or the next, was used together.
-  const groups: { day: DateOnly | null; at: string; ids: string[] }[] = [];
-  for (const { id, day, at } of got) {
+  const groups: { day: DateOnly | null; at: string; those: Came[] }[] = [];
+  for (const one of got) {
+    const { day, at } = one;
     const last = groups.at(-1);
     if (last?.day && day && daysFrom(last.day, day) <= 1) {
-      last.ids.push(id);
-    } else groups.push({ day, at, ids: [id] });
+      last.those.push(one);
+    } else groups.push({ day, at, those: [one] });
   }
   let usedUp: DateOnly = '';
-  groups.forEach(({ day, at, ids }, n) => {
+  groups.forEach(({ day, at, those }, n) => {
     const next = groups[n + 1];
     if (!day || next?.day === null) return;
     const last = words.findLast(
@@ -384,7 +395,10 @@ export function lastedEach(
     const until = last ? addDays(last.day, last.days) : next?.day;
     if (!until) return;
     const from = usedUp > day ? usedUp : day;
-    for (const id of ids) lasted.set(id, Math.max(0, daysFrom(from, until)) / ids.length);
+    const days = Math.max(0, daysFrom(from, until));
+    // The more one was, the more of that time it lasted.
+    const all = those.reduce((sum, { share = USUAL }) => sum + share, 0);
+    for (const { id, share = USUAL } of those) lasted.set(id, (days * share) / all);
     // The latest word on it, even if that is sooner than was thought before.
     usedUp = until;
   });
@@ -407,8 +421,9 @@ const A_WHILE = 28;
 export function usuallyLasts(those: Bought[], set?: number | null): number | undefined {
   const known = [...those]
     .sort((a, b) => b.day.localeCompare(a.day))
-    .flatMap(({ day, lasted, before }) =>
-      lasted === undefined || before ? [] : [{ day, days: lasted }],
+    .flatMap(({ day, lasted, before, much }) =>
+      // As long as the usual amount would have.
+      lasted === undefined || before ? [] : [{ day, days: (lasted * USUAL) / shareOf(much) }],
     );
   const alike: typeof known = [];
   for (const one of known) {

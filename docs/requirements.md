@@ -52,9 +52,13 @@ built around that moment.
   is asked only once someone says that it has, or if it is late.
 - **Arrived** records the real date. Tapped after the day it was expected, it asks which day, and "Not
   sure" leaves the date unknown. **Got it** does both at once for a shop purchase.
-- **Got it stays one tap,** whether or not it was reported first. Where it came from, then what it cost, are
-  asked where its card was: each can be skipped, and leaving them alone is fine. Both can be said or changed
+- **Got it stays one tap,** whether or not it was reported first. How much it was, where it came from, then what it
+  cost, are asked where its card was: each can be skipped, and leaving them alone is fine. All can be said or changed
   later in What has happened.
+- How much it was is next to the usual: the same, half, a quarter or twice, or an amount such as "5 kg" where what is
+  usually bought has a size. What is left is estimated from that, and the usual stays as it is. It is only asked where
+  it changes something. What is On its way can say so too, and it is asked once when that arrives. If nobody says, it
+  is taken to be the usual.
 - **However late a Got it is sent, it counts once.** Said by two People a day apart or less, it is one. Further
   apart it was got twice, and both are kept.
 - What arrived is asked about once, until the day after: did it come in time, had it run out, or was it
@@ -234,6 +238,8 @@ built around that moment.
 - How long each order lasted is worked out from when someone said it would run out, or else from when the next one
   came. What was left of one is used first, and those that came together share the time. What was said soon after
   one came isn't used, as that is a guess from how long it usually lasts. It is never exact, so it says "about".
+- A smaller or bigger amount than usual counts as how long the usual would have lasted. Its cost isn't compared with
+  the usual one's, and a change in how often isn't said while the amounts differ.
 - Once the latest three or more of what is bought now agree, the average of up to six is put next to how long one
   is set to last. After a holiday, or several bought close together, nothing is said until they agree again. If
   the two are clearly different, it can be changed there with one tap, and undone. Orbit never changes it by itself, and never asks anywhere else. A

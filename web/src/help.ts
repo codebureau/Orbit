@@ -32,7 +32,7 @@ export const PAGES: Page[] = [
       'Tap *Running low* at the bottom, then what it is. Orbit works out when to order it.',
       { for: changes, say: 'If it isn’t there, type its name. That is all Orbit needs.' },
       'If this time is different, tap *Change* on its card and say how long it will last. If there is none left, tap *It has run out* there. For what isn’t on the home screen, it is under *How long it lasts* in *Everything*.',
-      'Tap *Ordered* once it is on its way, then *Arrived* when it comes. If you already have it, *Got it* does both.',
+      'Tap *Ordered* once it is on its way, then *Arrived* when it comes. If you already have it, *Got it* does both. If it wasn’t as much as usual, say so then, and Orbit brings it up sooner or later to match.',
       'For example, cat litter lasts another week and takes three days to come. Orbit says to order it within four days.',
     ],
   },

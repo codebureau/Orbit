@@ -98,6 +98,11 @@ for (const [id, value] of [
   await send('PUT', `${home}/items/${id}/answers/topic`, { value, ago: 0 });
 }
 
+// So an amount can be compared with the usual one.
+for (const [question, value] of Object.entries({ orderLasts: 35, pack: '15 kg bag' })) {
+  await send('PUT', `${home}/items/${litter}/answers/${question}`, { value, ago: 0 });
+}
+
 // Invented: numbers starting with 2 are never given to a real product.
 await send('PUT', `${home}/items/${litter}/answers/barcode`, { value: '2000000000015', ago: 0 });
 

@@ -11,7 +11,7 @@ import { Choices } from './Choices.tsx';
 import { type Compactness, CompactSwitch } from './Compact.tsx';
 import { DayAsk } from './DayAsk.tsx';
 import { mayChangeIt, useMayChange } from './mayChange.ts';
-import { factAsks, type Known } from './OrderFacts.tsx';
+import { factAsks, type Known, muchAsk } from './OrderFacts.tsx';
 import { Sheet } from './Sheet.tsx';
 import type { Store } from './store.ts';
 
@@ -372,6 +372,7 @@ function PutRight({
               },
             ]
           : []),
+        ...(service ? [] : [muchAsk(one, suppliersFor(one.of.id), say)]),
         ...factAsks(one, one.of.kind, suppliersFor(one.of.id), say),
       ];
       return <Asks all={asks}>{yours('it') && never('order')}</Asks>;

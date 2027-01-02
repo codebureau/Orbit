@@ -1,4 +1,14 @@
 import { type FormEvent, useState } from 'react';
+import {
+  compare,
+  isSized,
+  MUCH_LENGTH,
+  MUCHES,
+  muchValue,
+  muchWords,
+  readMuch,
+  type Usual,
+} from '../../shared/src/much.ts';
 import { sameName } from '../../shared/src/names.ts';
 import {
   type Facts,
@@ -6,7 +16,9 @@ import {
   priceName,
   readPrice,
   type SaidFact,
+  stop,
 } from '../../shared/src/past.ts';
+import { sentence } from '../../shared/src/runningLow.ts';
 import { readSupplier, siteOf, supplierFact } from '../../shared/src/shops.ts';
 import type { Asked } from './Asks.tsx';
 import { Choices } from './Choices.tsx';
@@ -27,6 +39,8 @@ interface Ask<T> {
 export interface Known {
   names: string[];
   links: Pick<Facts, 'supplier' | 'link'>[];
+  /** What is usually bought, to compare an amount with. */
+  usual?: Usual;
 }
 const EMAIL = '\u0000email';
 
@@ -231,6 +245,97 @@ export function PriceAsk({
     </form>
   );
 }
+
+const OTHER = 'other';
+
+/** How much it was, next to the usual: one tap, or the amount where there is a size to compare it with. */
+export function MuchAsk({
+  name,
+  usual = { pack: null, packs: null },
+  chosen,
+  onChoose,
+}: Pick<Ask<string>, 'chosen'> & {
+  /** What it is about, where nothing around it says. */
+  name?: string;
+  usual?: Usual;
+  onChoose: (value: string) => void;
+}) {
+  const [typing, setTyping] = useState(false);
+  const [problem, setProblem] = useState('');
+  const said = readMuch(chosen);
+  const hint = usual.pack
+    ? `Usually ${usual.packs && usual.packs > 1 ? `${usual.packs} × ` : ''}${stop(usual.pack)}`
+    : undefined;
+  if (!typing) {
+    return (
+      <Choices
+        label={`Was ${name ?? 'it'} as much as usual?`}
+        hint={hint}
+        options={[
+          ...MUCHES,
+          ...(isSized(usual) ? [{ value: OTHER, label: 'Another amount' }] : []),
+        ]}
+        chosen={said && (said.words ? OTHER : (chosen ?? undefined))}
+        onChoose={(value) => (value === OTHER ? setTyping(true) : onChoose(value))}
+      />
+    );
+  }
+  return (
+    <form
+      className="day"
+      onSubmit={(event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const typed = String(new FormData(event.currentTarget).get('much') ?? '');
+        const much = compare(typed, usual);
+        if (!much) return setProblem(`That needs a size, like the one in “${usual.pack}”.`);
+        onChoose(muchValue(much));
+      }}
+    >
+      <label className="field">
+        {name ? `How much ${name} was it?` : 'How much was it?'}
+        <span className="hint">{hint}</span>
+        <input
+          name="much"
+          required
+          autoComplete="off"
+          maxLength={MUCH_LENGTH}
+          defaultValue={said?.words ?? ''}
+          // biome-ignore lint/a11y/noAutofocus: it replaces the button just tapped to ask for it
+          autoFocus
+        />
+      </label>
+      <button className="chip" type="submit">
+        Save
+      </button>
+      {problem && (
+        <p className="problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** How much an order was, folded away until tapped. */
+export const muchAsk = (
+  { much }: Facts,
+  { usual }: Known,
+  onFact: (fact: SaidFact) => void,
+): Asked => ({
+  id: 'much',
+  fact: 'Amount',
+  known: readMuch(much) && (sentence(muchWords(much)) || 'The usual'),
+  ask: (folded) => (
+    <MuchAsk
+      usual={usual}
+      chosen={much}
+      onChoose={(value) => {
+        folded();
+        if (value !== much) onFact({ what: 'much', value });
+      }}
+    />
+  ),
+});
 
 /** Who an order is from, where that is and what it cost, each folded away until tapped. */
 export function factAsks(
