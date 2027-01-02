@@ -832,6 +832,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     const alike = (other: Item) =>
       Boolean(topic) && sameName(topicOf(other, all) ?? '', topic ?? '');
     return {
+      ...(own && { usual: own }),
       names: suppliers(item, items ?? [], alike),
       links: (items ?? []).flatMap(({ order, past = [], shop }) => [
         ...(order ? [order] : []),
@@ -1094,7 +1095,7 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
   function gotAsk() {
     const item = items?.find(({ id }) => id === gotLast?.itemId);
     const one = item?.past?.find(({ id }) => id === gotLast?.orderId);
-    const asks = one ? gotAsks(one, today, skipped) : [];
+    const asks = item && one ? gotAsks(item, one, today, skipped) : [];
     if (!item || !one || asks.length === 0) return null;
     // After the last there is nothing there to carry on from, and going to the top would lose the place.
     const leave = () => asks.length === 1 && heading.current?.focus({ preventScroll: true });
@@ -1379,6 +1380,12 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
       kept={items ?? []}
       onPair={(item, routine) => regular(item, routine)}
       first={cameLast}
+      skipped={skipped}
+      onSkip={(orderId, question) => {
+        // The button goes with it, so the keyboard would lose its place.
+        heading.current?.focus({ preventScroll: true });
+        skip(orderId, question);
+      }}
       today={today}
       onSay={(said, text, back) => act(said, { text, undo: () => act(back) })}
     />

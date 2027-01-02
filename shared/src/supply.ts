@@ -14,6 +14,7 @@ import {
 import { addDays, type DateOnly, dayName, daysFrom } from './dates.ts';
 import { adviseDue } from './due.ts';
 import { adviseHeldUp, stillMatters } from './heldUp.ts';
+import { USUAL } from './much.ts';
 import { type DueDay, dueDay, dueOnDay, nextDue } from './nextDue.ts';
 import { onItsWay } from './onItsWay.ts';
 import {
@@ -95,7 +96,8 @@ export function runsOutOn(
     return addDays(on, Math.round((orderLasts * halves) / (2 * holds * (packs ?? 1))));
   }
   if (!supply || (supply.orders > 0 && !orderLasts)) return null;
-  return addDays(supply.on, supply.left + supply.orders * (orderLasts ?? 0));
+  const { on, left, orders, share = USUAL } = supply;
+  return addDays(on, left + Math.round((orders * (orderLasts ?? 0) * share) / USUAL));
 }
 
 /**
@@ -107,6 +109,8 @@ export function afterGetting(
   day: DateOnly,
   /** The day it was due, as whoever did it saw it. */
   dueOn?: DateOnly,
+  /** How much came, in hundredths of the usual. */
+  share = USUAL,
 ): Supply {
   // What there is none of is what the Supply says by then, not the report from before.
   const item = ranOut ? { ...known, low: null } : known;
@@ -118,7 +122,31 @@ export function afterGetting(
   }
   const until = low ? addDays(low.noticedOn, low.lastsDays) : runsOutOn(item);
   const left = until ? Math.max(0, daysFrom(day, until)) : 0;
-  return { on: day, left, orders: 1, ...withCount(countAfterGetting(item, day)) };
+  return {
+    on: day,
+    left,
+    orders: 1,
+    ...(share !== USUAL && { share }),
+    ...withCount(countAfterGetting(item, day, share)),
+  };
+}
+
+/** How many there are in an order of that much, in halves. */
+const halvesIn = ({ holds, packs }: Pick<Told, 'holds' | 'packs'>, share: number) =>
+  Math.round((2 * (holds ?? 0) * (packs ?? 1) * share) / USUAL);
+
+/** After someone said how much the latest order was. */
+export function afterSizing(item: Known, share: number): Item['supply'] {
+  const { supply } = item;
+  // Someone has said what there is since.
+  if (!supply?.orders || item.kind === 'service') return supply;
+  const { share: was = USUAL, count, ...rest } = supply;
+  const more = halvesIn(item, share) - halvesIn(item, was);
+  return {
+    ...rest,
+    ...(share !== USUAL && { share }),
+    ...withCount(count && { on: count.on, halves: Math.max(0, count.halves + more) }),
+  };
 }
 
 /** That one had been done already, and whoever says so hadn't heard. What was said since stands. */
@@ -146,12 +174,16 @@ function whichDone(item: Known & Pick<Item, 'low'>, dueOn?: DateOnly): DueDay | 
 const withCount = (count: Count | undefined) => (count ? { count } : {});
 
 /** Only if how many there were, and how many came, are both known. */
-function countAfterGetting(item: Known & Pick<Item, 'low'>, day: DateOnly): Count | undefined {
-  const { low, supply, holds, packs, uses = [] } = item;
+function countAfterGetting(
+  item: Known & Pick<Item, 'low'>,
+  day: DateOnly,
+  share: number,
+): Count | undefined {
+  const { low, supply, holds, uses = [] } = item;
   const before = low ? lasting(low.lastsDays, uses, low.noticedOn) : supply?.count;
   if (!before || !holds || !inUse(uses)) return undefined;
   const { on, halves } = countOn(before, uses, day);
-  return { on, halves: halves + 2 * holds * (packs ?? 1) };
+  return { on, halves: halves + halvesIn(item, share) };
 }
 
 /** After someone said how many days' worth there is. */
@@ -178,7 +210,7 @@ export const afterCounting = (halves: number, uses: Use[], day: DateOnly): Suppl
 });
 
 /** `dueOn` is the day it was due, as whoever did it saw it. `neededOn`: the one given in what it dealt with. */
-type Got = { kind: 'got'; dueOn?: DateOnly; neededOn?: DateOnly };
+type Got = { kind: 'got'; dueOn?: DateOnly; neededOn?: DateOnly; share?: number };
 
 /** Something recorded that says how much there was. `at` settles the order within a day. */
 export type SupplyEvent = { day: DateOnly; at: string } & (
@@ -217,11 +249,11 @@ export function supplyFrom(
       }
       const uses = usesAt(event.at);
       if (event.kind === 'count') return afterCounting(event.halves, uses, event.day);
-      const { day, dueOn, neededOn } = event;
+      const { day, dueOn, neededOn, share } = event;
       const known = knownAt(event.at);
       const given = neededOn && keepsDay(known);
       const low = given ? { id: '', noticedOn: day, lastsDays: 0, neededOn } : null;
-      return afterGetting({ ...known, supply, uses, low }, day, dueOn);
+      return afterGetting({ ...known, supply, uses, low }, day, dueOn, share);
     }, null);
 }
 

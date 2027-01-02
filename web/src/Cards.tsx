@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Item } from '../../shared/src/api.ts';
 import { addDays, type Clock, dayName, daysFrom } from '../../shared/src/dates.ts';
+import { asksMuch } from '../../shared/src/much.ts';
 import { arrivalChoices, type Waiting } from '../../shared/src/onItsWay.ts';
 import { lastFrom, type Past, type SaidFact, thisTime } from '../../shared/src/past.ts';
 import type { Pressing } from '../../shared/src/pressing.ts';
@@ -39,7 +40,7 @@ import { useMayChange } from './mayChange.ts';
 import { Note } from './Note.tsx';
 import { OnceAsk } from './OnceAsk.tsx';
 import { ByAsk } from './OneOff.tsx';
-import { FromAsk, factAsks, type Known, PriceAsk } from './OrderFacts.tsx';
+import { FromAsk, factAsks, type Known, muchAsk, PriceAsk } from './OrderFacts.tsx';
 import { DUE_LABEL, LASTS, LEFT_LABEL, leadQuestion, leftChoices } from './questions.ts';
 import { useFold } from './Standing.tsx';
 import { Cue } from './Types.tsx';
@@ -942,6 +943,7 @@ export function ComingCard({
   };
   const asks = [
     day,
+    ...(asksMuch(item) ? [muchAsk(item.order, known, onFact)] : []),
     ...factAsks(item.order, item.kind, known, onFact, onEmail),
     ...(service || !mayChange ? [] : [takes]),
     ...ranOutAsk(item, today, onRanOut),

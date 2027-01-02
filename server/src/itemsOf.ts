@@ -10,6 +10,7 @@ import {
 } from '../../shared/src/counting.ts';
 import { addDays, type DateOnly, daysFrom, todayIn } from '../../shared/src/dates.ts';
 import { stillMatters } from '../../shared/src/heldUp.ts';
+import { shareOf } from '../../shared/src/much.ts';
 import { type Facts, latest, type Past, ranOutFirst } from '../../shared/src/past.ts';
 import type { Away } from '../../shared/src/routines.ts';
 import { FIRST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
@@ -510,6 +511,7 @@ function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, 
   }
   for (const order of rows(
     `SELECT item_order.*, lead_days,
+       (SELECT value FROM order_fact WHERE order_id = item_order.id AND what = 'much') AS much,
        (SELECT noticed_on FROM running_low WHERE id = low_id) AS noticed_on,
        (SELECT needed_on FROM running_low WHERE id = low_id AND undone_at IS NULL) AS needed_on
      FROM item_order JOIN item ON item.id = item_id
@@ -539,6 +541,7 @@ function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, 
       kind: 'got',
       ...given(order.needed_on),
       ...(order.due_on !== null && { dueOn: String(order.due_on) }),
+      share: shareOf(order.much),
     });
   }
   for (const check of rows(

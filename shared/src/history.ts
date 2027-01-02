@@ -1,5 +1,6 @@
 import { amount } from './counting.ts';
 import { type DateOnly, dayName, daysFrom } from './dates.ts';
+import { muchCompared, muchWords } from './much.ts';
 import { type Facts, fromWords, priceName, stop, timingWords } from './past.ts';
 import { sentence } from './runningLow.ts';
 
@@ -74,12 +75,20 @@ export function historyWords(one: Happened, today: DateOnly): { what: string; de
       };
     case 'order': {
       const said = [
+        muchCompared(one.much),
         fromWords(one.supplier, one.of.kind),
         typeof one.price === 'number' && `${priceName(one.price)}`,
       ].filter((words) => words !== false && words !== '');
       const facts =
         said.length > 0 &&
-        stop(sentence(said.join(', ')) + saidBy(one.saidBy?.supplier, one.saidBy?.price));
+        stop(
+          sentence(said.join(', ')) +
+            saidBy(
+              muchWords(one.much) ? one.saidBy?.much : undefined,
+              one.saidBy?.supplier,
+              one.saidBy?.price,
+            ),
+        );
       const timing = timingWords(one.timing);
       const went = timing?.replace('.', `${saidBy(one.saidBy?.timing)}.`);
       const fixed = join(facts, went, one.fixedBy && `Corrected by ${one.fixedBy}.`);

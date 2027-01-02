@@ -1,5 +1,6 @@
 import type { Item } from './api.ts';
 import { addDays, type DateOnly } from './dates.ts';
+import { muchValue, readMuch } from './much.ts';
 import { cleanName, sameName } from './names.ts';
 import { sentence } from './runningLow.ts';
 
@@ -14,6 +15,8 @@ export interface Facts {
   link?: string | null;
   /** How its timing went. Only for one that has arrived. */
   timing?: Timing | null;
+  /** How much it was next to the usual, as `readMuch` takes it. */
+  much?: string | null;
 }
 /** `unsure` is a real answer too: it was asked, and nobody could say. */
 export type Timing = 'inTime' | 'ranOut' | 'early' | 'unsure';
@@ -21,7 +24,8 @@ export type SaidFact =
   /** With its address, or without one it has none. Together, so one can't be left with another's. */
   | { what: 'supplier'; value: string | null; link?: string | null }
   | { what: 'price'; value: number | null }
-  | { what: 'timing'; value: Timing | null };
+  | { what: 'timing'; value: Timing | null }
+  | { what: 'much'; value: string | null };
 
 /** An order that has arrived. */
 export interface Past extends Facts {
@@ -106,9 +110,13 @@ export function checkFact(what: string, value: unknown): string | number | null 
     const name = typeof value === 'string' ? cleanName(value) : '';
     return name && name.length <= SUPPLIER_LENGTH ? name : undefined;
   }
-  if (value === null) return ['link', 'price', 'timing'].includes(what) ? null : undefined;
+  if (value === null) return ['link', 'price', 'timing', 'much'].includes(what) ? null : undefined;
   if (what === 'link') return checkLink(value);
   if (what === 'timing') return TIMINGS.find((one) => one.value === value)?.value;
+  if (what === 'much') {
+    const much = readMuch(value);
+    return much && muchValue(much);
+  }
   if (what !== 'price') return undefined;
   return Number.isInteger(value) && Number(value) >= 0 && Number(value) <= MOST_PRICE
     ? Number(value)

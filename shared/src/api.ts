@@ -129,7 +129,15 @@ export interface Item {
    * known, and is what counts for something a Routine uses. `due` is which one was done, for a service
    * that keeps its day.
    */
-  supply: { on: string; left: number; orders: number; count?: Count; due?: DueDay } | null;
+  supply: {
+    on: string;
+    left: number;
+    orders: number;
+    /** How much that order was, in hundredths of the usual. Missing if it was the usual. */
+    share?: number;
+    count?: Count;
+    due?: DueDay;
+  } | null;
   low: {
     id: string;
     noticedOn: string;

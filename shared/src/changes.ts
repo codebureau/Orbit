@@ -3,6 +3,7 @@ import type { Everything, Item, Person, Says } from './api.ts';
 import { changesFrom, countOn, inUse, type Portion, usesOf } from './counting.ts';
 import { type DateOnly, todayIn } from './dates.ts';
 import { stillMatters } from './heldUp.ts';
+import { shareOf } from './much.ts';
 import { cleanName, sameName } from './names.ts';
 import { arrivalDay, dealsWith } from './onItsWay.ts';
 import { clashes, clashesAgain, linked, named } from './pairs.ts';
@@ -14,6 +15,7 @@ import {
   afterCounting,
   afterGetting,
   afterSaying,
+  afterSizing,
   arrivedAbout,
   isOneOff,
   keepsDay,
@@ -325,7 +327,7 @@ function withPast({ past = [], shop }: Item, one: Past): Pick<Item, 'past' | 'sh
   return { past: latest(all), shop: older };
 }
 const pastOf = (
-  { id, orderedOn, supplier, link, price }: NonNullable<Item['order']>,
+  { id, orderedOn, supplier, link, price, much }: NonNullable<Item['order']>,
   arrivedOn: string | null,
   { kind, heldUp, ranOut }: Pick<Item, 'kind' | 'heldUp' | 'ranOut'>,
 ): Past => ({
@@ -336,6 +338,7 @@ const pastOf = (
   ...(supplier && { supplier }),
   ...(link && { link }),
   ...(typeof price === 'number' && { price }),
+  ...(much && { much }),
   ...(heldUp && stillMatters(heldUp, orderedOn, ranOut) && { heldUp: true as const }),
   ...(ranOutFirst(ranOut, arrivedOn) && { timing: 'ranOut' as const }),
 });
@@ -626,6 +629,12 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
       return edit((item) => ({
         ...item,
         order: item.order && said(item.order),
+        // Only the latest is still in what there is now. The rest shows once it is sent.
+        ...(change.what === 'much' &&
+          item.past?.[0]?.id === change.orderId &&
+          item.past[0].arrivedOn === item.supply?.on && {
+            supply: afterSizing(item, shareOf(change.value)),
+          }),
         ...(item.past && { past: item.past.map(said) }),
       }));
     }
@@ -662,7 +671,12 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
           low: dealtWith ? null : item.low,
           supply: gone
             ? item.supply
-            : afterGetting(dealtWith ? item : { ...item, low: null }, arrived, change.dueOn),
+            : afterGetting(
+                dealtWith ? item : { ...item, low: null },
+                arrived,
+                change.dueOn,
+                shareOf(item.order.much),
+              ),
           ...withPast(item, pastOf(item.order, arrivedOn, item)),
         };
       });

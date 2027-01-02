@@ -16,6 +16,7 @@ import {
   type Tick,
   usuallyLasts,
 } from '../../shared/src/lookingBack.ts';
+import { muchWords } from '../../shared/src/much.ts';
 import { priceName, supplierName } from '../../shared/src/past.ts';
 import { duration, sentence } from '../../shared/src/runningLow.ts';
 import { within } from '../../shared/src/suggest.ts';
@@ -203,34 +204,39 @@ export function LookingBackSheet({
                     />
                   )}
                   {isOpen &&
-                    group.those.map(({ id, of, day, price, supplier, took, timing, lasted }) => (
-                      <button
-                        className="fact under"
-                        type="button"
-                        key={id}
-                        onClick={() => onPick(of)}
-                      >
-                        <strong>{by === 'thing' ? sentence(dayName(day, today)) : of.name}</strong>
-                        <span className="amount">
-                          {price === null ? 'No cost given' : priceName(price)}
-                        </span>
-                        <span className="stands">
-                          {[
-                            by !== 'thing' && sentence(dayName(day, today)),
-                            by !== 'supplier' && supplier && supplierName(supplier),
-                            (by === 'thing' || by === 'supplier') &&
-                              took !== undefined &&
-                              `took ${within(took)}`,
-                            by === 'thing' && timing === 'ranOut' && 'ran out first',
-                            by === 'thing' &&
-                              lasted !== undefined &&
-                              `lasted about ${roughly(lasted)}`,
-                          ]
-                            .filter(Boolean)
-                            .join(', ')}
-                        </span>
-                      </button>
-                    ))}
+                    group.those.map(
+                      ({ id, of, day, price, supplier, took, timing, lasted, much }) => (
+                        <button
+                          className="fact under"
+                          type="button"
+                          key={id}
+                          onClick={() => onPick(of)}
+                        >
+                          <strong>
+                            {by === 'thing' ? sentence(dayName(day, today)) : of.name}
+                          </strong>
+                          <span className="amount">
+                            {price === null ? 'No cost given' : priceName(price)}
+                          </span>
+                          <span className="stands">
+                            {[
+                              by !== 'thing' && sentence(dayName(day, today)),
+                              sentence(muchWords(much)),
+                              by !== 'supplier' && supplier && supplierName(supplier),
+                              (by === 'thing' || by === 'supplier') &&
+                                took !== undefined &&
+                                `took ${within(took)}`,
+                              by === 'thing' && timing === 'ranOut' && 'ran out first',
+                              by === 'thing' &&
+                                lasted !== undefined &&
+                                `lasted about ${roughly(lasted)}`,
+                            ]
+                              .filter(Boolean)
+                              .join(', ')}
+                          </span>
+                        </button>
+                      ),
+                    )}
                 </Fragment>
               );
             })}
