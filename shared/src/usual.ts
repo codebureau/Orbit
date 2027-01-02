@@ -62,10 +62,11 @@ export function newUsual(item: Setup, one: Facts): Partial<Setup> {
   if (isOther(item, one)) {
     to.product = one.product;
     // Scanning the one before still finds it, and going back to it is one tap.
-    const before = usedToValue({
-      name: item.product ?? undefined,
-      code: item.barcode ?? undefined,
-    });
+    const { product: name, barcode: code } = item;
+    const before = usedToValue([
+      { ...(name && { name }), ...(code && { code }) },
+      ...readUsedTo(item.usedTo).filter((used) => !used.name || !sameName(used.name, name ?? '')),
+    ]);
     if (before) to.usedTo = before;
     if (item.barcode || one.code) to.barcode = one.code ?? null;
   }
@@ -88,7 +89,7 @@ export function newUsual(item: Setup, one: Facts): Partial<Setup> {
   return to;
 }
 
-/** Every other product it has been, the latest first, with the barcode last given for each. */
+/** Every other product it has been, those that were usual first and then the latest, with the barcode last given for each. */
 export function otherProducts({
   product: usual,
   order,
@@ -103,9 +104,11 @@ export function otherProducts({
   const said = [...(order ? [order] : []), ...past].flatMap(({ product, code }) =>
     product ? [{ name: product, ...(code && { code }) }] : [],
   );
-  const { name, code } = readUsedTo(usedTo);
-  const before = name ? [{ name, ...(code && { code }) }] : [];
-  for (const one of [...said, ...before, ...products]) {
+  // Its barcode may have been put right while it was the usual, so that goes first.
+  const before = readUsedTo(usedTo).flatMap(({ name, code }) =>
+    name ? [{ name, ...(code && { code }) }] : [],
+  );
+  for (const one of [...before, ...said, ...products]) {
     if (sameName(one.name, usual ?? '')) continue;
     const known = all.find(({ name }) => sameName(name, one.name));
     if (!known) all.push({ ...one });
@@ -117,5 +120,5 @@ export function otherProducts({
 /** Whether that barcode is on this, whichever product of it that is. */
 export const hasBarcode = (item: Item, code: string) =>
   item.barcode === code ||
-  readUsedTo(item.usedTo).code === code ||
+  readUsedTo(item.usedTo).some((one) => one.code === code) ||
   otherProducts(item).some((one) => one.code === code);

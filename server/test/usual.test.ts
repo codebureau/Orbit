@@ -264,6 +264,13 @@ test('taken back, Looking back is as it was, though the usual had no name', asyn
   ])
     await answer(String(question), value);
   expect(await read('/bought')).toEqual(before);
+  // Named another day, all that nobody had named are that.
+  later(3 * DAY);
+  await got(0, alex, '2026-03-12');
+  later(3 * DAY);
+  await answer('product', 'Example Clumping');
+  const names = (await read('/bought')).map(({ product }: { product?: string }) => product);
+  expect(names.sort()).toEqual(['Example Clumping', 'Example Clumping', 'Example Crystals']);
 });
 
 test('a name put right the same day was never another product', async () => {

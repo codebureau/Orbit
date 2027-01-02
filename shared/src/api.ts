@@ -120,7 +120,7 @@ export interface Item {
   product?: string | null;
   /** Those it was that no order in `past` says, latest first. Missing if there are none. */
   products?: { name: string; code?: string }[];
-  /** What was usual before something else took its place: its barcode, then its name. Either may be missing. */
+  /** What was usual before something else took its place: its barcode, then its name, a line each. */
   usedTo?: string | null;
   /**
    * For something a Routine uses: what one is called, such as "tablet", how many of them are in what is

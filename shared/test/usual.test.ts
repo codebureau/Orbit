@@ -122,10 +122,33 @@ test('what was usual before is its barcode, its name or both', () => {
     { name: '2000000000015' },
     { name: '20000000' },
   ]) {
-    const value = usedToValue(one);
-    expect(readUsedTo(value)).toEqual(one);
+    const value = usedToValue([one]);
+    expect(readUsedTo(value)).toEqual([one]);
     expect(checkAnswer('usedTo', value)).toBe(value);
   }
   for (const value of ['', ' ', 7, '123 x'.repeat(40)])
     expect(checkAnswer('usedTo', value)).toBeUndefined();
+});
+
+test('each that was usual is remembered, with the barcode it had last', () => {
+  const past = [got({ product: 'Example Clumping', code: '2000000000015' })];
+  const first = litter({ past, barcode: '2000000000046' });
+  const second = {
+    ...first,
+    ...newUsual(first, got({ product: 'Example Crystals', much: '100' })),
+  };
+  expect(otherProducts(second)).toEqual([{ name: 'Example Clumping', code: '2000000000046' }]);
+  const third = { ...second, ...newUsual(second, got({ product: 'Example Pine', much: '100' })) };
+  expect(otherProducts(third).map(({ name }) => name)).toEqual([
+    'Example Crystals',
+    'Example Clumping',
+  ]);
+  expect(hasBarcode(third, '2000000000046')).toBe(true);
+  // Gone back to, it isn't there twice.
+  const back = { ...third, ...newUsual(third, got({ product: 'Example Clumping', much: '100' })) };
+  const again = { ...back, ...newUsual(back, got({ product: 'Example Pine', much: '100' })) };
+  expect(otherProducts(again).map(({ name }) => name)).toEqual([
+    'Example Clumping',
+    'Example Crystals',
+  ]);
 });

@@ -173,8 +173,8 @@ function lastedIn(db: Db, { id }: Seen, ranOut: RanOut) {
         return Date.parse(next.setAt) - Date.parse(setAt) > DAY_MS;
       });
     const then = all.findLast(({ setAt }) => setAt <= at);
-    if (then) return then.value === null ? undefined : String(then.value);
-    const first = all.find(({ value }) => value !== null)?.value;
+    if (then && then.value !== null) return String(then.value);
+    const first = all.find(({ setAt, value }) => setAt > at && value !== null)?.value;
     return first === undefined || isKept(first) ? undefined : String(first);
   };
   /** Whether what was bought then was different. If nobody had said, it was as they say now. */
