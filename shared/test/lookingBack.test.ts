@@ -527,7 +527,7 @@ test('a different amount is put next to what that much of the usual costs', () =
   ];
   const [group] = look(all).groups;
   expect(group && partWords(group, 'thing').detail).toContain(
-    'That much of the usual cost about 15.00.',
+    'Bought in the usual amount, that much cost about 15.00.',
   );
 });
 
@@ -541,4 +541,11 @@ test('how long one lasts goes by the usual product, and by what has been usual s
   ];
   expect(usuallyLasts(each, 60, { product: 'Example Clumping' })).toBe(30);
   expect(usuallyLasts(each, 60, { product: 'Example Crystals' })).toBeUndefined();
+});
+
+test('one product that nobody called the usual still says how long it lasts', () => {
+  const each = ['2026-12-01', '2026-11-01', '2026-10-01'].map((day) =>
+    bought('Litter', day, null, { ...crystals, lasted: 40 }),
+  );
+  expect(usuallyLasts(each, 60, { product: null })).toBe(40);
 });

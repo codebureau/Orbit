@@ -448,6 +448,10 @@ export function registerOrders(
         .prepare(`SELECT arrived_at FROM item_order WHERE ${OWN_ORDER}`)
         .get(orderId, household.id);
       if (!order) return answer(request, reply, false);
+      // What is usual is part of setting it up.
+      if (what === 'again' && value === 'yes' && !household.canChange) {
+        return reply.code(403).send({ error: 'cannot_change' } satisfies ApiError);
+      }
       const at = before(request.body.ago);
       // It was about an arrival that has since been taken back.
       if (

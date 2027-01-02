@@ -157,9 +157,15 @@ test('a smaller bag than usual is asked about in turn, and what is left follows 
   await expect(ask).toContainText('Next: where it is from');
   await page.screenshot({ path: info.outputPath('usual.png'), animations: 'disabled' });
   await pause(page);
-  await group.getByRole('button', { name: 'Different amount' }).click();
+  // The second half of a double tap answers nothing that takes its place.
+  const place = await group.getByRole('button', { name: 'Different amount' }).boundingBox();
+  if (!place) throw new Error('Nowhere to tap');
+  for (const _ of [1, 2]) await page.mouse.click(place.x + 30, place.y + 20);
   const amounts = ask.getByRole('group', { name: 'How much Potting mix was it?' });
   await expect(amounts.getByRole('button', { name: 'The same' })).toHaveCount(0);
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+  await page.keyboard.press('Tab');
+  await expect(amounts.getByRole('button').first()).toBeFocused();
   await pause(page);
   await amounts.getByRole('button', { name: 'Another amount' }).click();
   const field = ask.getByLabel('How much Potting mix was it?');

@@ -97,8 +97,10 @@ export function runsOutOn(
     return addDays(on, Math.round((orderLasts * halves) / (2 * holds * (packs ?? 1))));
   }
   if (!supply) return null;
-  const { on, left, orders, share = USUAL, lasts } = supply;
-  if (orders > 0 && lasts) return addDays(on, left + lasts);
+  const { on, left, orders, share = USUAL, usually } = supply;
+  if (orders > 0 && usually) {
+    return addDays(on, left + Math.max(1, Math.round((usually * share) / USUAL)));
+  }
   if (orders > 0 && !orderLasts) return null;
   return addDays(on, left + Math.round((orders * (orderLasts ?? 0) * share) / USUAL));
 }
@@ -129,19 +131,14 @@ export function afterGetting(
     on: day,
     left,
     orders: 1,
-    ...sized(item, share),
+    ...sized(item.orderLasts, share),
     ...withCount(countAfterGetting(item, day, share)),
   };
 }
 
-/** How long that much lasts is settled then, by what the usual was. */
-const sized = ({ orderLasts }: Pick<Told, 'orderLasts'>, share: number) =>
-  share === USUAL
-    ? {}
-    : {
-        share,
-        ...(orderLasts && { lasts: Math.max(1, Math.round((orderLasts * share) / USUAL)) }),
-      };
+/** How long that much lasts goes by what the usual was then. */
+const sized = (orderLasts: number | null | undefined, share: number) =>
+  share === USUAL ? {} : { share, ...(orderLasts && { usually: orderLasts }) };
 
 /** How many there are in an order of that much, in halves. */
 const halvesIn = ({ holds, packs }: Pick<Told, 'holds' | 'packs'>, share: number) =>
@@ -152,11 +149,11 @@ export function afterSizing(item: Known, share: number): Item['supply'] {
   const { supply } = item;
   // Someone has said what there is since.
   if (!supply?.orders || item.kind === 'service') return supply;
-  const { share: was = USUAL, lasts: _, count, ...rest } = supply;
+  const { share: was = USUAL, usually, count, ...rest } = supply;
   const more = halvesIn(item, share) - halvesIn(item, was);
   return {
     ...rest,
-    ...sized(item, share),
+    ...sized(was === USUAL ? item.orderLasts : usually, share),
     ...withCount(count && { on: count.on, halves: Math.max(0, count.halves + more) }),
   };
 }

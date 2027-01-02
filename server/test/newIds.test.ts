@@ -164,6 +164,7 @@ test('every id sent to an address is known to be of something new, or already th
   const refers: Record<string, string[]> = {
     'DELETE /fixes/:fixId': ['fixId'],
     'POST /items/:itemId/held-up': ['lowId'],
+    'PUT /items/:itemId/answers/:question': ['order'],
     'POST /items/:itemId/got': ['knew'],
     'PUT /running-low/:lowId/got-it': ['knew'],
     'POST /routines': ['insteadOf'],

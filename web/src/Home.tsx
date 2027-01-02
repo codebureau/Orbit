@@ -53,7 +53,7 @@ import { ItemsSheet } from './ItemsSheet.tsx';
 import { LOOKING, type Looking, LookingBackSheet } from './LookingBackSheet.tsx';
 import { type Left, LeftAsk, LookSheet } from './LookSheet.tsx';
 import { MayChange, mayChangeIt } from './mayChange.ts';
-import { OneAsk } from './OneAsk.tsx';
+import { OneAsk, unsureOn } from './OneAsk.tsx';
 import { Loading, Orbit } from './Orbit.tsx';
 import { OrbitView } from './OrbitView.tsx';
 import type { Known } from './OrderFacts.tsx';
@@ -1107,8 +1107,10 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
     );
 
   /** What was said of what came and, if that is the usual from now on, what that changes. */
-  function sayUsual(item: Item, one: Past, { facts, answers = [], text }: Said) {
+  function sayUsual(item: Item, one: Past, { facts, answers = [], text, naming }: Said) {
     const itemId = item.id;
+    // Asked again another day, not straight away.
+    if (facts.some(({ value }) => value === 'unsure')) skip(one.id, unsureOn(today));
     const fact = { kind: 'fact' as const, itemId, orderId: one.id };
     const known = { value: one.product ?? null, code: one.code ?? null };
     act(
@@ -1120,7 +1122,10 @@ export function Home({ person, household, backup, onSignedOut, onCannotChange }:
           }
           return { ...fact, ...said, was: one[said.what] ?? null } as Doing;
         }),
-        ...answers.map((said) => ({ kind: 'answer', itemId, ...said }) as Doing),
+        ...answers.map(
+          (said) =>
+            ({ kind: 'answer', itemId, ...(!naming && { order: one.id }), ...said }) as Doing,
+        ),
       ],
       text
         ? {

@@ -306,6 +306,7 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
     case 'answer':
       return send('PUT', `/items/${itemId}/answers/${change.question}`, {
         value: change.value,
+        order: change.order,
         ago,
       });
     case 'photo':

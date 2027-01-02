@@ -1,4 +1,4 @@
-import { LONGEST_ORDER_DAYS } from './answers.ts';
+import { LONGEST_ORDER_DAYS, readUsedTo, usedToValue } from './answers.ts';
 import type { Item } from './api.ts';
 import { MOST_HOLDS } from './counting.ts';
 import { asksMuch, readMuch, shareOf, USUAL } from './much.ts';
@@ -34,7 +34,7 @@ export function whichAsks(
       ? ['usual']
       : [
           isOther(item, one) && !one.code && 'code',
-          isOther(item, one) && !one.much && 'much',
+          Boolean(one.product) && !one.much && asksMuch(item) && 'much',
           mayChange && isDifferent(item, one) && !one.again && 'again',
           // Once it has a name, one that is different can be told apart.
           mayChange && !item.product && one.again !== 'yes' && 'name',
@@ -49,7 +49,10 @@ export function whichAsks(
 export const gotWords = (item: Kept, one: Bought) =>
   (isOther(item, one) && one.product) || readMuch(one.much)?.words || 'this much';
 
-type Setup = Pick<Item, 'product' | 'barcode' | 'pack' | 'packs' | 'holds' | 'orderLasts'>;
+type Setup = Pick<
+  Item,
+  'product' | 'usedTo' | 'barcode' | 'pack' | 'packs' | 'holds' | 'orderLasts'
+>;
 /**
  * What changes when that is the usual from now on, going by how much it was. How long it lasts is only an
  * estimate. A size nobody gave isn't made up, so it is left to be said.
@@ -58,6 +61,12 @@ export function newUsual(item: Setup, one: Facts): Partial<Setup> {
   const to: Partial<Setup> = {};
   if (isOther(item, one)) {
     to.product = one.product;
+    // Scanning the one before still finds it, and going back to it is one tap.
+    const before = usedToValue({
+      name: item.product ?? undefined,
+      code: item.barcode ?? undefined,
+    });
+    if (before) to.usedTo = before;
     if (item.barcode || one.code) to.barcode = one.code ?? null;
   }
   const much = readMuch(one.much);
@@ -85,12 +94,18 @@ export function otherProducts({
   order,
   past = [],
   products = [],
-}: Pick<Item, 'product' | 'order' | 'past' | 'products'>): { name: string; code?: string }[] {
+  usedTo,
+}: Pick<Item, 'product' | 'order' | 'past' | 'products' | 'usedTo'>): {
+  name: string;
+  code?: string;
+}[] {
   const all: { name: string; code?: string }[] = [];
   const said = [...(order ? [order] : []), ...past].flatMap(({ product, code }) =>
     product ? [{ name: product, ...(code && { code }) }] : [],
   );
-  for (const one of [...said, ...products]) {
+  const { name, code } = readUsedTo(usedTo);
+  const before = name ? [{ name, ...(code && { code }) }] : [];
+  for (const one of [...said, ...before, ...products]) {
     if (sameName(one.name, usual ?? '')) continue;
     const known = all.find(({ name }) => sameName(name, one.name));
     if (!known) all.push({ ...one });
@@ -101,4 +116,6 @@ export function otherProducts({
 
 /** Whether that barcode is on this, whichever product of it that is. */
 export const hasBarcode = (item: Item, code: string) =>
-  item.barcode === code || otherProducts(item).some((one) => one.code === code);
+  item.barcode === code ||
+  readUsedTo(item.usedTo).code === code ||
+  otherProducts(item).some((one) => one.code === code);

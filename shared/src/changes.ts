@@ -203,7 +203,8 @@ export type ItemChange = Kept & { itemId: string } & (
       }
     /** Adds an Item that isn't Running low. */
     | { kind: 'track'; name: string; justMe?: true }
-    | { kind: 'answer'; question: Question; value: Answers[Question] }
+    /** `order`: what came that is the usual from now on. It only counts if that is what was said of it. */
+    | { kind: 'answer'; question: Question; value: Answers[Question]; order?: string }
     /**
      * Null takes it away. Without `data`, a JPEG as base64, it is one it had before. `was`: the
      * one it replaces. To undo, only that one is replaced: if someone has chosen another, theirs stands.
@@ -727,7 +728,12 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
     case 'track':
       return named(items, change.name, change.justMe) ? items : [...items, blank(change)];
     case 'answer':
-      return edit((item) => ({ ...item, [change.question]: change.value }));
+      return edit((item) => {
+        const from = [item.order, ...(item.past ?? [])].find((one) => one?.id === change.order);
+        // Someone else had already said that it isn't the usual from now on.
+        if (change.order && from?.again !== 'yes') return item;
+        return { ...item, [change.question]: change.value };
+      });
     case 'photo':
       return edit((item) =>
         change.undo && (item.photo ?? null) !== change.was

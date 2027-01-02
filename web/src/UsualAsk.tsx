@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Answers } from '../../shared/src/answers.ts';
 import type { Item } from '../../shared/src/api.ts';
 import { type Past, PRODUCT_LENGTH, type SaidFact, stop } from '../../shared/src/past.ts';
@@ -8,12 +8,15 @@ import { gotWords, isOther, newUsual, otherProducts, type Which } from '../../sh
 import { Choices } from './Choices.tsx';
 import { MuchAsk } from './OrderFacts.tsx';
 import { Scan } from './Scan.tsx';
+import { ignoreSecondTap } from './taps.ts';
 
 type Setting = { [Q in keyof Answers]: { question: Q; value: Answers[Q] } }[keyof Answers];
 /** What is said of what came, and what that changes about the usual, if anything. */
 export interface Said {
   facts: SaidFact[];
   answers?: Setting[];
+  /** It only says what the usual is called, which has nothing to do with what came. */
+  naming?: true;
   /** To show with Undo, where it changes the usual. */
   text?: string;
 }
@@ -24,12 +27,15 @@ export function ProductAsk({
   hint,
   chosen,
   known = [],
+  focus = false,
   onChoose,
 }: {
   label: string;
   hint?: string;
   chosen?: string | null;
   known?: { name: string; code?: string }[];
+  /** Whether it takes the place of what was just tapped. */
+  focus?: boolean;
   onChoose: (name: string, code?: string) => void;
 }) {
   const [typing, setTyping] = useState(known.length === 0);
@@ -44,7 +50,10 @@ export function ProductAsk({
         ]}
         chosen={chosen ?? undefined}
         onChoose={(name) => {
-          if (!name) return setTyping(true);
+          if (!name) {
+            ignoreSecondTap();
+            return setTyping(true);
+          }
           onChoose(name, known.find((one) => one.name === name)?.code);
         }}
       />
@@ -68,6 +77,8 @@ export function ProductAsk({
           autoComplete="off"
           maxLength={PRODUCT_LENGTH}
           defaultValue={chosen ?? ''}
+          // biome-ignore lint/a11y/noAutofocus: it replaces the button just tapped to ask for it
+          autoFocus={focus || known.length > 0}
         />
       </label>
       <button className="chip" type="submit">
@@ -94,12 +105,15 @@ function CodeAsk({
         label={`Scan the barcode of ${product}?`}
         hint="Then scanning it finds this next time."
         options={[{ value: 'scan', label: 'Scan it' }]}
-        onChoose={() => setScanning(true)}
+        onChoose={() => {
+          ignoreSecondTap();
+          setScanning(true);
+        }}
       />
     );
   }
   return (
-    <>
+    <Here about={tries}>
       <Scan
         key={tries}
         onCode={(code) => {
@@ -113,7 +127,21 @@ function CodeAsk({
           {problem}
         </p>
       )}
-    </>
+    </Here>
+  );
+}
+
+/** What was just tapped has gone, so carry on from what took its place. */
+function Here({ about, children }: { about?: unknown; children: ReactNode }) {
+  const place = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each time there is something new here
+  useEffect(() => {
+    if (document.activeElement === document.body) place.current?.focus({ preventScroll: true });
+  }, [about]);
+  return (
+    <div ref={place} tabIndex={-1} className="next">
+      {children}
+    </div>
   );
 }
 
@@ -166,14 +194,18 @@ export function UsualAsk({
       onChoose={(value) => say({ what: 'much', value })}
     />
   );
-  if (question === 'much' || different === 'amount') return much;
+  if (different === 'amount') return <Here>{much}</Here>;
+  if (question === 'much') return much;
   if (different === 'product') {
     return (
-      <ProductAsk
-        label={`Which ${name} was it?`}
-        known={otherProducts(item)}
-        onChoose={(value, code) => say({ what: 'product', value, ...(code && { code }) })}
-      />
+      <Here>
+        <ProductAsk
+          label={`Which ${name} was it?`}
+          known={otherProducts(item)}
+          focus
+          onChoose={(value, code) => say({ what: 'product', value, ...(code && { code }) })}
+        />
+      </Here>
     );
   }
   switch (question) {
@@ -188,10 +220,21 @@ export function UsualAsk({
             { value: 'product', label: 'Different product' },
           ]}
           onChoose={(value) => {
-            if (value !== 'yes') return setDifferent(value === 'amount' ? 'amount' : 'product');
+            if (value !== 'yes') {
+              ignoreSecondTap();
+              return setDifferent(value === 'amount' ? 'amount' : 'product');
+            }
             say(
               { what: 'much', value: '100' },
-              ...(item.product ? [{ what: 'product' as const, value: item.product }] : []),
+              ...(item.product
+                ? [
+                    {
+                      what: 'product' as const,
+                      value: item.product,
+                      ...(item.barcode && { code: item.barcode }),
+                    },
+                  ]
+                : []),
             );
           }}
         />
@@ -235,6 +278,7 @@ export function UsualAsk({
             onSay({
               facts: one.product ? [] : [{ what: 'product', value }],
               answers: [{ question: 'product', value }],
+              naming: true,
             })
           }
         />

@@ -19,6 +19,7 @@ export type Answers = Required<
     | 'pack'
     | 'packs'
     | 'product'
+    | 'usedTo'
     | 'unit'
     | 'holds'
     | 'soon'
@@ -45,6 +46,7 @@ const QUESTIONS = [
   'pack',
   'packs',
   'product',
+  'usedTo',
   'unit',
   'holds',
   'soon',
@@ -97,6 +99,16 @@ export function readLasted(value: unknown): Lasted[] | undefined {
 export const lastedValue = (all: Lasted[]) =>
   all.map(({ from, to, days }) => `${from} ${to} ${days}`).join(',');
 
+/** "2000000000015 Example Clumping", or only one of them. */
+export function readUsedTo(value: unknown): { name?: string; code?: string } {
+  const [, code, name] =
+    (typeof value === 'string' && /^(\d{8,14}(?= |$))? ?(.*)$/u.exec(value)) || [];
+  return { ...(name && { name }), ...(code && { code }) };
+}
+/** Undefined if there is neither. A name that starts like a barcode is told from one by the space before it. */
+export const usedToValue = ({ name, code }: { name?: string; code?: string }) =>
+  name ? `${code ?? ''} ${name}` : code;
+
 const whole = (value: unknown, most: number) =>
   Number.isInteger(value) && Number(value) >= 1 && Number(value) <= most;
 
@@ -119,6 +131,10 @@ export function checkAnswer(question: string, value: unknown): string | number |
   if (question === 'holds') return whole(value, MOST_HOLDS) ? Number(value) : undefined;
   if (question === 'barcode') return readBarcode(value);
   if (question === 'product') return checkProduct(value);
+  if (question === 'usedTo') {
+    const { name, code } = readUsedTo(value);
+    return usedToValue({ name: checkProduct(name), code: readBarcode(code) });
+  }
   if (question === 'note') return checkNote(value);
   if (question === 'topic') return checkTopic(value);
   if (question === 'emoji') return checkEmoji(value);

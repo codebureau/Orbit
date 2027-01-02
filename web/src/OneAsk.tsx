@@ -57,6 +57,9 @@ interface Question {
 }
 
 /** Everything worth asking about timing, best first. How something is set up is only for `mayChange`. */
+/** That someone wasn't sure yet that day. */
+export const unsureOn = (today: string) => `unsure ${today}`;
+
 function questions({
   mayChange,
   items,
@@ -129,7 +132,8 @@ function questions({
   const tried = theirs.flatMap((item): Question[] => {
     const [last] = item.past ?? [];
     const again = last?.again === 'unsure' && isDifferent(item, last) && !item.order;
-    if (!again || last.arrivedOn === today || skipped.includes(`${last.id} later`)) return [];
+    const asked = last?.arrivedOn === today || skipped.includes(`${last?.id} ${unsureOn(today)}`);
+    if (!again || asked || skipped.includes(`${last.id} later`)) return [];
     return attention(item, today)
       ? [{ key: `${last.id} later`, itemId: item.id, tried: { item, one: last } }]
       : [];

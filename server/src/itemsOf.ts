@@ -142,6 +142,7 @@ export function itemsOf(
         pack = null,
         packs = null,
         product,
+        usedTo,
         unit = null,
         holds = null,
         soon,
@@ -203,6 +204,7 @@ export function itemsOf(
         ...(note && { note }),
         ...(barcode && { barcode }),
         ...(product && { product }),
+        ...(usedTo && { usedTo }),
         // Said to be nothing in particular is something someone said.
         ...(typeof topic === 'string' && { topic }),
         ...(emoji && { emoji }),

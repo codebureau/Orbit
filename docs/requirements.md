@@ -68,6 +68,8 @@ built around that moment.
   Yes changes the product, size and Barcode, and how long an order lasts in proportion, which is an estimate to put
   right. What was bought before keeps what it was. "Just this once" changes nothing. "Not sure yet" is asked again
   once it is time to buy. Only someone who can change the Item is asked.
+- What was usual before is remembered with its Barcode, so it is still found and can be gone back to. If someone else
+  has already said it was just this once, theirs stands and the usual doesn't change.
 - Which product is usually bought is asked when setting up, or once after one comes, and can be skipped.
 - **However late a Got it is sent, it counts once.** Said by two People a day apart or less, it is one. Further
   apart it was got twice, and both are kept.
@@ -253,7 +255,7 @@ built around that moment.
   the usual one's, and a change in how often isn't said while the amounts differ.
 - **Only the same product is compared with itself.** A thing bought as several products says how many and which was
   latest. Opened, each has its own times, how long it lasts and what it cost. One nobody named is taken to be what
-  was usual then. Where a different amount was bought, it says about what that much of the usual costs.
+  was usual then. A name put right within a day was never another product; changed later, it is one. Where a different amount was bought, it says about what that much of the usual costs.
 - Where the usual changed, it says so on the one it changed with. How long one lasts only goes by the usual since.
 - Once the latest three or more of what is bought now agree, the average of up to six is put next to how long one
   is set to last. After a holiday, or several bought close together, nothing is said until they agree again. If

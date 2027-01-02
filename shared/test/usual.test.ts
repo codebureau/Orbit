@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { checkAnswer, readUsedTo, usedToValue } from '../src/answers.ts';
 import type { Item } from '../src/api.ts';
 import type { Past } from '../src/past.ts';
 import {
@@ -31,6 +32,8 @@ const asks = (item: Item, one: Past, mayChange = true, skipped: string[] = []) =
 test('the usual is one question, and nothing more is asked about it', () => {
   expect(asks(litter(), got())).toEqual(['usual']);
   expect(asks(litter(), got({ much: '100', product: 'Example Clumping' }))).toEqual([]);
+  // Said while it was On its way.
+  expect(asks(litter(), got({ product: 'Example Clumping' }))).toEqual(['much']);
   expect(asks(litter(), got(), true, ['one usual'])).toEqual([]);
   expect(asks(litter({ kind: 'service' }), got())).toEqual([]);
 });
@@ -58,6 +61,7 @@ test('from now on, what is bought changes, and how long it lasts follows from ho
   const other = got({ product: 'Example Crystals', code: '2000000000022', much: '33 5 kg' });
   expect(newUsual(litter(), other)).toEqual({
     product: 'Example Crystals',
+    usedTo: '2000000000015 Example Clumping',
     barcode: '2000000000022',
     pack: '5 kg',
     packs: null,
@@ -66,6 +70,7 @@ test('from now on, what is bought changes, and how long it lasts follows from ho
   // The old barcode isn't on the new one.
   expect(newUsual(litter(), got({ product: 'Example Crystals', much: '100' }))).toEqual({
     product: 'Example Crystals',
+    usedTo: '2000000000015 Example Clumping',
     barcode: null,
   });
   // Only an amount leaves which product it is alone.
@@ -107,4 +112,20 @@ test('each other product is known once, with its barcode, so scanning either fin
   for (const code of ['2000000000015', '2000000000022', '2000000000039'])
     expect(hasBarcode(item, code)).toBe(true);
   expect(hasBarcode(item, '2000000000046')).toBe(false);
+});
+
+test('what was usual before is its barcode, its name or both', () => {
+  for (const one of [
+    { name: 'Example Clumping', code: '2000000000015' },
+    { name: 'Example Clumping' },
+    { code: '2000000000015' },
+    { name: '2000000000015' },
+    { name: '20000000' },
+  ]) {
+    const value = usedToValue(one);
+    expect(readUsedTo(value)).toEqual(one);
+    expect(checkAnswer('usedTo', value)).toBe(value);
+  }
+  for (const value of ['', ' ', 7, '123 x'.repeat(40)])
+    expect(checkAnswer('usedTo', value)).toBeUndefined();
 });

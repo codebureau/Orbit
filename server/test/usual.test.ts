@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { Everything, Item } from '../../shared/src/api.ts';
 import { applyTo, type Change } from '../../shared/src/changes.ts';
 import { runsOutOn } from '../../shared/src/supply.ts';
-import { newUsual } from '../../shared/src/usual.ts';
+import { hasBarcode, newUsual, otherProducts } from '../../shared/src/usual.ts';
 import { buildApp } from '../src/app.ts';
 import { type Db, openDb } from '../src/db.ts';
 import { createDeviceCode, redeemDeviceCode, setUp } from '../src/people.ts';
@@ -192,4 +192,116 @@ test('someone who can only use things says what came, but not what is usual', as
   db.prepare("UPDATE household_person SET can_change = 0 WHERE person_id = 'sam'").run();
   await say(id, 'product', crystals, sam);
   await send('PUT', `/items/${litter}/answers/product`, { value: 'x', ago: 0 }, sam, 403);
+  await say(id, 'again', { value: 'yes' }, sam, 403);
+  await say(id, 'again', { value: 'once' }, sam);
+});
+
+/** From now on, as the phone sends it. */
+async function keep(order: string, status = 200, cookie = alex) {
+  const from = await all();
+  const one = item(from).past?.find(({ id }) => id === order);
+  if (!one) throw new Error('Nothing came');
+  const to = newUsual(item(from), one);
+  await say(order, 'again', { value: 'yes', was: null }, cookie, status);
+  for (const [question, value] of Object.entries(to))
+    await send(
+      'PUT',
+      `/items/${litter}/answers/${question}`,
+      { value, order, ago: 0 },
+      cookie,
+      status,
+    );
+  return to;
+}
+const answer = (question: string, value: unknown) =>
+  send('PUT', `/items/${litter}/answers/${question}`, { value, ago: 0 });
+const later = (seconds: number) => {
+  clock = new Date(clock.getTime() + seconds * 1000);
+};
+
+test('if someone else said it was just this once, the usual stays', async () => {
+  const id = await got();
+  await say(id, 'product', crystals);
+  await say(id, 'again', { value: 'once', was: null }, sam);
+  const before = await all();
+  await keep(id, 400);
+  expect((await all()).items).toEqual(before.items);
+  const late = change({
+    kind: 'answer',
+    question: 'product',
+    value: 'Example Crystals',
+    order: id,
+  });
+  expect(applyTo(before, late, zone).items).toEqual(before.items);
+});
+
+test('the one that was usual before is still found, and can be gone back to', async () => {
+  const id = await got();
+  await say(id, 'product', crystals);
+  later(1);
+  await keep(id);
+  const now = item(await all());
+  expect(now).toMatchObject({ product: 'Example Crystals', barcode: crystals.code });
+  expect(hasBarcode(now, '2000000000015')).toBe(true);
+  expect(otherProducts(now)).toEqual([{ name: 'Example Clumping', code: '2000000000015' }]);
+});
+
+test('taken back, Looking back is as it was, though the usual had no name', async () => {
+  await answer('product', null);
+  db.exec("DELETE FROM past_answer WHERE question = 'product'");
+  await got(40 * DAY);
+  const second = await got(0, alex, '2026-02-01');
+  await say(second, 'product', crystals);
+  const before = await read('/bought');
+  later(5);
+  await keep(second);
+  later(5);
+  await say(second, 'again', { value: null });
+  for (const [question, value] of [
+    ['product', null],
+    ['barcode', '2000000000015'],
+    ['usedTo', null],
+  ])
+    await answer(String(question), value);
+  expect(await read('/bought')).toEqual(before);
+});
+
+test('a name put right the same day was never another product', async () => {
+  await answer('product', 'Example Clumpnig');
+  const id = await got();
+  later(60);
+  await answer('product', 'Example Clumping');
+  expect((await read('/bought')).find((one: { id: string }) => one.id === id).product).toBe(
+    'Example Clumping',
+  );
+});
+
+test('the cost of a smaller size isn’t compared with the bigger one it took the place of', async () => {
+  const first = await got(40 * DAY);
+  const second = await got(0, alex, '2026-02-01');
+  await say(second, 'much', { value: '33 5 kg' });
+  later(5);
+  await keep(second);
+  const bought = await read('/bought');
+  const of = (id: string) => bought.find((one: { id: string }) => one.id === id);
+  expect(of(first)).toMatchObject({ before: true });
+  expect(of(second)).toMatchObject({ kept: true });
+  expect(of(second)).not.toHaveProperty('before');
+});
+
+test('put right after the usual changed, how much still goes by what was usual then', async () => {
+  const id = await got();
+  await say(id, 'much', { value: '50' });
+  later(5);
+  await keep(id);
+  expect(item(await all()).orderLasts).toBe(30);
+  const before = await all();
+  const after = await say(id, 'much', { value: '200' });
+  expect(runsOutOn(item(after))).toBe('2026-07-08');
+  const phone = applyTo(
+    before,
+    change({ kind: 'fact', orderId: id, what: 'much', value: '200' }),
+    zone,
+  );
+  expect(runsOutOn(item(phone))).toBe('2026-07-08');
 });

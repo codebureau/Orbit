@@ -9,6 +9,9 @@ import { cameRoundIn, subjects } from './history.ts';
 import { factsOf } from './itemsOf.ts';
 import { type RanOut, ranOutOf } from './ranOut.ts';
 
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
 /** What has been bought or done and what it cost, and when Routines came round, for the phone to add up. It changes nothing. */
 export function registerBought(
   app: FastifyInstance,
@@ -143,7 +146,7 @@ function lastedIn(db: Db, { id }: Seen, ranOut: RanOut) {
   const kept = by(
     db
       .prepare(
-        `SELECT item_id, arrived_at, (SELECT value FROM order_fact AS it
+        `SELECT item_id, arrived_at, order_fact.set_at, (SELECT value FROM order_fact AS it
              WHERE it.order_id = item_order.id AND what = 'product') AS product
          FROM order_fact JOIN item_order ON item_order.id = order_id JOIN item ON item.id = item_id
          WHERE household_id = ? AND what = 'again' AND order_fact.value = 'yes'
@@ -152,7 +155,7 @@ function lastedIn(db: Db, { id }: Seen, ranOut: RanOut) {
       .all(id)
       .map((row) => ({
         item: String(row.item_id),
-        one: { at: String(row.arrived_at), product: row.product },
+        one: { at: String(row.arrived_at), saidAt: String(row.set_at), product: row.product },
       })),
   );
   /**
@@ -160,20 +163,31 @@ function lastedIn(db: Db, { id }: Seen, ranOut: RanOut) {
    * something else took its place.
    */
   const usualAt = (item: string, at: string): string | undefined => {
-    const all = (answers.get(item) ?? []).filter(({ question }) => question === 'product');
+    const isKept = (value: unknown) =>
+      kept.get(item)?.some(({ product }) => product === value) ?? false;
+    // One put right or taken back soon after was never the usual.
+    const all = (answers.get(item) ?? [])
+      .filter(({ question }) => question === 'product')
+      .filter(({ setAt }, n, { [n + 1]: next }) => {
+        if (!next || isKept(next.value)) return true;
+        return Date.parse(next.setAt) - Date.parse(setAt) > DAY_MS;
+      });
     const then = all.findLast(({ setAt }) => setAt <= at);
     if (then) return then.value === null ? undefined : String(then.value);
     const first = all.find(({ value }) => value !== null)?.value;
-    const replaced = kept.get(item)?.some(({ product }) => product === first);
-    return first === undefined || replaced ? undefined : String(first);
+    return first === undefined || isKept(first) ? undefined : String(first);
   };
   /** Whether what was bought then was different. If nobody had said, it was as they say now. */
   const isBefore = (item: string, at: string) => {
-    if (at < (kept.get(item)?.at(-1)?.at ?? '')) return true;
+    const last = kept.get(item)?.at(-1);
+    if (last && at < last.at) return true;
+    // What it changed about the usual is what it was itself.
+    const since =
+      last?.at === at ? new Date(Date.parse(last.saidAt) + MINUTE_MS).toISOString() : at;
     const all = answers.get(item) ?? [];
     return ['pack', 'packs', 'holds'].some((question) => {
       const own = all.filter((one) => one.question === question);
-      const [then, now] = [own.findLast(({ setAt }) => setAt <= at)?.value, own.at(-1)?.value];
+      const [then, now] = [own.findLast(({ setAt }) => setAt <= since)?.value, own.at(-1)?.value];
       return then != null && now != null && then !== now;
     });
   };

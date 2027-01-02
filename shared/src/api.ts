@@ -120,6 +120,8 @@ export interface Item {
   product?: string | null;
   /** Those it was that no order in `past` says, latest first. Missing if there are none. */
   products?: { name: string; code?: string }[];
+  /** What was usual before something else took its place: its barcode, then its name. Either may be missing. */
+  usedTo?: string | null;
   /**
    * For something a Routine uses: what one is called, such as "tablet", how many of them are in what is
    * bought, and what takes from it. Missing if this phone last heard from an older Orbit.
@@ -139,8 +141,8 @@ export interface Item {
     orders: number;
     /** How much that order was, in hundredths of the usual. Missing if it was the usual. */
     share?: number;
-    /** About how many days it was to last, where it wasn't. What the usual lasts can change since. */
-    lasts?: number;
+    /** About how many days the usual was to last then, where it wasn't that. It can change since. */
+    usually?: number;
     count?: Count;
     due?: DueDay;
   } | null;

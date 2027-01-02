@@ -260,7 +260,7 @@ function oftenWords(those: Bought[]): string {
   if (days.length < 5) return often;
   if (byProduct(those).length > 1) return often;
   // A smaller one is soon followed by another, which says nothing about how fast it is used.
-  if (those.some((one) => shareIn(one) !== USUAL)) return often;
+  if (those.some(({ much }) => much)) return often;
   const half = Math.floor(days.length / 2);
   const [before, lately] = [mean(days.slice(0, half + 1)), mean(days.slice(half))];
   if (before > lately * CHANGED) return `${often}, and more often lately`;
@@ -376,7 +376,7 @@ function costWords(those: Bought[]): string {
     const cost = `Last cost ${priceName(last.price)}, for ${muchWords(last.much)}.`;
     const [next] = usual;
     return next
-      ? `${cost} That much of the usual cost about ${priceName(Math.round((next.price * share) / USUAL))}.`
+      ? `${cost} Bought in the usual amount, that much cost about ${priceName(Math.round((next.price * share) / USUAL))}.`
       : cost;
   }
   const first = usual.at(-1);
@@ -472,8 +472,9 @@ export function usuallyLasts(
   /** The usual one. Any other may last longer or less. Without it, all are taken to be the same. */
   usual?: { product?: string | null },
 ): number | undefined {
+  const named = usual?.product || byProduct(those).length > 1;
   const known = those
-    .filter((one) => !usual || sameProduct(one.product, usual.product))
+    .filter((one) => !usual || !named || sameProduct(one.product, usual.product))
     .sort((a, b) => b.day.localeCompare(a.day))
     .flatMap((one) => {
       const { day, lasted, before } = one;
