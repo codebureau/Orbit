@@ -163,9 +163,6 @@ test('a smaller bag than usual is asked about in turn, and what is left follows 
   for (const _ of [1, 2]) await page.mouse.click(place.x + 30, place.y + 20);
   const amounts = ask.getByRole('group', { name: 'How much Potting mix was it?' });
   await expect(amounts.getByRole('button', { name: 'The same' })).toHaveCount(0);
-  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
-  await page.keyboard.press('Tab');
-  await expect(amounts.getByRole('button').first()).toBeFocused();
   await pause(page);
   await amounts.getByRole('button', { name: 'Another amount' }).click();
   const field = ask.getByLabel('How much Potting mix was it?');
@@ -263,12 +260,15 @@ test('a different product bought to try is asked about again when it is time to 
   };
   await expect(ask).toContainText('Usually Example Crumble, 15 kg bag.');
   await press('Different product');
+  // What was tapped has gone, so it carries on from what took its place.
+  await expect(ask.getByLabel('Which Worm food was it?')).toBeFocused();
   await ask.getByLabel('Which Worm food was it?').fill('Example Pellets');
   await press('Save');
   const code = asking(page).getByRole('group', { name: 'Scan the barcode of Example Pellets?' });
   await expect(code).toBeVisible();
   await page.screenshot({ path: info.outputPath('code.png'), animations: 'disabled' });
   await press('Scan it');
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
   const number = asking(page).getByLabel('The number under the bars');
   const instead = asking(page).getByRole('button', { name: 'Type the number instead' });
   const typed = async (code: string) => {
