@@ -272,7 +272,7 @@ test('a different product bought to try is asked about again when it is time to 
     await press('Use it');
   };
   await typed('2000000000718');
-  await expect(asking(page)).toContainText('That is the barcode of your usual one.');
+  await expect(page.getByText('That is the barcode of your usual one.')).toBeVisible();
   await typed('2000000000725');
   await expect(ask.getByRole('group', { name: 'Was Worm food as much as usual?' })).toBeVisible();
   await press('Another amount');
