@@ -17,6 +17,7 @@ import { adviseHeldUp, stillMatters } from './heldUp.ts';
 import { USUAL } from './much.ts';
 import { type DueDay, dueDay, dueOnDay, nextDue } from './nextDue.ts';
 import { onItsWay } from './onItsWay.ts';
+import { stop } from './past.ts';
 import {
   type Advice,
   advise,
@@ -95,8 +96,12 @@ export function runsOutOn(
     const { on, halves } = supply.count;
     return addDays(on, Math.round((orderLasts * halves) / (2 * holds * (packs ?? 1))));
   }
-  if (!supply || (supply.orders > 0 && !orderLasts)) return null;
-  const { on, left, orders, share = USUAL } = supply;
+  if (!supply) return null;
+  const { on, left, orders, share = USUAL, usually } = supply;
+  if (orders > 0 && usually) {
+    return addDays(on, left + Math.max(1, Math.round((usually * share) / USUAL)));
+  }
+  if (orders > 0 && !orderLasts) return null;
   return addDays(on, left + Math.round((orders * (orderLasts ?? 0) * share) / USUAL));
 }
 
@@ -126,10 +131,14 @@ export function afterGetting(
     on: day,
     left,
     orders: 1,
-    ...(share !== USUAL && { share }),
+    ...sized(item.orderLasts, share),
     ...withCount(countAfterGetting(item, day, share)),
   };
 }
+
+/** How long that much lasts goes by what the usual was then. */
+const sized = (orderLasts: number | null | undefined, share: number) =>
+  share === USUAL ? {} : { share, ...(orderLasts && { usually: orderLasts }) };
 
 /** How many there are in an order of that much, in halves. */
 const halvesIn = ({ holds, packs }: Pick<Told, 'holds' | 'packs'>, share: number) =>
@@ -140,11 +149,11 @@ export function afterSizing(item: Known, share: number): Item['supply'] {
   const { supply } = item;
   // Someone has said what there is since.
   if (!supply?.orders || item.kind === 'service') return supply;
-  const { share: was = USUAL, count, ...rest } = supply;
+  const { share: was = USUAL, usually, count, ...rest } = supply;
   const more = halvesIn(item, share) - halvesIn(item, was);
   return {
     ...rest,
-    ...(share !== USUAL && { share }),
+    ...sized(was === USUAL ? item.orderLasts : usually, share),
     ...withCount(count && { on: count.on, halves: Math.max(0, count.halves + more) }),
   };
 }
@@ -389,8 +398,12 @@ export function plan(item: Item, today: DateOnly): string {
   return `${until}. Orbit will bring it up about ${dayName(mention, today)}.`;
 }
 
+/** "Example Clumping, 2 × 15 kg bag", as far as anyone has said. */
+export const usualWords = ({ product, pack, packs }: Pick<Item, 'product' | 'pack' | 'packs'>) =>
+  [product, pack && `${packs && packs > 1 ? `${packs} × ` : ''}${pack}`].filter(Boolean).join(', ');
+
 /** What to order: "You buy 2 × 15 kg bag." */
-export function usually({ kind, pack, packs }: Item): string {
-  if (!pack || kind === 'service') return '';
-  return `You buy ${packs && packs > 1 ? `${packs} × ` : ''}${pack}.`;
+export function usually({ kind, product, pack, packs }: Item): string {
+  const what = kind !== 'service' && usualWords({ product, pack, packs });
+  return what ? stop(`You buy ${what}`) : '';
 }

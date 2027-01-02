@@ -1,4 +1,5 @@
 import type { Item } from './api.ts';
+import { readBarcode } from './barcodes.ts';
 import { addDays, type DateOnly } from './dates.ts';
 import { muchValue, readMuch } from './much.ts';
 import { cleanName, sameName } from './names.ts';
@@ -17,7 +18,14 @@ export interface Facts {
   timing?: Timing | null;
   /** How much it was next to the usual, as `readMuch` takes it. */
   much?: string | null;
+  /** Which product it was, in someone's own words, and the number under its barcode. */
+  product?: string | null;
+  code?: string | null;
+  /** Where it was different: whether that is the usual from now on. */
+  again?: Again | null;
 }
+/** `unsure`: it is asked again when it is next time to buy. */
+export type Again = 'yes' | 'once' | 'unsure';
 /** `unsure` is a real answer too: it was asked, and nobody could say. */
 export type Timing = 'inTime' | 'ranOut' | 'early' | 'unsure';
 export type SaidFact =
@@ -25,7 +33,10 @@ export type SaidFact =
   | { what: 'supplier'; value: string | null; link?: string | null }
   | { what: 'price'; value: number | null }
   | { what: 'timing'; value: Timing | null }
-  | { what: 'much'; value: string | null };
+  | { what: 'much'; value: string | null }
+  /** With its barcode, or without one it has none. Together, so one can't be left with another's. */
+  | { what: 'product'; value: string | null; code?: string | null }
+  | { what: 'again'; value: Again | null };
 
 /** An order that has arrived. */
 export interface Past extends Facts {
@@ -49,6 +60,7 @@ export function latest<T extends Pick<Past, 'got'>>(all: T[]): T[] {
   return all.filter(({ got }) => kept[got ? 'got' : 'ordered']++ < MOST_PAST);
 }
 export const SUPPLIER_LENGTH = 40;
+export const PRODUCT_LENGTH = 60;
 export const LINK_LENGTH = 1000;
 const MOST_PRICE = 100_000_00;
 
@@ -103,6 +115,12 @@ function checkLink(value: unknown): string | undefined {
   return url.href.length <= LINK_LENGTH ? url.href : undefined;
 }
 
+/** What a product is called, as it should be kept. */
+export function checkProduct(value: unknown): string | undefined {
+  const name = typeof value === 'string' ? cleanName(value) : '';
+  return name && name.length <= PRODUCT_LENGTH ? name : undefined;
+}
+
 /** The fact as it should be kept, or undefined if it isn't one. Null takes it back. */
 export function checkFact(what: string, value: unknown): string | number | null | undefined {
   if (what === 'supplier') {
@@ -110,7 +128,16 @@ export function checkFact(what: string, value: unknown): string | number | null 
     const name = typeof value === 'string' ? cleanName(value) : '';
     return name && name.length <= SUPPLIER_LENGTH ? name : undefined;
   }
-  if (value === null) return ['link', 'price', 'timing', 'much'].includes(what) ? null : undefined;
+  if (value === null) {
+    return ['link', 'price', 'timing', 'much', 'product', 'code', 'again'].includes(what)
+      ? null
+      : undefined;
+  }
+  if (what === 'product') return checkProduct(value);
+  if (what === 'code') return readBarcode(value);
+  if (what === 'again') {
+    return ['yes', 'once', 'unsure'].find((one) => one === value);
+  }
   if (what === 'link') return checkLink(value);
   if (what === 'timing') return TIMINGS.find((one) => one.value === value)?.value;
   if (what === 'much') {
@@ -198,11 +225,19 @@ export function thisTime({ low, kind, past = [] }: Pick<Item, 'low' | 'kind' | '
 }
 
 /** Where it last came from and what it last cost, as far as anyone has said. */
-export function lastFrom({ past = [], kind }: Pick<Item, 'past' | 'kind'>): string {
+export function lastFrom({
+  past = [],
+  kind,
+  product,
+}: Pick<Item, 'past' | 'kind' | 'product'>): string {
+  const [latest] = past;
+  // Only where it wasn't the usual, which is said already.
+  const other = latest?.product && product && !sameName(latest.product, product);
+  const was = other ? stop(`Last was ${latest.product}`) : '';
   const from = past.find(({ supplier }) => supplier);
   const paid = past.find(({ price }) => typeof price === 'number');
   const cost = typeof paid?.price === 'number' ? priceName(paid.price) : '';
   const last = from && `Last ${fromWords(from.supplier, kind)}`;
-  if (last && from === paid) return `${last}, ${cost}.`;
-  return [last && stop(last), cost && `Last cost ${cost}.`].filter(Boolean).join(' ');
+  if (last && from === paid) return [was, `${last}, ${cost}.`].filter(Boolean).join(' ');
+  return [was, last && stop(last), cost && `Last cost ${cost}.`].filter(Boolean).join(' ');
 }

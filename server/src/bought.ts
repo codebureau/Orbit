@@ -9,6 +9,9 @@ import { cameRoundIn, subjects } from './history.ts';
 import { factsOf } from './itemsOf.ts';
 import { type RanOut, ranOutOf } from './ranOut.ts';
 
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
 /** What has been bought or done and what it cost, and when Routines came round, for the phone to add up. It changes nothing. */
 export function registerBought(
   app: FastifyInstance,
@@ -32,7 +35,7 @@ function boughtIn(db: Db, household: Seen, now: Date): Bought[] {
     `(SELECT value FROM item_answer WHERE item_id = item.id AND question = '${question}')`;
   const ranOut = ranOutOf(db, household.id);
   const facts = factsOf(db, household.id, ranOut);
-  const { lasted, isBefore } = lastedIn(db, household, ranOut);
+  const { lasted, isBefore, usualAt } = lastedIn(db, household, ranOut);
   return db
     .prepare(
       `SELECT item_order.*, ${about('price')} AS price, ${about('supplier')} AS supplier,
@@ -54,7 +57,7 @@ function boughtIn(db: Db, household: Seen, now: Date): Bought[] {
       const day = service
         ? (said(row.arrived_on) ?? todayIn(household.timeZone, new Date(String(row.arrived_at))))
         : String(row.ordered_on);
-      const { timing: went, much } = facts.get(String(row.id)) ?? {};
+      const { timing: went, much, product, again } = facts.get(String(row.id)) ?? {};
       const timing = hasTiming({ got: row.got === 1 }, of.kind) && went;
       return {
         id: String(row.id),
@@ -62,6 +65,11 @@ function boughtIn(db: Db, household: Seen, now: Date): Bought[] {
         day,
         price,
         supplier: said(row.supplier),
+        ...(!service && {
+          // If nobody said which, it is taken to be what was usual then.
+          product: product ?? usualAt(of.id, String(row.arrived_at ?? row.ordered_at)),
+          ...(again === 'yes' && { kept: true as const }),
+        }),
         ...(!service && shareOf(much) !== USUAL && { much: String(much) }),
         ...(timing && timing !== 'unsure' && { timing }),
         ...(!service &&
@@ -126,7 +134,7 @@ function lastedIn(db: Db, { id }: Seen, ranOut: RanOut) {
     db
       .prepare(
         `SELECT item_id, question, set_at, value FROM past_answer JOIN item ON item.id = item_id
-         WHERE household_id = ? AND question IN ('pack', 'packs', 'holds') ORDER BY set_at`,
+         WHERE household_id = ? AND question IN ('pack', 'packs', 'holds', 'product') ORDER BY set_at`,
       )
       .all(id)
       .map(({ item_id, question, set_at, value }) => ({
@@ -134,17 +142,57 @@ function lastedIn(db: Db, { id }: Seen, ranOut: RanOut) {
         one: { question, setAt: String(set_at), value },
       })),
   );
+  /** When what was different became the usual from then on, by what it was. */
+  const kept = by(
+    db
+      .prepare(
+        `SELECT item_id, arrived_at, order_fact.set_at, (SELECT value FROM order_fact AS it
+             WHERE it.order_id = item_order.id AND what = 'product') AS product
+         FROM order_fact JOIN item_order ON item_order.id = order_id JOIN item ON item.id = item_id
+         WHERE household_id = ? AND what = 'again' AND order_fact.value = 'yes'
+           AND undone_at IS NULL AND arrived_at IS NOT NULL ORDER BY arrived_at`,
+      )
+      .all(id)
+      .map((row) => ({
+        item: String(row.item_id),
+        one: { at: String(row.arrived_at), saidAt: String(row.set_at), product: row.product },
+      })),
+  );
+  /**
+   * Which was the usual then. If it had no name yet, it is what it was called first, unless that was when
+   * something else took its place.
+   */
+  const usualAt = (item: string, at: string): string | undefined => {
+    const isKept = (value: unknown) =>
+      kept.get(item)?.some(({ product }) => product === value) ?? false;
+    // One put right or taken back soon after was never the usual.
+    const all = (answers.get(item) ?? [])
+      .filter(({ question }) => question === 'product')
+      .filter(({ setAt }, n, { [n + 1]: next }) => {
+        if (!next || isKept(next.value)) return true;
+        return Date.parse(next.setAt) - Date.parse(setAt) > DAY_MS;
+      });
+    const then = all.findLast(({ setAt }) => setAt <= at);
+    if (then && then.value !== null) return String(then.value);
+    const first = all.find(({ setAt, value }) => setAt > at && value !== null)?.value;
+    return first === undefined || isKept(first) ? undefined : String(first);
+  };
   /** Whether what was bought then was different. If nobody had said, it was as they say now. */
   const isBefore = (item: string, at: string) => {
+    const last = kept.get(item)?.at(-1);
+    if (last && at < last.at) return true;
+    // What it changed about the usual is what it was itself.
+    const since =
+      last?.at === at ? new Date(Date.parse(last.saidAt) + MINUTE_MS).toISOString() : at;
     const all = answers.get(item) ?? [];
     return ['pack', 'packs', 'holds'].some((question) => {
       const own = all.filter((one) => one.question === question);
-      const [then, now] = [own.findLast(({ setAt }) => setAt <= at)?.value, own.at(-1)?.value];
+      const [then, now] = [own.findLast(({ setAt }) => setAt <= since)?.value, own.at(-1)?.value];
       return then != null && now != null && then !== now;
     });
   };
   const lasted = new Map(
     [...got].flatMap(([item, those]) => [...lastedEach(those, said.get(item) ?? [])]),
   );
-  return { lasted, isBefore };
+  return { lasted, isBefore, usualAt };
 }

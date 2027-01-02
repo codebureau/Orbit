@@ -6,6 +6,7 @@ import { isDate } from './dates.ts';
 import { checkEmoji } from './emoji.ts';
 import { cleanName } from './names.ts';
 import { checkNote } from './notes.ts';
+import { checkProduct } from './past.ts';
 import { checkTopic } from './topics.ts';
 
 /** What setting up an Item can ask, besides its Lead time. Each can be left unanswered. */
@@ -17,6 +18,8 @@ export type Answers = Required<
     | 'lastedFrom'
     | 'pack'
     | 'packs'
+    | 'product'
+    | 'usedTo'
     | 'unit'
     | 'holds'
     | 'soon'
@@ -42,6 +45,8 @@ const QUESTIONS = [
   'lastedFrom',
   'pack',
   'packs',
+  'product',
+  'usedTo',
   'unit',
   'holds',
   'soon',
@@ -94,6 +99,26 @@ export function readLasted(value: unknown): Lasted[] | undefined {
 export const lastedValue = (all: Lasted[]) =>
   all.map(({ from, to, days }) => `${from} ${to} ${days}`).join(',');
 
+/** What was usual before something else took its place. Either may be missing. */
+export interface UsedTo {
+  name?: string;
+  code?: string;
+}
+/** As many as are remembered. */
+const MOST_USED_TO = 9;
+/** "2000000000015 Example Clumping", or only one of them, a line each with the latest first. */
+export const readUsedTo = (value: unknown): UsedTo[] =>
+  (typeof value === 'string' ? value.split('\n') : []).flatMap((line) => {
+    const [, code, name] = /^(\d{8,14}(?= |$))? ?(.*)$/u.exec(line) ?? [];
+    return code || name ? [{ ...(name && { name }), ...(code && { code }) }] : [];
+  });
+/** Undefined if there is none. A name that starts like a barcode is told from one by the space before it. */
+export const usedToValue = (all: UsedTo[]): string | undefined =>
+  all
+    .flatMap(({ name, code }) => (name ? [`${code ?? ''} ${name}`] : code ? [code] : []))
+    .slice(0, MOST_USED_TO)
+    .join('\n') || undefined;
+
 const whole = (value: unknown, most: number) =>
   Number.isInteger(value) && Number(value) >= 1 && Number(value) <= most;
 
@@ -115,6 +140,15 @@ export function checkAnswer(question: string, value: unknown): string | number |
   if (question === 'packs') return whole(value, 99) ? Number(value) : undefined;
   if (question === 'holds') return whole(value, MOST_HOLDS) ? Number(value) : undefined;
   if (question === 'barcode') return readBarcode(value);
+  if (question === 'product') return checkProduct(value);
+  if (question === 'usedTo') {
+    return usedToValue(
+      readUsedTo(value).map(({ name, code }) => ({
+        name: checkProduct(name),
+        code: readBarcode(code),
+      })),
+    );
+  }
   if (question === 'note') return checkNote(value);
   if (question === 'topic') return checkTopic(value);
   if (question === 'emoji') return checkEmoji(value);

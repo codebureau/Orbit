@@ -2,10 +2,12 @@ import { expect, test } from 'vitest';
 import { readLasted } from '../src/answers.ts';
 import {
   type Bought,
+  byProduct,
   goBy,
   isOff,
   lastedEach,
   partWords,
+  productWords,
   type Span,
   type SpentBy,
   spent,
@@ -493,4 +495,57 @@ test('months along the bottom say when, or years once there are many', () => {
   expect(ticksFrom('2026-02', today).map(({ at }) => Math.round(at * 100))).toEqual([
     0, 27, 54, 82,
   ]);
+});
+
+const clumping = { product: 'Example Clumping' };
+const crystals = { product: 'Example Crystals' };
+
+test('a different product is kept apart, and only compared with itself', () => {
+  const all = [
+    bought('Litter', '2026-12-01', 1200, crystals),
+    bought('Litter', '2026-10-01', 3000, clumping),
+    bought('Litter', '2026-08-01', 2500, { product: 'example clumping' }),
+  ];
+  const [group] = look(all).groups;
+  const detail = group && partWords(group, 'thing').detail;
+  expect(detail).toContain('2 products');
+  expect(detail).toContain('lately Example Crystals.');
+  expect(detail).not.toContain('Last cost');
+  const [first, second] = byProduct(all);
+  expect([first?.product, first?.those.length, second?.those.length]).toEqual([
+    'Example Crystals',
+    1,
+    2,
+  ]);
+  expect(productWords(second?.those ?? [])).toContain('Last cost 30.00');
+});
+
+test('a different amount is put next to what that much of the usual costs', () => {
+  const all = [
+    bought('Litter', '2026-12-01', 1200, { ...clumping, much: '50' }),
+    bought('Litter', '2026-10-01', 3000, clumping),
+  ];
+  const [group] = look(all).groups;
+  expect(group && partWords(group, 'thing').detail).toContain(
+    'Bought in the usual amount, that much cost about 15.00.',
+  );
+});
+
+test('how long one lasts goes by the usual product, and by what has been usual since', () => {
+  const each = [
+    bought('Litter', '2026-12-01', null, { ...clumping, lasted: 30 }),
+    bought('Litter', '2026-11-20', null, { ...crystals, lasted: 9 }),
+    bought('Litter', '2026-10-01', null, { ...clumping, lasted: 30 }),
+    // A smaller bag, which has been the usual since.
+    bought('Litter', '2026-09-01', null, { ...clumping, lasted: 30, much: '33 5 kg', kept: true }),
+  ];
+  expect(usuallyLasts(each, 60, { product: 'Example Clumping' })).toBe(30);
+  expect(usuallyLasts(each, 60, { product: 'Example Crystals' })).toBeUndefined();
+});
+
+test('one product that nobody called the usual still says how long it lasts', () => {
+  const each = ['2026-12-01', '2026-11-01', '2026-10-01'].map((day) =>
+    bought('Litter', day, null, { ...crystals, lasted: 40 }),
+  );
+  expect(usuallyLasts(each, 60, { product: null })).toBe(40);
 });

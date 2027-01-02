@@ -46,6 +46,7 @@ import {
 import { barcodeStep } from './Scan.tsx';
 import { type Step, Steps } from './Steps.tsx';
 import { topicStep } from './Topic.tsx';
+import { ProductAsk } from './UsualAsk.tsx';
 import { Way } from './Way.tsx';
 import { type Assigning, whoGroup } from './WhoDoes.tsx';
 
@@ -214,7 +215,7 @@ export function ItemSheet({
             },
             {
               title: service ? 'Booking it' : 'Buying it',
-              steps: [...these('pack', 'packs', 'lead'), ...(service ? [] : [barcode])],
+              steps: [...these('product', 'pack', 'packs', 'lead'), ...(service ? [] : [barcode])],
             },
             ...whoGroup(
               {
@@ -538,9 +539,22 @@ function stepsFor({
       ),
     },
     {
+      id: 'product',
+      fact: 'Your usual is',
+      about: 'Which product you buy',
+      known: item.product ?? undefined,
+      ask: (
+        <ProductAsk
+          label={`Which ${item.name} do you usually buy?`}
+          chosen={item.product}
+          onChoose={(value) => say({ kind: 'answer', question: 'product', value })}
+        />
+      ),
+    },
+    {
       id: 'pack',
       fact: 'You buy',
-      about: 'What you usually buy',
+      about: 'What size you buy',
       known: pack ?? undefined,
       ask: (
         <Pack
@@ -636,7 +650,7 @@ function Pack({ chosen, onChoose }: AnswerProps<string>) {
   return (
     <form className="add" onSubmit={submit}>
       <label className="field">
-        What do you usually buy?
+        What size or pack do you usually buy?
         <span className="hint">Such as “15 kg bag” or “box of 80”.</span>
         <input
           name="pack"

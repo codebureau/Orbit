@@ -3,11 +3,13 @@ import { type CameRound, oldestOf, regularity } from '../../shared/src/cameRound
 import { dayName } from '../../shared/src/dates.ts';
 import {
   type Bought,
+  byProduct,
   type GoingBy,
   goBy,
   isOff,
   type Mark,
   partWords,
+  productWords,
   roughly,
   type Span,
   type SpentBy,
@@ -57,7 +59,7 @@ interface Props {
   /** To what has happened to it, where a cost can be said or put right. */
   onPick: (of: Pick<Bought['of'], 'id' | 'name'>) => void;
   /** How long one is set to last. Undefined where nobody says that, or it can't be changed here. */
-  setTo: (id: string) => GoingBy | undefined;
+  setTo: (id: string) => (GoingBy & { product?: string | null }) | undefined;
   onSet: (id: string, to: GoingBy) => void;
   /** Changes when what is recorded may have, so this is looked up again. */
   version: unknown;
@@ -156,9 +158,13 @@ export function LookingBackSheet({
             {all.groups.map((group) => {
               const set = by === 'thing' ? setTo(group.key) : undefined;
               const those = (set && each.get(group.key)) || [];
-              const lasts = { days: usuallyLasts(those, set?.orderLasts), set: set?.orderLasts };
+              const lasts = {
+                days: usuallyLasts(those, set?.orderLasts, set),
+                set: set?.orderLasts,
+              };
               const { amount, detail } = partWords(group, by, lasts);
               const isOpen = open === group.key;
+              const parts = by === 'thing' ? byProduct(group.those) : [{ those: group.those }];
               return (
                 <Fragment key={group.key}>
                   <button
@@ -204,39 +210,62 @@ export function LookingBackSheet({
                     />
                   )}
                   {isOpen &&
-                    group.those.map(
-                      ({ id, of, day, price, supplier, took, timing, lasted, much }) => (
-                        <button
-                          className="fact under"
-                          type="button"
-                          key={id}
-                          onClick={() => onPick(of)}
-                        >
-                          <strong>
-                            {by === 'thing' ? sentence(dayName(day, today)) : of.name}
-                          </strong>
-                          <span className="amount">
-                            {price === null ? 'No cost given' : priceName(price)}
-                          </span>
-                          <span className="stands">
-                            {[
-                              by !== 'thing' && sentence(dayName(day, today)),
-                              sentence(muchWords(much)),
-                              by !== 'supplier' && supplier && supplierName(supplier),
-                              (by === 'thing' || by === 'supplier') &&
-                                took !== undefined &&
-                                `took ${within(took)}`,
-                              by === 'thing' && timing === 'ranOut' && 'ran out first',
-                              by === 'thing' &&
-                                lasted !== undefined &&
-                                `lasted about ${roughly(lasted)}`,
-                            ]
-                              .filter(Boolean)
-                              .join(', ')}
-                          </span>
-                        </button>
-                      ),
-                    )}
+                    parts.map(({ product, those: some }) => (
+                      <Fragment key={product ?? ''}>
+                        {parts.length > 1 && (
+                          <p className="of-product">
+                            <strong>{product ?? 'No product given'}</strong> {productWords(some)}
+                          </p>
+                        )}
+                        {some.map(
+                          ({
+                            id,
+                            of,
+                            day,
+                            price,
+                            supplier,
+                            took,
+                            timing,
+                            lasted,
+                            much,
+                            product,
+                            kept,
+                          }) => (
+                            <button
+                              className="fact under"
+                              type="button"
+                              key={id}
+                              onClick={() => onPick(of)}
+                            >
+                              <strong>
+                                {by === 'thing' ? sentence(dayName(day, today)) : of.name}
+                              </strong>
+                              <span className="amount">
+                                {price === null ? 'No cost given' : priceName(price)}
+                              </span>
+                              <span className="stands">
+                                {[
+                                  by !== 'thing' && sentence(dayName(day, today)),
+                                  by !== 'thing' && product,
+                                  sentence(muchWords(much)),
+                                  by === 'thing' && kept && 'the usual since',
+                                  by !== 'supplier' && supplier && supplierName(supplier),
+                                  (by === 'thing' || by === 'supplier') &&
+                                    took !== undefined &&
+                                    `took ${within(took)}`,
+                                  by === 'thing' && timing === 'ranOut' && 'ran out first',
+                                  by === 'thing' &&
+                                    lasted !== undefined &&
+                                    `lasted about ${roughly(lasted)}`,
+                                ]
+                                  .filter(Boolean)
+                                  .join(', ')}
+                              </span>
+                            </button>
+                          ),
+                        )}
+                      </Fragment>
+                    ))}
                 </Fragment>
               );
             })}

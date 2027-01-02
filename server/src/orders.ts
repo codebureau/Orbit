@@ -404,7 +404,15 @@ export function registerOrders(
   /** Something about an order, On its way or long since arrived. The latest answer counts. */
   app.put<{
     Params: { orderId: string; what: string };
-    Body: { value: unknown; was?: unknown; link?: unknown; wasLink?: unknown; ago: number };
+    Body: {
+      value: unknown;
+      was?: unknown;
+      link?: unknown;
+      wasLink?: unknown;
+      code?: unknown;
+      wasCode?: unknown;
+      ago: number;
+    };
   }>(
     `${base}/orders/:orderId/facts/:what`,
     {
@@ -412,7 +420,7 @@ export function registerOrders(
       schema: {
         body: {
           ...body({ value: {}, ago }).body,
-          properties: { value: {}, was: {}, link: {}, wasLink: {}, ago },
+          properties: { value: {}, was: {}, link: {}, wasLink: {}, code: {}, wasCode: {}, ago },
         },
       },
     },
@@ -420,10 +428,19 @@ export function registerOrders(
       const { person, household } = acting(request);
       const { what } = request.params;
       const value = checkFact(what, request.body.value);
-      // The address goes with who it is from, so it is never left with someone else.
+      // The address goes with who it is from, and the barcode with which product, so neither is ever left
+      // with another.
       const link = checkFact('link', request.body.link ?? null);
-      const loose = what === 'link' || (link !== null && (what !== 'supplier' || value === null));
-      if (value === undefined || link === undefined || loose) {
+      const code = checkFact('code', request.body.code ?? null);
+      const pairs = [
+        { of: 'supplier', what: 'link', value: link, was: request.body.wasLink },
+        { of: 'product', what: 'code', value: code, was: request.body.wasCode },
+      ];
+      const loose = pairs.some(
+        (one) => what === one.what || (one.value !== null && (what !== one.of || value === null)),
+      );
+      const beside = pairs.find(({ of }) => of === what);
+      if (value === undefined || link === undefined || code === undefined || loose) {
         return reply.code(400).send({ error: 'not_an_answer' } satisfies ApiError);
       }
       const orderId = meaning(request, request.params.orderId);
@@ -431,6 +448,10 @@ export function registerOrders(
         .prepare(`SELECT arrived_at FROM item_order WHERE ${OWN_ORDER}`)
         .get(orderId, household.id);
       if (!order) return answer(request, reply, false);
+      // What is usual is part of setting it up.
+      if (what === 'again' && value === 'yes' && !household.canChange) {
+        return reply.code(403).send({ error: 'cannot_change' } satisfies ApiError);
+      }
       const at = before(request.body.ago);
       // It was about an arrival that has since been taken back.
       if (
@@ -439,7 +460,7 @@ export function registerOrders(
       ) {
         return answer(request, reply, true);
       }
-      const { was, wasLink } = request.body;
+      const { was } = request.body;
       const now = (of: string) =>
         db.prepare('SELECT value FROM order_fact WHERE order_id = ? AND what = ?').get(orderId, of)
           ?.value ?? null;
@@ -449,18 +470,19 @@ export function registerOrders(
             // Adding only the address leaves who said the name.
             `INSERT INTO order_fact (order_id, what, value, set_at, set_by) VALUES (?, ?, ?, ?, ?)
              ON CONFLICT DO UPDATE SET value = excluded.value,
-               set_by = CASE WHEN what = 'supplier' AND value IS excluded.value THEN set_by
+               set_by = CASE WHEN what IN ('supplier', 'product') AND value IS excluded.value THEN set_by
                  ELSE excluded.set_by END,
                set_at = max(set_at, excluded.set_at) WHERE set_at <= ?`,
           )
           .run(orderId, of, to, at.toISOString(), person.id, orJustAfter(at)).changes > 0;
       const stands = transaction(db, () => {
         if (was !== undefined) {
-          const moved = now(what) !== was || (wasLink !== undefined && now('link') !== wasLink);
-          const back = now(what) === value && (what !== 'supplier' || now('link') === link);
+          const moved =
+            now(what) !== was || (beside?.was !== undefined && now(beside.what) !== beside.was);
+          const back = now(what) === value && (!beside || now(beside.what) === beside.value);
           if (moved && !back) return true;
         }
-        if (say(what, value) && what === 'supplier') say('link', link);
+        if (say(what, value) && beside) say(beside.what, beside.value ?? null);
         return false;
       });
       if (stands) return reply.code(400).send({ error: 'newer_since' } satisfies ApiError);

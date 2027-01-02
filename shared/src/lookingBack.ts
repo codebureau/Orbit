@@ -2,7 +2,7 @@ import { LONGEST_ORDER_DAYS, lastedValue, MOST_LASTED, readLasted } from './answ
 import { addDays, type DateOnly, daysFrom } from './dates.ts';
 import { muchWords, shareOf, USUAL } from './much.ts';
 import { sameName } from './names.ts';
-import { priceName, type Timing } from './past.ts';
+import { priceName, stop, supplierName, type Timing } from './past.ts';
 import { duration } from './runningLow.ts';
 import { usual, WORTH_DAYS, within } from './suggest.ts';
 
@@ -30,6 +30,10 @@ export interface Bought {
   timing?: Exclude<Timing, 'unsure'>;
   /** How much it was next to the usual, if it wasn't that. */
   much?: string;
+  /** Which product it was. Missing if that isn't known. */
+  product?: string;
+  /** It is what has been the usual since. */
+  kept?: true;
   /** About how many days it lasted, once that is known. Never for a service. */
   lasted?: number;
   /** It came before what is bought was changed, such as to a bigger pack. */
@@ -254,6 +258,7 @@ function oftenWords(those: Bought[]): string {
   const often = `${times}, about every ${roughly(mean(days)).replace(/^a /, '')}`;
   // At least two gaps on each side, or one late order would look like a change.
   if (days.length < 5) return often;
+  if (byProduct(those).length > 1) return often;
   // A smaller one is soon followed by another, which says nothing about how fast it is used.
   if (those.some(({ much }) => much)) return often;
   const half = Math.floor(days.length / 2);
@@ -325,16 +330,57 @@ function ranOutWords(those: Bought[]): string {
   return `Ran out first ${often}${better ? `, but not the last ${LATELY}` : ''}.`;
 }
 
-/** What one cost last, next to the first time in all this. */
+/** How much one was next to the usual since. */
+const shareIn = ({ much, kept }: Bought) => (kept ? USUAL : shareOf(much));
+const sameProduct = (one: string | null | undefined, other: string | null | undefined) =>
+  sameName(one ?? '', other ?? '');
+
+/** Each product it has been, the latest first. Only the same one says how it is changing. */
+export function byProduct(those: Bought[]): { product?: string; those: Bought[] }[] {
+  const all: { product?: string; those: Bought[] }[] = [];
+  for (const one of [...those].sort((a, b) => b.day.localeCompare(a.day))) {
+    const same = all.find(({ product }) => sameProduct(product, one.product));
+    if (same) same.those.push(one);
+    else all.push({ ...(one.product && { product: one.product }), those: [one] });
+  }
+  return all;
+}
+
+/** What is said of one product, where there are several. */
+export function productWords(those: Bought[]): string {
+  const days = usuallyLasts(those);
+  return [`${oftenWords(those)}.`, days && `Lasts about ${roughly(days)}.`, costWords(those)]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** "Two products, lately Example Clumping." */
+function productsWords(all: { product?: string }[]): string {
+  const [latest] = all;
+  return stop(
+    `${all.length} products${latest?.product ? `, lately ${supplierName(latest.product)}` : ''}`,
+  );
+}
+
+/** What one cost last, next to the first time in all this. Only for one product. */
 function costWords(those: Bought[]): string {
   const priced = those.filter((one): one is Bought & { price: number } => one.price !== null);
   const last = priced[0];
   // One is all it came to, which is said already.
   if (priced.length < 2) return '';
-  // What a different amount cost says nothing about the price.
-  if (last?.much) return `Last cost ${priceName(last.price)}, for ${muchWords(last.much)}.`;
-  const first = priced.findLast(({ much }) => !much);
-  if (!last || !first) return '';
+  if (!last) return '';
+  // Another size from before the usual changed, says nothing about the price.
+  const usual = priced.filter((one) => one.before === last.before && shareIn(one) === USUAL);
+  const share = shareIn(last);
+  if (share !== USUAL) {
+    const cost = `Last cost ${priceName(last.price)}, for ${muchWords(last.much)}.`;
+    const [next] = usual;
+    return next
+      ? `${cost} Bought in the usual amount, that much cost about ${priceName(Math.round((next.price * share) / USUAL))}.`
+      : cost;
+  }
+  const first = usual.at(-1);
+  if (!first) return '';
   // One is all it came to, which is said already.
   if (last === first) return '';
   const now = `Last cost ${priceName(last.price)}`;
@@ -420,13 +466,23 @@ const A_WHILE = 28;
  * How many days one lasts, on average, if the latest few agree. A holiday, or buying several close together,
  * can't be told from using it faster or slower, so nothing is said until they agree again.
  */
-export function usuallyLasts(those: Bought[], set?: number | null): number | undefined {
-  const known = [...those]
+export function usuallyLasts(
+  those: Bought[],
+  set?: number | null,
+  /** The usual one. Any other may last longer or less. Without it, all are taken to be the same. */
+  usual?: { product?: string | null },
+): number | undefined {
+  const named = usual?.product || byProduct(those).length > 1;
+  const known = those
+    .filter((one) => !usual || !named || sameProduct(one.product, usual.product))
     .sort((a, b) => b.day.localeCompare(a.day))
-    .flatMap(({ day, lasted, before, much }) =>
-      // As long as the usual amount would have.
-      lasted === undefined || before ? [] : [{ day, days: lasted / (shareOf(much) / USUAL) }],
-    );
+    .flatMap((one) => {
+      const { day, lasted, before } = one;
+      return (
+        // As long as the usual amount would have.
+        lasted === undefined || before ? [] : [{ day, days: lasted / (shareIn(one) / USUAL) }]
+      );
+    });
   const alike: typeof known = [];
   for (const one of known) {
     const all = [...alike, one].map(({ days }) => days);
@@ -481,13 +537,16 @@ export function partWords(
     by === 'thing'
       ? oftenWords(those)
       : `${those.length === 1 ? 'Once' : those.length === 2 ? 'Twice' : `${those.length} times`}, ${things === 1 ? '1 thing' : `${things} things`}`;
+  const products = by === 'thing' ? byProduct(those) : [];
+  const several = products.length > 1;
   const gap = priced > 0 && unpriced > 0 && `${unpriced} with no cost given.`;
   return {
     amount: priced > 0 ? priceName(total) : 'No cost given',
     detail: [
       `${often}.`,
+      several && productsWords(products),
       by === 'thing' && lastsWords(lasts),
-      by === 'thing' && costWords(those),
+      by === 'thing' && !several && costWords(those),
       by === 'thing' && ranOutWords(those),
       by === 'thing' && slowerWords(those),
       by === 'supplier' && those[0]?.supplier && takesWords(those),

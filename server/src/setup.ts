@@ -38,9 +38,19 @@ export function registerSetup(
     db.prepare(`SELECT 1 FROM item WHERE ${HOUSE_ITEM} AND removed_at IS NULL`).get(...own) !==
     undefined;
 
-  app.put<{ Params: { itemId: string; question: string }; Body: { value: unknown; ago: number } }>(
+  app.put<{
+    Params: { itemId: string; question: string };
+    Body: { value: unknown; order?: string; ago: number };
+  }>(
     `${base}/answers/:question`,
-    { schema: body({ value: {}, ago }) },
+    {
+      schema: {
+        body: {
+          ...body({ value: {}, ago }).body,
+          properties: { value: {}, order: id, ago },
+        },
+      },
+    },
     (request, reply) => {
       const { person, household } = acting(request);
       const { question } = request.params;
@@ -54,6 +64,17 @@ export function registerSetup(
       }
       const itemId = meaning(request, request.params.itemId);
       if (!current([itemId, household.id])) return answer(request, reply, false);
+      // It is part of saying that what came is the usual from now on, and someone else had said otherwise.
+      const { order } = request.body;
+      const stands =
+        order === undefined ||
+        db
+          .prepare(
+            `SELECT 1 FROM order_fact JOIN item_order ON item_order.id = order_id
+             WHERE order_id = ? AND item_id = ? AND what = 'again' AND value = 'yes'`,
+          )
+          .get(meaning(request, order), itemId);
+      if (!stands) return reply.code(400).send({ error: 'newer_since' } satisfies ApiError);
       const again =
         (question === 'kind' && value !== 'service') || (question === 'oneOff' && value !== 1);
       if (again && wouldClash(db, itemId, household, now())) {

@@ -71,7 +71,7 @@ function useCamera(onCode: (code: string) => void) {
 }
 
 /** Points the camera at a barcode, or takes the number under it. */
-function Scan({ onCode }: { onCode: (code: string) => void }) {
+export function Scan({ onCode }: { onCode: (code: string) => void }) {
   const { video, failed } = useCamera(onCode);
   const [typing, setTyping] = useState(false);
   const [problem, setProblem] = useState('');
