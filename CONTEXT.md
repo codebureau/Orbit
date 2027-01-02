@@ -81,7 +81,7 @@ The number under the bars on what is usually bought for an Item, so scanning a p
 _Avoid_: Code, SKU, product number
 
 **Service**:
-An Item that needs doing rather than buying, such as a window clean or renewing a library card. Unlike a Routine, the next is counted from when it was last done, or is a day someone gives. It is Done instead of Arrived, and Booked instead of Ordered if someone says it needs booking.
+An Item that needs doing rather than buying, such as a window clean or renewing a library card. The next is counted from when it was last done, or from the day it was due, whichever someone says. A Routine instead has set days. It is Done instead of Arrived, and Booked instead of Ordered if someone says it needs booking.
 _Avoid_: Job, task, appointment
 
 **One-off**:

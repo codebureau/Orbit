@@ -107,7 +107,8 @@ test('something that needs doing is booked for a day, then done', async ({ page 
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await sheet(page).getByLabel('Something to keep track of').fill('Window clean');
   await sheet(page).getByRole('button', { name: 'Add' }).click();
-  await pick(page, 'Something to do now and then');
+  await pick(page, 'Something that repeats');
+  await pick(page, 'When it was last done');
   await pick(page, 'Something else');
   await sheet(page).getByLabel('About how many?').fill('12');
   await pick(page, 'Save');
@@ -152,7 +153,8 @@ test('something due now and then is just done, unless someone says it needs book
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await sheet(page).getByLabel('Something to keep track of').fill('Library card');
   await sheet(page).getByRole('button', { name: 'Add' }).click();
-  await pick(page, 'Something to do now and then');
+  await pick(page, 'Something that repeats');
+  await pick(page, 'When it was last done');
   await pick(page, 'A year');
   const due = await page.evaluate(() =>
     new Date(Date.now() + 3 * 86_400_000).toLocaleDateString('en-CA'),
@@ -191,6 +193,51 @@ test('something due now and then is just done, unless someone says it needs book
   await button('Done').click();
   await expect(page.getByText('Done: Library card')).toBeVisible();
   await expect(page.getByText('Who was Library card with?')).toBeVisible();
+  await page.waitForLoadState('networkidle');
+});
+
+test('something that keeps its day is next due the same day, though it was done early', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await sheet(page).getByLabel('Something to keep track of').fill('Garden bed rent');
+  await sheet(page).getByRole('button', { name: 'Add' }).click();
+  await page.screenshot({ path: info.outputPath('what.png'), animations: 'disabled' });
+  await pick(page, 'Something that repeats');
+  await expect(sheet(page).getByText('What is the next one counted from?')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('from.png'), animations: 'disabled' });
+  await pick(page, 'The day it was due');
+  await pick(page, 'Three months');
+  // A day every month has, so this is the same whenever it runs.
+  const days = await page.evaluate(() => {
+    const on = new Date(Date.now() + 3 * 86_400_000);
+    if (on.getDate() > 28) on.setDate(33);
+    const due = on.toLocaleDateString('en-CA');
+    on.setMonth(on.getMonth() + 3);
+    const month = on.toLocaleDateString('en-AU', { month: 'short' });
+    return { due, next: `${on.getDate()} ${month.slice(0, 3)}` };
+  });
+  await sheet(page).getByLabel('When is it next due?').fill(days.due);
+  await pick(page, 'Save');
+  // Most of these need no booking, so that isn't asked.
+  await expect(sheet(page).getByText('Does it need booking ahead?')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('asked.png'), animations: 'disabled' });
+  await pick(page, 'Close');
+
+  const rent = card(page, 'Garden bed rent');
+  await expect(rent).toContainText('Repeats every three months');
+  await expect(rent).toContainText('do it by');
+  await expect(rent.getByRole('button', { name: 'Booked: Garden bed rent' })).toHaveCount(0);
+  await rent.screenshot({ path: info.outputPath('card.png'), animations: 'disabled' });
+  await page.waitForTimeout(450); // Any sooner may be the second half of a double tap.
+  await rent.getByRole('button', { name: 'Done: Garden bed rent' }).click();
+  await expect(page.getByText('Done: Garden bed rent')).toBeVisible();
+  await openItem(page, 'Garden bed rent');
+  await expect(sheet(page).getByRole('status')).toContainText(
+    new RegExp(`It is due \\w+ ${days.next}`),
+  );
   await page.waitForLoadState('networkidle');
 });
 

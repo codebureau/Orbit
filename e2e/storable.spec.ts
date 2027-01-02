@@ -16,6 +16,7 @@ async function add(page: Page, name: string, kind: string) {
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await sheet(page).getByLabel('Something to keep track of').fill(name);
   await pick(page, 'Add');
+  if (kind === 'Set days of the week or month') await pick(page, 'Something that repeats');
   await pick(page, kind);
 }
 const top = async (it: Locator) => Math.round((await it.boundingBox())?.y ?? -1);
@@ -144,7 +145,7 @@ test('a Service and a Routine each have their own, and fit at large text', async
     }
     expect(await sheet(page).evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);
   };
-  await add(page, 'Gutter clean', 'Something to do now and then');
+  await add(page, 'Gutter clean', 'Something that repeats');
   await expect(sheet(page).locator('.group-name')).toHaveText([
     'About it',
     'When it needs doing',
@@ -153,7 +154,7 @@ test('a Service and a Routine each have their own, and fit at large text', async
   await fits();
   await pick(page, 'Close');
   await wait(page);
-  await add(page, 'Fern misting', 'Something done on set days');
+  await add(page, 'Fern misting', 'Set days of the week or month');
   await expect(sheet(page).locator('.group-name').first()).toHaveText('About it');
   await expect(group(page, 'When it comes round')).toHaveAttribute('aria-expanded', 'true');
   await fits();

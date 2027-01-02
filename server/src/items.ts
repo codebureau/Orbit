@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { ApiError, Person, Says } from '../../shared/src/api.ts';
-import { daysFrom, isDate, todayIn } from '../../shared/src/dates.ts';
+import { daysFrom, isDate, isNearDate, todayIn } from '../../shared/src/dates.ts';
 import { LONGEST_HELD_UP_DAYS, WHY_LENGTH } from '../../shared/src/heldUp.ts';
 import { cleanName } from '../../shared/src/names.ts';
 import { named } from '../../shared/src/pairs.ts';
@@ -330,7 +330,7 @@ export function registerItems(
     (request, reply) => {
       const { person, household } = acting(request);
       const { was, on, says } = request.body;
-      if (on !== undefined && !isDate(on)) {
+      if (on !== undefined && !isNearDate(on, todayIn(household.timeZone, now()))) {
         return reply.code(400).send({ error: 'not_a_date' } satisfies ApiError);
       }
       const said = checkSays(says);

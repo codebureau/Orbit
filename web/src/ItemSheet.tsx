@@ -6,12 +6,20 @@ import {
   PACK_LENGTH,
 } from '../../shared/src/answers.ts';
 import type { Everything, Item, Person } from '../../shared/src/api.ts';
-import { dayName, daysFrom } from '../../shared/src/dates.ts';
+import { addDays, dayName, daysFrom } from '../../shared/src/dates.ts';
 import { seenTogether, usedBy } from '../../shared/src/pairs.ts';
 import type { Routine } from '../../shared/src/routines.ts';
-import { duration } from '../../shared/src/runningLow.ts';
+import { duration, LONGEST_LASTS_DAYS } from '../../shared/src/runningLow.ts';
 import { leadChanges } from '../../shared/src/suggest.ts';
-import { isOneOff, oneOffBy, plan, runsOutOn, soonDays } from '../../shared/src/supply.ts';
+import {
+  isOneOff,
+  isSure,
+  keepsDay,
+  oneOffBy,
+  plan,
+  runsOutOn,
+  soonDays,
+} from '../../shared/src/supply.ts';
 import { Choices } from './Choices.tsx';
 import { type Counting, countSteps, unitStep } from './counting.tsx';
 import { DayAsk } from './DayAsk.tsx';
@@ -23,6 +31,9 @@ import { photoStep } from './Photo.tsx';
 import {
   DUE_LABEL,
   EVERY,
+  FROM,
+  FROM_LABEL,
+  fromName,
   LEFT_LABEL,
   leadQuestion,
   leftChoices,
@@ -40,8 +51,8 @@ import { type Assigning, whoGroup } from './WhoDoes.tsx';
 
 const KINDS = [
   { value: 'buy', label: 'Something I buy' },
-  { value: 'service', label: 'Something to do now and then' },
   { value: 'oneOff', label: 'Something to do once' },
+  { value: 'service', label: 'Something that repeats' },
 ] as const;
 const UNITS = [
   { value: 7, label: 'Weeks' },
@@ -51,6 +62,7 @@ const UNITS = [
 type Doing =
   | { [Q in keyof Answers]: { kind: 'answer'; question: Q; value: Answers[Q] } }[keyof Answers]
   | { kind: 'lead'; days: number }
+  | { kind: 'lasts'; lowId: string; days: number; on: string }
   | { kind: 'left'; checkId: string; days: number }
   | Counting;
 
@@ -189,6 +201,7 @@ export function ItemSheet({
               title: service ? 'When it needs doing' : 'How long it lasts',
               steps: these(
                 'by',
+                'nextFrom',
                 'every',
                 'due',
                 'regular',
@@ -264,15 +277,9 @@ function stepsFor({
     ask: (
       <Choices
         label="What is it?"
-        options={
-          // Only while nothing is recorded about it, or that would be lost.
-          !mayAdd || kind || item.supply || item.low || item.order || item.photo
-            ? KINDS
-            : [...KINDS, { value: 'routine' as const, label: 'Something done on set days' }]
-        }
+        options={KINDS}
         chosen={what}
         onChoose={(value) => {
-          if (value === 'routine') return onRoutine();
           const oneOff = value === 'oneOff';
           say(
             { kind: 'answer', question: 'kind', value: oneOff ? 'service' : value },
@@ -324,8 +331,37 @@ function stepsFor({
     ];
   }
   if (kind === 'service') {
+    const keeps = keepsDay(item);
+    const { low } = item;
+    const sure = isSure(item);
+    const due = keeps && low ? (low.neededOn ?? (sure ? until : null)) : until;
     return [
       kindStep,
+      {
+        id: 'nextFrom',
+        fact: 'The next is counted from',
+        about: 'What the next is counted from',
+        // One set up before this was asked has been counted from when it was done.
+        known: item.nextFrom || orderLasts ? fromName(item.nextFrom ?? 'done') : undefined,
+        ask: (
+          <Choices
+            label={FROM_LABEL}
+            hint="A window clean counts from the last one. A renewal keeps its day, early or late."
+            options={
+              // Only while nothing is recorded about it, or that would be lost.
+              !mayAdd || item.supply || low || item.order || item.photo
+                ? FROM
+                : [...FROM, { value: 'routine' as const, label: 'Set days of the week or month' }]
+            }
+            chosen={item.nextFrom ?? (orderLasts ? 'done' : null)}
+            onChoose={(value) =>
+              value === 'routine'
+                ? onRoutine()
+                : say({ kind: 'answer', question: 'nextFrom', value })
+            }
+          />
+        ),
+      },
       {
         id: 'every',
         fact: 'It needs doing every',
@@ -340,31 +376,42 @@ function stepsFor({
           />
         ),
       },
-      ...(item.low || item.order
+      ...((low && !keeps) || item.order
         ? []
         : [
             {
               id: 'due',
-              fact: 'It is next due about',
+              fact: sure || (keeps && low) ? 'It is next due' : 'It is next due about',
               about: 'When it is next due',
-              known: until && until >= today ? dayName(until, today) : undefined,
+              known: due && due >= today ? dayName(due, today) : undefined,
               ask: (
                 <DayAsk
                   label={DUE_LABEL}
                   from={today}
-                  chosen={until}
+                  // What was noticed can be due no further off than that.
+                  to={low ? addDays(low.noticedOn, LONGEST_LASTS_DAYS) : undefined}
+                  chosen={due}
                   onChoose={(day) =>
-                    say({
-                      kind: 'left',
-                      checkId: crypto.randomUUID(),
-                      days: daysFrom(today, day),
-                    })
+                    say(
+                      low
+                        ? {
+                            kind: 'lasts',
+                            lowId: low.id,
+                            days: Math.max(0, daysFrom(low.noticedOn, day)),
+                            on: day,
+                          }
+                        : {
+                            kind: 'left',
+                            checkId: crypto.randomUUID(),
+                            days: daysFrom(today, day),
+                          },
+                    )
                   }
                 />
               ),
             },
           ]),
-      ahead,
+      { ...ahead, quiet: keeps },
     ];
   }
   // A Routine uses it, so there is no need to guess how long it lasts.

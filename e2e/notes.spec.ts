@@ -60,7 +60,7 @@ test('a note written with no connection is kept, and leaving it empty takes it a
   // Many steps, each waiting out the pause after a tap.
   test.setTimeout(20_000);
   await add(page, 'Boiler check');
-  await sheet(page).getByRole('button', { name: 'Something to do now and then' }).click();
+  await sheet(page).getByRole('button', { name: 'Something that repeats' }).click();
   await wait(page);
   await page.route('**/api/households/**', (route) => route.abort());
   await write(page, 'Not the cactus');
@@ -100,7 +100,9 @@ test('a note stays when an Item turns out to be a Routine, and shows when that i
 }) => {
   await add(page, 'Cat brushing');
   await write(page, 'Tofu hates the blue brush');
-  await sheet(page).getByRole('button', { name: 'Something done on set days' }).click();
+  await sheet(page).getByRole('button', { name: 'Something that repeats' }).click();
+  await wait(page);
+  await sheet(page).getByRole('button', { name: 'Set days of the week or month' }).click();
   await wait(page);
   await sheet(page).getByRole('button', { name: 'Always the same' }).click();
   await expect(await line(page, /^Note/)).toContainText('Tofu hates');

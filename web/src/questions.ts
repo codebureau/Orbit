@@ -29,6 +29,15 @@ export const leadQuestion = (kind: Item['kind']) =>
 /** Said from either half of a pair. */
 export const PAIR_HINT = 'If so, Orbit can work out when to order, in time for the next one.';
 
+/** What the next of something that repeats is counted from. */
+export const FROM_LABEL = 'What is the next one counted from?';
+export const FROM = [
+  { value: 'done', label: 'When it was last done' },
+  { value: 'due', label: 'The day it was due' },
+] as const;
+export const fromName = (value: 'done' | 'due') =>
+  value === 'due' ? 'the day it was due' : 'when it was last done';
+
 export const DUE_LABEL = 'When is it next due?';
 export const LEFT_LABEL = 'How much is left?';
 /** Where nothing else says it has run out. */

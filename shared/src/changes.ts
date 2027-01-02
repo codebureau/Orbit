@@ -10,7 +10,14 @@ import { type Facts, latest, type Past, ranOutFirst, type SaidFact } from './pas
 import { newRoutine, type Once, type Part, type Remind, type Routine } from './routines.ts';
 import { FIRST_LASTS_DAYS } from './runningLow.ts';
 import { olderShop } from './shops.ts';
-import { afterCounting, afterGetting, afterSaying, arrivedAbout, isOneOff } from './supply.ts';
+import {
+  afterCounting,
+  afterGetting,
+  afterSaying,
+  arrivedAbout,
+  isOneOff,
+  keepsDay,
+} from './supply.ts';
 
 interface Kept {
   id: string;
@@ -117,11 +124,12 @@ export type ItemChange = Kept & { itemId: string } & (
     /** `was`: what had been said before. */
     | { kind: 'undoHeldUp'; heldId: string; was?: Item['heldUp'] }
     /** `orderId`: the order it is kept as, which arrived at once. Phones before v0.14 didn't say. */
-    /** `knew` and `knewOn` are as for `got`. */
+    /** `knew` and `knewOn` are as for `got`. `dueOn`: the day it was due as this phone showed it, if it keeps one. */
     | {
         kind: 'gotIt';
         lowId: string;
         orderId?: string;
+        dueOn?: DateOnly;
         knew?: string[];
         knewOn?: (string | null)[];
       }
@@ -154,7 +162,7 @@ export type ItemChange = Kept & { itemId: string } & (
     /** The day given for it, or null to go back to the Lead time. */
     | { kind: 'expected'; orderId: string; on: string | null }
     /** `daysAgo` null: nobody is sure when. */
-    | { kind: 'arrived'; orderId: string; daysAgo: number | null }
+    | { kind: 'arrived'; orderId: string; daysAgo: number | null; dueOn?: DateOnly }
     | {
         kind: 'undoArrived';
         orderId: string;
@@ -175,6 +183,7 @@ export type ItemChange = Kept & { itemId: string } & (
     | {
         kind: 'got';
         orderId: string;
+        dueOn?: DateOnly;
         since: string;
         orders: number;
         knew?: string[];
@@ -555,7 +564,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
               heldUp: undefined,
               ranOut: undefined,
               assignedOnce: undefined,
-              supply: afterGetting(item, day),
+              supply: afterGetting(item, day, change.dueOn),
               ...(change.orderId && withPast(item, gotOn(change.orderId, day, item))),
             }
           : item,
@@ -653,7 +662,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
           low: dealtWith ? null : item.low,
           supply: gone
             ? item.supply
-            : afterGetting(dealtWith ? item : { ...item, low: null }, arrived),
+            : afterGetting(dealtWith ? item : { ...item, low: null }, arrived, change.dueOn),
           ...withPast(item, pastOf(item.order, arrivedOn, item)),
         };
       });
@@ -665,7 +674,7 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
         heldUp: undefined,
         ranOut: undefined,
         assignedOnce: undefined,
-        supply: afterGetting(item, day),
+        supply: afterGetting(item, day, change.dueOn),
         ...withPast(item, gotOn(change.orderId, day, item)),
       }));
     case 'undoGot':
@@ -704,7 +713,8 @@ export function applyChange(items: Item[], change: ItemChange, timeZone: string)
       );
     case 'left':
       return edit((item) => {
-        const supply = afterSaying(change.days, item.uses ?? [], day);
+        const last = keepsDay(item) ? item.supply?.due : undefined;
+        const supply = afterSaying(change.days, item.uses ?? [], day, last);
         return said(item, change.checkId, change.days === 0, supply);
       });
     case 'count':

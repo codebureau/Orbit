@@ -55,9 +55,9 @@ test('something new that is due is checked, then comes up, and can be undone', a
   await press(page, /^It comes round every/);
   await wait(page);
   await press(page, 'A year');
-  await expect(
-    sheet(page).getByRole('button', { name: 'It comes round every year' }),
-  ).toBeVisible();
+  for (const said of ['It comes round every year', 'The next is counted from the day it was due']) {
+    await expect(sheet(page).getByRole('button', { name: said })).toBeVisible();
+  }
   await wait(page);
   await page.screenshot({ path: info.outputPath('check.png'), animations: 'disabled' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);

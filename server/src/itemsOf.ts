@@ -146,6 +146,7 @@ export function itemsOf(
         regular,
         oneOff,
         by,
+        nextFrom,
         note,
         barcode,
         topic,
@@ -194,6 +195,7 @@ export function itemsOf(
         ...(regular && { regular }),
         ...(oneOff && { oneOff }),
         ...(by && { by }),
+        ...(nextFrom && { nextFrom }),
         ...(note && { note }),
         ...(barcode && { barcode }),
         // Said to be nothing in particular is something someone said.
@@ -437,7 +439,7 @@ function pastAnswers(db: Db, householdId: string): Map<string, PastAnswers> {
   for (const { item_id, question, value, set_at } of db
     .prepare(
       `SELECT past_answer.* FROM past_answer JOIN item ON item.id = item_id
-       WHERE household_id = ? AND removed_at IS NULL AND question IN ('orderLasts', 'lastedFrom', 'kind', 'packs', 'holds')
+       WHERE household_id = ? AND removed_at IS NULL AND question IN ('orderLasts', 'lastedFrom', 'kind', 'packs', 'holds', 'oneOff', 'nextFrom')
        ORDER BY set_at`,
     )
     .all(householdId)) {
@@ -451,7 +453,7 @@ function pastAnswers(db: Db, householdId: string): Map<string, PastAnswers> {
 function answersAt(
   past: PastAnswers = [],
   at: string,
-): Pick<Item, 'orderLasts' | 'kind' | 'packs' | 'holds'> {
+): Pick<Item, 'orderLasts' | 'kind' | 'packs' | 'holds' | 'oneOff' | 'nextFrom'> {
   const then = Object.fromEntries(
     past.filter(({ setAt }) => setAt <= at).map(({ question, value }) => [question, value]),
   );
@@ -478,6 +480,7 @@ function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, 
     const all = events.get(String(item)) ?? [];
     events.set(String(item), [...all, event]);
   };
+  const given = (on: unknown) => (on === null ? {} : { neededOn: String(on) });
   const rows = (from: string) =>
     db.prepare(`${from} AND household_id = ? AND removed_at IS NULL`).all(householdId);
 
@@ -493,14 +496,22 @@ function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, 
     // It had already been got, so how little there was no longer counted.
     if (low.unaware_got !== null && !low.by_order) continue;
     if (!ranOut.isBeside(String(low.id))) {
-      add(low.item_id, { day, at, kind: 'left', days: lastsDays(low), dealtWith: got });
+      add(low.item_id, {
+        day,
+        at,
+        kind: 'left',
+        days: lastsDays(low),
+        dealtWith: got,
+        ...given(low.needed_on),
+      });
     }
     if (low.by_order || low.not_got) continue;
-    add(low.item_id, { day: dayOf(got), at: got, kind: 'got' });
+    add(low.item_id, { day: dayOf(got), at: got, kind: 'got', ...given(low.needed_on) });
   }
   for (const order of rows(
     `SELECT item_order.*, lead_days,
-       (SELECT noticed_on FROM running_low WHERE id = low_id) AS noticed_on
+       (SELECT noticed_on FROM running_low WHERE id = low_id) AS noticed_on,
+       (SELECT needed_on FROM running_low WHERE id = low_id AND undone_at IS NULL) AS needed_on
      FROM item_order JOIN item ON item.id = item_id
      WHERE undone_at IS NULL AND arrived_at IS NOT NULL
        -- Two can be left with one report by undoing a correction. It was only dealt with once.
@@ -522,7 +533,13 @@ function supplyEvents(db: Db, householdId: string, ranOut: RanOut): Map<string, 
     );
     // If nobody is sure when, it can't have been before it ran out.
     const gone = order.arrived_on === null && ranOut.before(String(order.item_id), at);
-    add(order.item_id, { day: gone && gone.on > day ? gone.on : day, at, kind: 'got' });
+    add(order.item_id, {
+      day: gone && gone.on > day ? gone.on : day,
+      at,
+      kind: 'got',
+      ...given(order.needed_on),
+      ...(order.due_on !== null && { dueOn: String(order.due_on) }),
+    });
   }
   for (const check of rows(
     'SELECT supply_check.* FROM supply_check JOIN item ON item.id = item_id WHERE undone_at IS NULL',

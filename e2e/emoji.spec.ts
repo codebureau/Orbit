@@ -15,6 +15,7 @@ async function add(page: Page, name: string, what: string) {
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await sheet(page).getByLabel('Something to keep track of').fill(name);
   await pick(page, 'Add');
+  if (what === 'Set days of the week or month') await pick(page, 'Something that repeats');
   if (what) await pick(page, what);
 }
 async function openThing(page: Page, name: string) {
@@ -87,7 +88,7 @@ test('one typed in a name is kept apart once someone says so, and the name still
   page,
 }) => {
   await page.goto('/');
-  await add(page, '🪴 Water the ferns', 'Something done on set days');
+  await add(page, '🪴 Water the ferns', 'Set days of the week or month');
   await ask(page, /^Emoji/);
   await expect(sheet(page).getByText('Keep 🪴 apart from the name?')).toBeVisible();
   await pick(page, 'Keep it apart');

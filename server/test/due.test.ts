@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { Everything, Item } from '../../shared/src/api.ts';
 import { applyTo, type Change } from '../../shared/src/changes.ts';
 import { thisTime } from '../../shared/src/past.ts';
+import { runsOutOn } from '../../shared/src/supply.ts';
 import { buildApp } from '../src/app.ts';
 import { type Db, openDb } from '../src/db.ts';
 import { createDeviceCode, redeemDeviceCode, setUp } from '../src/people.ts';
@@ -258,4 +259,210 @@ test('undo does nothing to another day, or to one already dealt with', async () 
   const was = kept();
   await send('DELETE', `/running-low/${lowId}/lasts`, { was: '2026-03-20', ago: 0 });
   expect(kept()).toEqual(was);
+});
+
+test('one that keeps its day is next due then, however it was done, and the phone agrees', async () => {
+  let phone = (await send('GET', '/items')).all;
+  async function both(change: object, ...request: Parameters<typeof send>) {
+    const full = { id: randomUUID(), at: clock.getTime(), itemId: rego, ...change } as Change;
+    phone = applyTo(phone, full, zone);
+    expect((await send(...request)).all.items).toEqual(phone.items);
+  }
+  const dueOn = () => runsOutOn(phone.items[0] as Item);
+  const at = (day: string) => {
+    clock = new Date(`${day}T09:00:00+10:00`);
+  };
+  for (const [question, value] of [
+    ['nextFrom', 'due'],
+    ['orderLasts', 90],
+  ] as const) {
+    await both({ kind: 'answer', question, value }, 'PUT', `/items/${rego}/answers/${question}`, {
+      value,
+      ago: 0,
+    });
+  }
+  const on = '2026-02-28';
+  await both({ kind: 'lasts', lowId, days: 26, on }, 'PUT', `/running-low/${lowId}/lasts`, {
+    on,
+    ago: 0,
+  });
+  // Paid early, through the report.
+  at('2026-02-20');
+  const was = phone.items[0] as Item;
+  const gotIt = (orderId: string) =>
+    both({ kind: 'gotIt', lowId, orderId, dueOn: on }, 'PUT', `/running-low/${lowId}/got-it`, {
+      id: orderId,
+      dueOn: on,
+      ago: 0,
+    });
+  const orderId = randomUUID();
+  await gotIt(orderId);
+  expect(dueOn()).toBe('2026-05-28');
+  await both(
+    { kind: 'undoGotIt', lowId, orderId, low: was.low, supply: was.supply },
+    'DELETE',
+    `/running-low/${lowId}/got-it`,
+    { ago: 0 },
+  );
+  expect(phone.items[0]?.low?.neededOn).toBe(on);
+  await gotIt(randomUUID());
+
+  // Then late, with nobody having said anything.
+  at('2026-06-10');
+  const second = randomUUID();
+  const { on: since, orders } = phone.items[0]?.supply ?? { on: '', orders: 0 };
+  await both(
+    { kind: 'got', orderId: second, since, orders, dueOn: '2026-05-28' },
+    'POST',
+    `/items/${rego}/got`,
+    {
+      id: second,
+      dueOn: '2026-05-28',
+      since,
+      orders,
+      ago: 0,
+    },
+  );
+  expect(dueOn()).toBe('2026-08-28');
+
+  // Noticed, with no day given, then booked and done.
+  at('2026-08-20');
+  const [third, next] = [randomUUID(), randomUUID()];
+  await both({ kind: 'report', lowId: next }, 'POST', `/items/${rego}/running-low`, {
+    id: next,
+    ago: 0,
+  });
+  await both({ kind: 'ordered', orderId: third }, 'POST', `/items/${rego}/orders`, {
+    id: third,
+    ago: 0,
+  });
+  at('2026-09-03');
+  await both(
+    { kind: 'arrived', orderId: third, daysAgo: 1, dueOn: '2026-08-28' },
+    'PUT',
+    `/orders/${third}/arrived`,
+    {
+      daysAgo: 1,
+      dueOn: '2026-08-28',
+      ago: 0,
+    },
+  );
+  expect(dueOn()).toBe('2026-11-28');
+
+  // What it is counted from can be changed, and changed back.
+  for (const [value, due] of [
+    ['done', '2026-12-01'],
+    ['due', '2026-11-28'],
+  ] as const) {
+    at('2026-09-04');
+    await both(
+      { kind: 'answer', question: 'nextFrom', value },
+      'PUT',
+      `/items/${rego}/answers/nextFrom`,
+      { value, ago: 0 },
+    );
+    expect(dueOn()).toBe(due);
+  }
+});
+
+test('a day given a whole month away is the one that was done, got or booked', async () => {
+  await send('PUT', `/items/${rego}/answers/nextFrom`, { value: 'due', ago: 0 });
+  await send('PUT', `/items/${rego}/answers/orderLasts`, { value: 30, ago: 0 });
+  await lasts({ on: '2026-03-14' });
+  let phone = (await send('GET', '/items')).all;
+  async function both(change: object, ...request: Parameters<typeof send>) {
+    const full = { id: randomUUID(), at: clock.getTime(), itemId: rego, ...change } as Change;
+    phone = applyTo(phone, full, zone);
+    const { items } = (await send(...request)).all;
+    expect(items).toEqual(phone.items);
+    return runsOutOn(items[0] as Item);
+  }
+  const orderId = randomUUID();
+  await both({ kind: 'ordered', orderId }, 'POST', `/items/${rego}/orders`, {
+    id: orderId,
+    ago: 0,
+  });
+  clock = new Date('2026-02-04T09:00:00+11:00');
+  const arrived = { kind: 'arrived', orderId, daysAgo: 1 };
+  const undone = phone.items[0] as Item;
+  const path = `/orders/${orderId}/arrived`;
+  expect(await both(arrived, 'PUT', path, { daysAgo: 1, ago: 0 })).toBe('2026-04-14');
+  const { order, low, supply } = undone;
+  await both({ kind: 'undoArrived', orderId, order, low, supply }, 'DELETE', path, { ago: 0 });
+  await both({ kind: 'undoOrdered', orderId }, 'DELETE', `/orders/${orderId}`, {
+    everyone: false,
+    ago: 0,
+  });
+  const got = randomUUID();
+  const next = await both(
+    { kind: 'gotIt', lowId, orderId: got },
+    'PUT',
+    `/running-low/${lowId}/got-it`,
+    { id: got, ago: 0 },
+  );
+  expect(next).toBe('2026-04-14');
+});
+
+test('two People each saying one is done, however far apart, don’t skip the next', async () => {
+  await send('PUT', `/items/${rego}/answers/nextFrom`, { value: 'due', ago: 0 });
+  await send('PUT', `/items/${rego}/answers/orderLasts`, { value: 30, ago: 0 });
+  await lasts({ on: '2026-03-10' });
+  const dueOn = '2026-03-10';
+  clock = new Date('2026-03-12T09:00:00+11:00');
+  const first = { id: randomUUID(), dueOn, ago: 0 };
+  await send('PUT', `/running-low/${lowId}/got-it`, first);
+  clock = new Date('2026-03-27T09:00:00+11:00');
+  // Sam's phone was out of touch, and says so twice.
+  const late = { id: randomUUID(), dueOn, ago: 24 * 60 * 60 };
+  for (const _ of [1, 2]) {
+    expect((await send('PUT', `/running-low/${lowId}/got-it`, late, sam)).status).toBe(200);
+  }
+  expect(runsOutOn((await now()) as Item)).toBe('2026-04-10');
+  // Done days early, the next one that was showing is the one that is done.
+  const next = { id: randomUUID(), since: '2026-03-26', orders: 1, dueOn: '2026-04-10', ago: 0 };
+  await send('POST', `/items/${rego}/got`, next);
+  expect(runsOutOn((await now()) as Item)).toBe('2026-05-10');
+  const wrong = { id: randomUUID(), since: '2026-03-26', orders: 1, dueOn: 7, ago: 0 };
+  await send('POST', `/items/${rego}/got`, { ...wrong, dueOn: 'soon' });
+  expect(
+    db.prepare('SELECT due_on FROM item_order WHERE id = ?').get(wrong.id)?.due_on ?? null,
+  ).toBeNull();
+});
+
+test('what someone hadn’t heard of stands, when theirs comes late', async () => {
+  await send('PUT', `/items/${rego}/answers/nextFrom`, { value: 'due', ago: 0 });
+  await send('PUT', `/items/${rego}/answers/orderLasts`, { value: 30, ago: 0 });
+  await lasts({ on: '2026-03-10' });
+  const dueOn = '2026-03-10';
+  const at = (day: string) => {
+    clock = new Date(`${day}T09:00:00+11:00`);
+  };
+  at('2026-03-12');
+  await send('PUT', `/running-low/${lowId}/got-it`, { id: randomUUID(), dueOn, ago: 0 });
+  at('2026-03-13');
+  const next = randomUUID();
+  await send('POST', `/items/${rego}/running-low`, { id: next, ago: 0 });
+  await send('PUT', `/running-low/${next}/lasts`, { on: '2026-04-10', ago: 0 });
+  at('2026-03-16');
+  const late = { id: randomUUID(), since: '2026-02-02', orders: 0, knew: [], dueOn, ago: 86400 };
+  expect((await send('POST', `/items/${rego}/got`, late, sam)).status).toBe(200);
+  expect(runsOutOn((await now()) as Item)).toBe('2026-04-10');
+  // The same with only the day it is next due.
+  await send('POST', `/items/${rego}/supply`, { id: randomUUID(), days: 29, ago: 0 });
+  expect(runsOutOn((await now()) as Item)).toBe('2026-04-14');
+  at('2026-03-20');
+  await send('POST', `/items/${rego}/got`, { ...late, id: randomUUID(), ago: 0 }, sam);
+  expect(runsOutOn((await now()) as Item)).toBe('2026-04-14');
+});
+
+test('a day too far off to be meant is never kept', async () => {
+  await send('PUT', `/items/${rego}/answers/nextFrom`, { value: 'due', ago: 0 });
+  await send('PUT', `/items/${rego}/answers/orderLasts`, { value: 30, ago: 0 });
+  await lasts({ on: '2026-03-10' });
+  const back = { was: '2026-03-10', on: '9999-12-31', ago: 0 };
+  expect((await send('DELETE', `/running-low/${lowId}/lasts`, back)).status).toBe(400);
+  const far = { id: randomUUID(), since: '2026-02-02', orders: 0, dueOn: '9999-12-31', ago: 0 };
+  expect((await send('POST', `/items/${rego}/got`, far)).status).toBe(200);
+  clock = new Date('2026-06-02T09:00:00+10:00');
+  expect(runsOutOn((await now()) as Item)).toBe('2026-04-10');
 });

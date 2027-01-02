@@ -24,7 +24,8 @@ test('a treatment for two cats counts down its own tablets', async ({ page }, in
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await sheet(page).getByLabel('Something to keep track of').fill('Cat treatment');
   await pick(page, 'Add');
-  await pick(page, 'Something done on set days');
+  await pick(page, 'Something that repeats');
+  await pick(page, 'Set days of the week or month');
   await pick(page, 'Always the same');
   await pick(page, 'Every week');
   await say(page, 'When is it next?', day(0));

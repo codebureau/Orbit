@@ -288,6 +288,7 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
         id: change.orderId,
         knew: change.knew,
         knewOn: change.knewOn,
+        dueOn: change.dueOn,
         ago,
       });
     case 'undoGotIt':
@@ -351,7 +352,11 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
     case 'expected':
       return send('PUT', `/orders/${change.orderId}/expected`, { on: change.on, ago });
     case 'arrived':
-      return send('PUT', `/orders/${change.orderId}/arrived`, { daysAgo: change.daysAgo, ago });
+      return send('PUT', `/orders/${change.orderId}/arrived`, {
+        daysAgo: change.daysAgo,
+        dueOn: change.dueOn,
+        ago,
+      });
     case 'got':
       return send('POST', `/items/${itemId}/got`, {
         id: change.orderId,
@@ -359,6 +364,7 @@ export function sendChange(asking: Asking, change: Change): Promise<Everything> 
         orders: change.orders,
         knew: change.knew,
         knewOn: change.knewOn,
+        dueOn: change.dueOn,
         ago,
       });
     case 'undoGot':

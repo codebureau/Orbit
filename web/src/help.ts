@@ -43,9 +43,8 @@ export const PAGES: Page[] = [
     says: [
       'Tap *Add* at the bottom and give it a name. Then say what it is:',
       '*Something I buy*, such as tea.',
-      '*Something to do now and then*, such as a window clean every 12 weeks.',
       '*Something to do once*, such as fixing the gate latch.',
-      '*Something done on set days*, such as putting the bins out.',
+      '*Something that repeats*, such as a window clean, a renewal or the bins.',
       'You can skip every question after that, and answer it another day.',
     ],
   },
@@ -87,10 +86,12 @@ export const PAGES: Page[] = [
     title: 'Set up what repeats',
     for: changes,
     says: [
-      'Tap *Add*, name it, then choose *Something done on set days*. Say how often, and when it is next.',
-      'If it isn’t the same every time, choose *Parts take turns*. Each part then has its own days, such as general waste every week and recycling every two.',
-      'Doing it late doesn’t move the next one.',
-      'If what matters is how long since last time, such as a window clean every 12 weeks, choose *Something to do now and then* instead. The next is counted from when it was done. It can also be booked, and keep what it cost.',
+      'Tap *Add*, name it, then choose *Something that repeats*. Orbit asks what the next one is counted from:',
+      '*When it was last done* suits a window clean. Done two weeks late, the next is two weeks later too.',
+      '*The day it was due* suits a renewal or a bill. Done early or late, the next keeps the same day.',
+      '*Set days of the week or month* suits the bins, or tablets. It can have its own reminder time, and use up something you buy.',
+      'If set days aren’t the same every time, choose *Parts take turns*. Each part then has its own days, such as general waste every week and recycling every two.',
+      'The first two can also be booked, and keep what they cost. To change what the next is counted from, open it in *Everything*, then *When it needs doing*.',
     ],
   },
   {

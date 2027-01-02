@@ -30,8 +30,8 @@ export function AddSheet({ shared, onName, onScan, onEmail, onClose }: Props) {
         <label className="field">
           Something to keep track of
           <span className="hint">
-            You buy it, it needs doing, once or often, or it’s done on set days. If it is both, such
-            as tablets to buy and to give, start with either.
+            You buy it, it needs doing once, or it repeats. If it is both, such as tablets to buy
+            and to give, start with either.
           </span>
           <input name="name" required maxLength={60} autoComplete="off" data-first />
         </label>
